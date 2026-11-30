@@ -1,0 +1,546 @@
+package com.kissa.player.audio
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.kissa.player.data.model.PlaybackSnapshot
+import com.kissa.player.data.model.SleepTimerOption
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.LosslessRadioProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class KissaController(
+    private val context: Context,
+    private val acousticsEngine: AcousticsEngine,
+    private val radioProvider: LosslessRadioProvider
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+    private var tickerJob: Job? = null
+    private var sleepJob: Job? = null
+    private var fadeInJob: Job? = null
+
+    private var activeQueue: List<Track> = emptyList()
+    private val _snapshot = MutableStateFlow(PlaybackSnapshot())
+    val snapshot: StateFlow<PlaybackSnapshot> = _snapshot.asStateFlow()
+
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _sleepTimerOption = MutableStateFlow(SleepTimerOption.OFF)
+    val sleepTimerOption: StateFlow<SleepTimerOption> = _sleepTimerOption.asStateFlow()
+
+    private val _sleepRemainingSec = MutableStateFlow<Int?>(null)
+    val sleepRemainingSec: StateFlow<Int?> = _sleepRemainingSec.asStateFlow()
+
+    private val _crossfadeSeconds = MutableStateFlow(0)
+    val crossfadeSeconds: StateFlow<Int> = _crossfadeSeconds.asStateFlow()
+
+    var onTrackStarted: ((Track) -> Unit)? = null
+
+    fun connect() {
+        if (controllerFuture != null) return
+        val sessionToken = SessionToken(context, ComponentName(context, KissaPlaybackService::class.java))
+        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            runCatching {
+                val controller = future.get()
+                mediaController = controller
+                controller.addListener(playerListener)
+                syncFromPlayer(controller)
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun stageQueue(tracks: List<Track>, startIndex: Int = 0) {
+        if (tracks.isEmpty() || _snapshot.value.currentTrack != null) return
+        val clamped = startIndex.coerceIn(0, tracks.lastIndex)
+        activeQueue = tracks
+        val selected = tracks[clamped]
+        _positionMs.value = 0L
+        _snapshot.update {
+            it.copy(
+                currentTrack = selected,
+                queue = tracks,
+                positionMs = 0L,
+                durationMs = selected.durationMs
+            )
+        }
+    }
+
+    fun playQueue(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        startPositionMs: Long = 0L,
+        speedOverride: Float? = null
+    ) {
+        if (tracks.isEmpty()) return
+        val clamped = startIndex.coerceIn(0, tracks.lastIndex)
+        activeQueue = tracks
+        val selected = tracks[clamped]
+
+        _positionMs.value = startPositionMs.coerceAtLeast(0L)
+        _snapshot.update {
+            it.copy(
+                currentTrack = selected,
+                queue = tracks,
+                positionMs = startPositionMs.coerceAtLeast(0L),
+                durationMs = selected.durationMs
+            )
+        }
+
+        val controller = mediaController
+        if (controller == null) {
+            connect()
+            scope.launch {
+                repeat(20) {
+                    delay(100)
+                    mediaController?.let { ready ->
+                        applyQueueToPlayer(ready, tracks, clamped, startPositionMs, speedOverride)
+                        return@launch
+                    }
+                }
+            }
+            return
+        }
+        applyQueueToPlayer(controller, tracks, clamped, startPositionMs, speedOverride)
+    }
+
+    fun clearPlaybackError() {
+        _snapshot.update { it.copy(playbackError = null) }
+    }
+
+    fun updateCurrentTrackCodec(codecLabel: String) {
+        _snapshot.update { snap ->
+            val curr = snap.currentTrack ?: return@update snap
+            snap.copy(currentTrack = curr.copy(codecLabel = codecLabel))
+        }
+    }
+
+    private fun applyQueueToPlayer(
+        controller: MediaController,
+        tracks: List<Track>,
+        startIndex: Int,
+        startPositionMs: Long = 0L,
+        speedOverride: Float? = null
+    ) {
+        // Window MediaItem IPC list to avoid Binder TransactionTooLargeException on 1000+ track libraries
+        val maxWindow = 100
+        val winStart = if (tracks.size <= maxWindow) 0 else (startIndex - 35).coerceIn(0, tracks.size - maxWindow)
+        val winEnd = (winStart + maxWindow).coerceAtMost(tracks.size)
+        val windowedTracks = tracks.subList(winStart, winEnd)
+        val windowedStartIndex = (startIndex - winStart).coerceIn(0, windowedTracks.lastIndex)
+
+        activeQueue = windowedTracks
+        fadeInJob?.cancel()
+        controller.volume = 1f
+        val items = windowedTracks.map(::toMediaItem)
+        _snapshot.update { it.copy(playbackError = null, queue = windowedTracks) }
+        controller.setMediaItems(items, windowedStartIndex, startPositionMs.coerceAtLeast(0L))
+        controller.prepare()
+        controller.play()
+        val ac = acousticsEngine.state.value
+        val appliedSpeed = speedOverride ?: ac.speedMultiplier
+        val appliedPitch = if (speedOverride != null) 1.0f else ac.pitchMultiplier
+        controller.playbackParameters = PlaybackParameters(appliedSpeed, appliedPitch)
+        windowedTracks.getOrNull(windowedStartIndex)?.let { onTrackStarted?.invoke(it) }
+    }
+
+    fun togglePlayPause() {
+        val controller = mediaController ?: run {
+            connect()
+            return
+        }
+        if (controller.mediaItemCount == 0 && activeQueue.isNotEmpty()) {
+            playQueue(activeQueue, 0)
+            return
+        }
+        if (controller.isPlaying) {
+            controller.pause()
+        } else {
+            controller.play()
+        }
+    }
+
+    fun pause() {
+        mediaController?.pause()
+    }
+
+    fun play() {
+        mediaController?.play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        val controller = mediaController ?: return
+        val dur = controller.duration.takeIf { it > 0 } ?: _snapshot.value.durationMs
+        val target = positionMs.coerceIn(0L, dur.coerceAtLeast(1L))
+        controller.seekTo(target)
+        _positionMs.value = target
+    }
+
+    fun seekRelativeMs(deltaMs: Long) {
+        val controller = mediaController ?: return
+        val current = controller.currentPosition.coerceAtLeast(0L)
+        val dur = controller.duration.takeIf { it > 0 } ?: _snapshot.value.durationMs
+        val maxPos = if (dur > 0L) dur else (current + kotlin.math.abs(deltaMs))
+        val target = (current + deltaMs).coerceIn(0L, maxPos)
+        controller.seekTo(target)
+        _positionMs.value = target
+    }
+
+    fun applyVoiceSpeed(speed: Float) {
+        mediaController?.playbackParameters = PlaybackParameters(speed.coerceIn(0.8f, 2.2f), 1.0f)
+    }
+
+    fun skipNext() {
+        val controller = mediaController ?: return
+        if (controller.hasNextMediaItem()) {
+            controller.seekToNextMediaItem()
+        }
+    }
+
+    fun skipPrevious() {
+        val controller = mediaController ?: return
+        if (controller.currentPosition > 3000L || !controller.hasPreviousMediaItem()) {
+            controller.seekTo(0L)
+        } else {
+            controller.seekToPreviousMediaItem()
+        }
+    }
+
+    fun setPlaybackSpeedAndPitch(speed: Float, pitch: Float) {
+        acousticsEngine.updateSpeedAndPitch(speed, pitch)
+        val st = acousticsEngine.state.value
+        mediaController?.playbackParameters = PlaybackParameters(st.speedMultiplier, st.pitchMultiplier)
+    }
+
+    fun toggleShuffle() {
+        val controller = mediaController ?: return
+        val next = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = next
+        _snapshot.update { it.copy(shuffleEnabled = next) }
+    }
+
+    fun toggleRepeatOne() {
+        cycleRepeatMode()
+    }
+
+    fun cycleRepeatMode() {
+        val controller = mediaController ?: return
+        val next = when (controller.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        controller.repeatMode = next
+        _snapshot.update {
+            it.copy(
+                repeatOne = next == Player.REPEAT_MODE_ONE,
+                repeatMode = next
+            )
+        }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 8)
+        _crossfadeSeconds.value = clamped
+        if (clamped == 0) {
+            fadeInJob?.cancel()
+            mediaController?.volume = 1f
+        }
+        if (mediaController?.isPlaying == true) {
+            stopTicker()
+            startTicker()
+        }
+    }
+
+    fun setSleepTimer(option: SleepTimerOption) {
+        sleepJob?.cancel()
+        sleepJob = null
+        _sleepTimerOption.value = option
+        when (option) {
+            SleepTimerOption.OFF -> _sleepRemainingSec.value = null
+            SleepTimerOption.END_OF_TRACK -> _sleepRemainingSec.value = null
+            else -> {
+                val totalSec = (option.minutes ?: 15) * 60
+                _sleepRemainingSec.value = totalSec
+                sleepJob = scope.launch {
+                    var remaining = totalSec
+                    while (remaining > 0) {
+                        delay(1000L)
+                        remaining--
+                        _sleepRemainingSec.value = remaining
+                    }
+                    // Gentle 1.5s fade-out before pausing at sleep deadline
+                    mediaController?.let { controller ->
+                        val startVol = controller.volume
+                        for (step in 9 downTo 1) {
+                            controller.volume = (startVol * (step / 10f)).coerceIn(0.05f, 1f)
+                            delay(150L)
+                        }
+                        controller.pause()
+                        controller.volume = 1f
+                    }
+                    _sleepTimerOption.value = SleepTimerOption.OFF
+                    _sleepRemainingSec.value = null
+                }
+            }
+        }
+    }
+
+    private fun startFadeIn(controller: MediaController, durationMs: Long) {
+        fadeInJob?.cancel()
+        fadeInJob = scope.launch {
+            val steps = 12
+            val stepDelay = (durationMs / steps).coerceAtLeast(35L)
+            for (i in 1..steps) {
+                controller.volume = (0.15f + 0.85f * (i.toFloat() / steps)).coerceIn(0.15f, 1f)
+                delay(stepDelay)
+            }
+            controller.volume = 1f
+        }
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            mediaController?.let(::syncFromPlayer)
+            if (isPlaying) startTicker() else stopTicker()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val controller = mediaController ?: return
+            if (_sleepTimerOption.value == SleepTimerOption.END_OF_TRACK &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
+                controller.pause()
+                controller.volume = 1f
+                _sleepTimerOption.value = SleepTimerOption.OFF
+                _sleepRemainingSec.value = null
+                syncFromPlayer(controller)
+                return
+            }
+            val cfSec = _crossfadeSeconds.value
+            if (cfSec > 0 &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) &&
+                controller.playWhenReady
+            ) {
+                startFadeIn(controller, (cfSec * 450L).coerceAtLeast(450L))
+            } else {
+                fadeInJob?.cancel()
+                controller.volume = 1f
+            }
+            syncFromPlayer(controller)
+            val id = mediaItem?.mediaId
+            activeQueue.firstOrNull { it.id == id }?.let { onTrackStarted?.invoke(it) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val controller = mediaController ?: return
+            val curr = _snapshot.value.currentTrack
+            if (playbackState == Player.STATE_ENDED &&
+                curr?.sourceType == SourceType.RADIO &&
+                curr.streamChannelId != null &&
+                _sleepTimerOption.value == SleepTimerOption.OFF
+            ) {
+                // Continuous radio: re-prepare item to fetch the next 27-min FLAC block cleanly
+                controller.seekTo(0L)
+                controller.prepare()
+                controller.play()
+                return
+            }
+            if (playbackState == Player.STATE_ENDED && _sleepTimerOption.value == SleepTimerOption.END_OF_TRACK) {
+                controller.pause()
+                _sleepTimerOption.value = SleepTimerOption.OFF
+                _sleepRemainingSec.value = null
+            }
+            syncFromPlayer(controller)
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            val curr = _snapshot.value.currentTrack ?: return
+            if (curr.sourceType != SourceType.RADIO || curr.streamChannelId != null) return
+            val liveTitle = mediaMetadata.title?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: return
+            val liveArtist = mediaMetadata.artist?.toString()?.trim()?.takeIf { it.isNotBlank() }
+            val stationTrack = activeQueue.firstOrNull { it.id == curr.id }
+            val stationTitle = stationTrack?.title ?: curr.yearLabel.ifBlank { curr.album }
+            val nextArtist = liveArtist ?: stationTitle.substringBefore(" ·").trim()
+            _snapshot.update { snap ->
+                snap.copy(
+                    currentTrack = curr.copy(
+                        title = liveTitle,
+                        artist = nextArtist,
+                        album = stationTitle,
+                        catalogNumber = stationTrack?.catalogNumber ?: curr.catalogNumber,
+                        yearLabel = stationTitle,
+                        linerNote = "Live FLAC broadcast · Now playing: $liveTitle"
+                    )
+                )
+            }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            mediaController?.let(::syncFromPlayer)
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            mediaController?.let(::syncFromPlayer)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val msg = error.cause?.message ?: error.message ?: "Playback error"
+            _snapshot.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    playbackError = msg
+                )
+            }
+        }
+    }
+
+    private fun syncFromPlayer(controller: MediaController) {
+        val currentId = controller.currentMediaItem?.mediaId
+        val prev = _snapshot.value.currentTrack
+        val baseTrack = activeQueue.firstOrNull { it.id == currentId } ?: prev
+        // Preserve resolved live radio track/artist cue across play/pause state transitions
+        val matched = if (baseTrack != null && prev != null && baseTrack.id == prev.id && baseTrack.sourceType == SourceType.RADIO) {
+            prev
+        } else {
+            baseTrack
+        }
+        val dur = controller.duration.takeIf { it > 0L } ?: matched?.durationMs ?: 0L
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        _positionMs.value = pos
+        _snapshot.update {
+            it.copy(
+                currentTrack = matched,
+                queue = activeQueue,
+                isPlaying = controller.isPlaying,
+                positionMs = pos,
+                durationMs = dur,
+                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                shuffleEnabled = controller.shuffleModeEnabled,
+                repeatOne = controller.repeatMode == Player.REPEAT_MODE_ONE,
+                repeatMode = controller.repeatMode
+            )
+        }
+    }
+
+    private fun startTicker() {
+        if (tickerJob?.isActive == true) return
+        tickerJob = scope.launch {
+            while (true) {
+                val cfSec = _crossfadeSeconds.value
+                mediaController?.let { controller ->
+                    if (controller.isPlaying) {
+                        val pos = controller.currentPosition.coerceAtLeast(0L)
+                        _positionMs.value = pos
+                        val dur = controller.duration
+                        if (dur > 0L && dur != _snapshot.value.durationMs) {
+                            _snapshot.update { it.copy(durationMs = dur) }
+                        }
+                        val curr = _snapshot.value.currentTrack
+                        val chanId = curr?.streamChannelId
+                        if (curr?.sourceType == SourceType.RADIO && chanId != null) {
+                            val cue = radioProvider.currentCueFor(chanId, pos)
+                            if (cue != null) {
+                                val stationTrack = activeQueue.firstOrNull { it.id == curr.id }
+                                val stationTitle = stationTrack?.title ?: curr.yearLabel.ifBlank { "Radio Paradise" }
+                                val stationCatalog = stationTrack?.catalogNumber ?: curr.catalogNumber
+                                val cueTitle = cue.title.trim()
+                                val cueArtist = cue.artist.trim().ifBlank { stationTitle }
+                                val cueAlbum = cue.album.trim()
+                                    .takeIf { it.isNotBlank() && !it.equals("FLAC Stream", ignoreCase = true) }
+                                    ?: stationTitle
+                                val nextArtwork = cue.artworkUri ?: stationTrack?.artworkUri ?: curr.artworkUri
+                                if (curr.title != cueTitle || curr.artist != cueArtist || curr.album != cueAlbum || curr.artworkUri != nextArtwork) {
+                                    _snapshot.update { snap ->
+                                        snap.copy(
+                                            currentTrack = curr.copy(
+                                                title = cueTitle,
+                                                artist = cueArtist,
+                                                album = cueAlbum,
+                                                catalogNumber = stationCatalog,
+                                                yearLabel = stationTitle,
+                                                artworkUri = nextArtwork
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (cfSec > 0 &&
+                            dur > cfSec * 2000L &&
+                            controller.hasNextMediaItem() &&
+                            controller.repeatMode != Player.REPEAT_MODE_ONE
+                        ) {
+                            val remMs = (dur - pos).coerceAtLeast(0L)
+                            val fadeWindowMs = cfSec * 1000L
+                            if (remMs in 1L..fadeWindowMs) {
+                                fadeInJob?.cancel()
+                                val gain = (remMs.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.08f, 1f)
+                                controller.volume = gain
+                            } else if (fadeInJob?.isActive != true && controller.volume != 1f) {
+                                controller.volume = 1f
+                            }
+                        } else if (fadeInJob?.isActive != true && controller.volume != 1f) {
+                            controller.volume = 1f
+                        }
+                    }
+                }
+                delay(if (cfSec > 0) 150L else 300L)
+            }
+        }
+    }
+
+    private fun stopTicker() {
+        tickerJob?.cancel()
+        tickerJob = null
+    }
+
+    private fun toMediaItem(track: Track): MediaItem {
+        val extras = Bundle().apply {
+            putString("source_type", track.sourceType.name)
+            putString("catalog_number", track.catalogNumber)
+            putString("track_title", track.title)
+            putString("track_artist", track.artist)
+        }
+        val artworkUri = track.artworkUri?.let(Uri::parse)
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setArtworkUri(artworkUri)
+            .setExtras(extras)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(track.mediaUri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+}

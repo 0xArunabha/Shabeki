@@ -1,0 +1,881 @@
+package com.kissa.player.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kissa.player.data.model.CrateFilter
+import com.kissa.player.data.model.CrateViewMode
+import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.DostoyCatalogFilter
+import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.StudioSection
+import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.KissaBottomBar
+import com.kissa.player.ui.components.LinerNotesSheet
+import com.kissa.player.ui.components.MiniPlatterStrip
+import com.kissa.player.ui.components.SabekiMasthead
+import com.kissa.player.ui.screens.AudiobookDeckSheet
+import com.kissa.player.ui.screens.BookEditionSheet
+import com.kissa.player.ui.screens.BookReaderScreen
+import com.kissa.player.ui.screens.CrateScreen
+import com.kissa.player.ui.screens.DostoyRoomShell
+import com.kissa.player.ui.screens.LoungeScreen
+import com.kissa.player.ui.screens.PlatterScreen
+import com.kissa.player.ui.screens.SearchScreen
+import com.kissa.player.ui.screens.StudioScreen
+import com.kissa.player.ui.theme.KissaTheme
+import com.kissa.player.ui.theme.LocalKissaColors
+import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun KissaApp(
+    viewModel: KissaViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val acoustics by viewModel.acoustics.collectAsStateWithLifecycle()
+    val surfaceMode by viewModel.surfaceMode.collectAsStateWithLifecycle()
+    val logs by viewModel.listeningLogs.collectAsStateWithLifecycle()
+    val savedBooks by viewModel.savedBooks.collectAsStateWithLifecycle()
+    val bookProgressMap by viewModel.bookProgressMap.collectAsStateWithLifecycle()
+    val offlineBookIds by viewModel.offlineBookIds.collectAsStateWithLifecycle()
+    val downloadingBookIds by viewModel.downloadingBookIds.collectAsStateWithLifecycle()
+    val readerTheme by viewModel.readerTheme.collectAsStateWithLifecycle()
+    val readerFontSizeSp by viewModel.readerFontSizeSp.collectAsStateWithLifecycle()
+    val audiobookSpeed by viewModel.audiobookSpeed.collectAsStateWithLifecycle()
+    val activeBookBookmarks by viewModel.activeBookBookmarks.collectAsStateWithLifecycle()
+
+    val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onPermissionUpdated(granted)
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = viewModel.exportBackupJson()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to open destination file")
+                }
+            }.onSuccess {
+                viewModel.showStatusMessage("Exported Sabeki JSON backup")
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Export failed: ${err.message ?: "Write error"}")
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                        inp.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Unable to open backup file")
+                }
+            }.onSuccess { rawJson ->
+                viewModel.importBackupJson(rawJson)
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Import failed: ${err.message ?: "Read error"}")
+            }
+        }
+    }
+
+    val importLocalBookLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val displayName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        viewModel.importLocalBook(uri, displayName)
+    }
+
+    LaunchedEffect(uiState.statusBanner) {
+        val msg = uiState.statusBanner ?: return@LaunchedEffect
+        val isPersistentError = msg.contains("403", ignoreCase = true) ||
+            msg.contains("error", ignoreCase = true) ||
+            msg.contains("blocked", ignoreCase = true)
+        if (!isPersistentError) {
+            delay(4_000L)
+            viewModel.dismissBanner()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(context, audioPermission) ==
+            PackageManager.PERMISSION_GRANTED
+        viewModel.onPermissionUpdated(granted)
+    }
+
+    val currentHasPermission by rememberUpdatedState(uiState.hasAudioPermission)
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(context, audioPermission) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (granted && !currentHasPermission) {
+                    viewModel.onPermissionUpdated(true)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val appContainer = (context.applicationContext as com.kissa.player.KissaApplication).container
+
+    KissaTheme(
+        surfaceMode = surfaceMode,
+        activeRoom = uiState.activeRoom,
+        albumSeedColor = uiState.albumSeedColor
+    ) {
+        val colors = LocalKissaColors.current
+        val view = LocalView.current
+        val effectiveDarkChrome = when {
+            uiState.isPlatterExpanded -> colors.isDark
+            uiState.isAudiobookDeckExpanded -> colors.isDark
+            uiState.activeReadingBook != null -> readerTheme == ReaderSurfaceTheme.NIGHT_INK
+            else -> colors.isDark
+        }
+        if (!view.isInEditMode) {
+            SideEffect {
+                val window = (view.context as? Activity)?.window ?: return@SideEffect
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !effectiveDarkChrome
+                controller.isAppearanceLightNavigationBars = !effectiveDarkChrome
+            }
+        }
+
+        BackHandler(enabled = uiState.activeReadingBook != null && !uiState.isPlatterExpanded) {
+            viewModel.closeEbookReader()
+        }
+
+        BackHandler(enabled = uiState.isAudiobookDeckExpanded && uiState.activeAudiobook != null) {
+            viewModel.closeAudiobookDeck()
+        }
+
+        BackHandler(enabled = uiState.isPlatterExpanded) {
+            viewModel.closePlatter()
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.surface)
+        ) {
+            // Dual-room Sabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
+            Column(modifier = Modifier.fillMaxSize()) {
+                SabekiMasthead(
+                    activeRoom = uiState.activeRoom,
+                    isAudioPlaying = playback.isPlaying,
+                    activeAudioLabel = playback.currentTrack?.title,
+                    onSelectRoom = viewModel::selectRoom,
+                    onJumpToMusic = viewModel::openActiveDeck
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    AnimatedContent(
+                        targetState = uiState.activeRoom,
+                        transitionSpec = {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                        },
+                        label = "sabekiRoomTransition"
+                    ) { room ->
+                        if (room == SabekiRoom.DOSTOY) {
+                            val sleepTimerOpt by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
+                            val sleepRemSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
+                            DostoyRoomShell(
+                                destination = uiState.dostoyTab,
+                                featuredAudiobooks = uiState.featuredAudiobooks,
+                                featuredEbooks = uiState.featuredEbooks,
+                                isLoadingFeaturedBooks = uiState.isLoadingFeaturedBooks,
+                                bookSearchQuery = uiState.bookSearchQuery,
+                                bookSearchFilter = uiState.bookSearchFilter,
+                                bookSearchResults = uiState.bookSearchResults,
+                                isSearchingBooks = uiState.isSearchingBooks,
+                                savedBooks = savedBooks,
+                                bookProgressMap = bookProgressMap,
+                                offlineBookIds = offlineBookIds,
+                                downloadingBookIds = downloadingBookIds,
+                                surfaceMode = surfaceMode,
+                                readerTheme = readerTheme,
+                                readerFontSizeSp = readerFontSizeSp,
+                                audiobookSpeed = audiobookSpeed,
+                                sleepTimerOption = sleepTimerOpt,
+                                sleepRemainingSec = sleepRemSec,
+                                cachedBooksBytes = uiState.cachedBooksBytes,
+                                onSelectDestination = viewModel::selectDostoyTab,
+                                onQueryChange = viewModel::updateBookSearchQuery,
+                                onSelectCatalogFilter = viewModel::setBookSearchFilter,
+                                onSubmitBookSearch = { viewModel.searchBooks() },
+                                onSelectQuickTopic = viewModel::searchBooksQuickTopic,
+                                onImportLocalBook = {
+                                    importLocalBookLauncher.launch(
+                                        arrayOf(
+                                            "application/epub+zip",
+                                            "text/plain",
+                                            "application/octet-stream"
+                                        )
+                                    )
+                                },
+                                onOpenBookDetail = viewModel::openBookDetail,
+                                onResumeBook = viewModel::resumeBook,
+                                onToggleSaveBook = viewModel::toggleSaveBook,
+                                onToggleOfflineBook = viewModel::toggleOfflineBook,
+                                onSelectSurfaceMode = viewModel::setSurfaceMode,
+                                onSelectReaderTheme = viewModel::setReaderTheme,
+                                onChangeReaderFontSize = viewModel::changeReaderFontSize,
+                                onSelectAudiobookSpeed = viewModel::setAudiobookSpeed,
+                                onSelectSleepTimer = viewModel::setSleepTimer,
+                                onClearBookCache = viewModel::clearBookCache
+                            )
+                        } else {
+                            when (uiState.currentTab) {
+                        MainDestination.LOUNGE -> LoungeScreen(
+                            playback = playback,
+                            positionMsFlow = viewModel.playbackPositionMs,
+                            crates = uiState.crates,
+                            allTracks = uiState.allTracks,
+                            logs = logs,
+                            radioStations = uiState.radioStations,
+                            featuredHiResTracks = uiState.featuredHiResTracks,
+                            isLoadingFeaturedHiRes = uiState.isLoadingFeaturedHiRes,
+                            hasAudioPermission = uiState.hasAudioPermission,
+                            isDarkSurface = colors.isDark,
+                            resolveCoverResId = viewModel::resolveCoverResId,
+                            onToggleSurface = viewModel::cycleSurfaceMode,
+                            onRequestAudioPermission = { permLauncher.launch(audioPermission) },
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onOpenPlatter = viewModel::openPlatter,
+                            onOpenSearch = { viewModel.selectTab(MainDestination.SEARCH) },
+                            onOpenMoodSearch = viewModel::openMoodInSearch,
+                            onOpenCrateSection = viewModel::openCrateWith,
+                            onOpenLogbook = {
+                                viewModel.setStudioSection(StudioSection.LOGBOOK)
+                                viewModel.selectTab(MainDestination.STUDIO)
+                            },
+                            onPlayTrack = { track, list ->
+                                viewModel.playTrack(track, list, openPlatterAfter = false)
+                            },
+                            onPlayHiResTrack = { track, list ->
+                                viewModel.playAndSaveHiResTrack(track, list, openPlatterAfter = false)
+                            },
+                            onPlayRadioStation = { station ->
+                                viewModel.playTrack(station, uiState.radioStations, openPlatterAfter = false)
+                            },
+                            onPlayCrate = { crate ->
+                                viewModel.playCrate(crate, 0, openPlatterAfter = true)
+                            }
+                        )
+
+                        MainDestination.SEARCH -> SearchScreen(
+                            discoverQuery = uiState.discoverQuery,
+                            allTracks = uiState.allTracks,
+                            ytmResults = uiState.ytmResults,
+                            isSearchingYtm = uiState.isSearchingYtm,
+                            searchSourceTab = uiState.searchSourceTab,
+                            archiveOrgResults = uiState.archiveOrgResults,
+                            isSearchingArchiveOrg = uiState.isSearchingArchiveOrg,
+                            radioStations = uiState.radioStations,
+                            activeTrackId = playback.currentTrack?.id,
+                            isDarkSurface = colors.isDark,
+                            resolveCoverResId = viewModel::resolveCoverResId,
+                            onToggleSurface = viewModel::cycleSurfaceMode,
+                            onQueryChange = viewModel::updateDiscoverQuery,
+                            onSubmitSearch = { viewModel.searchYouTubeMusic() },
+                            onSelectQuickQuery = { q -> viewModel.searchYouTubeMusic(q) },
+                            onSelectSourceTab = viewModel::setSearchSourceTab,
+                            onPlayLibraryTrack = { track, list ->
+                                viewModel.playTrack(track, list, openPlatterAfter = false)
+                            },
+                            onPlayYtmTrack = { track ->
+                                viewModel.playAndSaveYtmTrack(track, openPlatterAfter = false)
+                            },
+                            onSaveYtmTrack = viewModel::saveYtmTrackOnly,
+                            onRemoveSavedYtmTrack = viewModel::removeSavedYtmTrack,
+                            onPlayHiResTrack = { track, list ->
+                                viewModel.playAndSaveHiResTrack(track, list, openPlatterAfter = false)
+                            },
+                            onSaveHiResTrack = viewModel::saveHiResTrackOnly,
+                            onRemoveSavedHiResTrack = viewModel::removeSavedHiResTrack,
+                            onPlayRadioStation = { station ->
+                                viewModel.playTrack(station, uiState.radioStations, openPlatterAfter = false)
+                            },
+                            favoriteIds = uiState.favoriteIds,
+                            cachedVideoIds = uiState.cachedVideoIds,
+                            downloadingVideoIds = uiState.downloadingVideoIds,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddToPlaylist = viewModel::requestAddToPlaylist,
+                            onToggleOfflineYtm = viewModel::toggleOfflineYtmTrack
+                        )
+
+                        MainDestination.CRATE -> CrateScreen(
+                            crates = uiState.crates,
+                            allTracks = uiState.allTracks,
+                            localTrackCount = uiState.localTrackCount,
+                            ytmTrackCount = uiState.ytmTrackCount,
+                            hiResTrackCount = uiState.hiResTrackCount,
+                            logs = logs,
+                            selectedCrateId = uiState.selectedCrateId,
+                            crateFilter = uiState.crateFilter,
+                            crateSort = uiState.crateSort,
+                            crateViewMode = uiState.crateViewMode,
+                            librarySearchQuery = uiState.librarySearchQuery,
+                            activeTrackId = playback.currentTrack?.id,
+                            hasAudioPermission = uiState.hasAudioPermission,
+                            isDarkSurface = colors.isDark,
+                            resolveCoverResId = viewModel::resolveCoverResId,
+                            onToggleSurface = viewModel::cycleSurfaceMode,
+                            onRequestAudioPermission = { permLauncher.launch(audioPermission) },
+                            onSelectFilter = viewModel::setCrateFilter,
+                            onCycleSort = viewModel::cycleCrateSort,
+                            onSelectViewMode = viewModel::setCrateViewMode,
+                            onUpdateLibraryQuery = viewModel::updateLibrarySearchQuery,
+                            onSelectCrate = viewModel::selectCrate,
+                            onLoadCrateOnPlatter = { crate ->
+                                viewModel.playCrate(crate, 0, openPlatterAfter = true)
+                            },
+                            onPlayTrack = { track, list ->
+                                viewModel.playTrack(track, list, openPlatterAfter = false)
+                            },
+                            onRemoveSavedYtmTrack = viewModel::removeSavedYtmTrack,
+                            onRemoveSavedHiResTrack = viewModel::removeSavedHiResTrack,
+                            onRescanLocal = viewModel::rescanLocalLibrary,
+                            onOpenSearch = { viewModel.selectTab(MainDestination.SEARCH) },
+                            favoriteIds = uiState.favoriteIds,
+                            playlists = uiState.playlists,
+                            cachedVideoIds = uiState.cachedVideoIds,
+                            downloadingVideoIds = uiState.downloadingVideoIds,
+                            playlistSyncProgress = uiState.playlistSyncProgress,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onRequestAddToPlaylist = viewModel::requestAddToPlaylist,
+                            onToggleOfflineYtm = viewModel::toggleOfflineYtmTrack,
+                            onToggleOfflineCollection = viewModel::toggleOfflineCollection,
+                            onCreatePlaylist = { name, note -> viewModel.createPlaylist(name, note) },
+                            onRenamePlaylist = viewModel::renamePlaylist,
+                            onDeletePlaylist = viewModel::deletePlaylist,
+                            onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                            onMovePlaylistTrack = viewModel::movePlaylistTrack
+                        )
+
+                        MainDestination.STUDIO -> {
+                            val sleepTimerOption by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
+                            val sleepRemainingSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
+                            StudioScreen(
+                                studioSection = uiState.studioSection,
+                                acoustics = acoustics,
+                                presets = appContainer.acousticsEngine.presets.keys.toList(),
+                                logs = logs,
+                                surfaceMode = surfaceMode,
+                                totalLibraryCount = uiState.allTracks.size,
+                                localCount = uiState.localTrackCount,
+                                ytmCount = uiState.ytmTrackCount,
+                                hiResCount = uiState.hiResTrackCount,
+                                isDarkSurface = colors.isDark,
+                                onSelectSection = viewModel::setStudioSection,
+                                onSelectSurfaceMode = viewModel::setSurfaceMode,
+                                onToggleSurface = viewModel::cycleSurfaceMode,
+                                onToggleEq = viewModel::setEqEnabled,
+                                onBandLevelChange = viewModel::setBandLevel,
+                                onApplyPreset = viewModel::applyEqPreset,
+                                onBassBoostChange = viewModel::setBassBoost,
+                                onSpeedAndPitchChange = viewModel::setSpeedAndPitch,
+                                onRefreshDevices = viewModel::refreshAudioDevices,
+                                onToggleUsbBitPerfect = viewModel::setUsbBitPerfectEnabled,
+                                onUpdateLogNote = viewModel::updateLogNote,
+                                onRescanLocal = viewModel::rescanLocalLibrary,
+                                cacheSummary = uiState.cacheSummary,
+                                cachedTracks = uiState.cachedTracks,
+                                playlistCount = uiState.playlists.size,
+                                favoriteCount = uiState.favoriteIds.size,
+                                crossfadeSeconds = uiState.crossfadeSeconds,
+                                sleepTimerOption = sleepTimerOption,
+                                sleepRemainingSec = sleepRemainingSec,
+                                onSetSleepTimer = viewModel::setSleepTimer,
+                                onCrossfadeChange = viewModel::setCrossfadeSeconds,
+                                onRemoveCachedTrack = viewModel::removeCachedYtmTrack,
+                                onClearYtmCache = viewModel::clearYtmCache,
+                                onExportBackup = {
+                                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                    exportBackupLauncher.launch("sabeki-backup-$stamp.json")
+                                },
+                                onImportBackup = {
+                                    importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                                }
+                            )
+                        }
+                    }
+                        }
+                    }
+
+                    val banner = uiState.statusBanner
+                    if (!banner.isNullOrBlank() && !uiState.isPlatterExpanded) {
+                        val typo = LocalKissaTypography.current
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.inverseSurface)
+                                .clickable { viewModel.dismissBanner() }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = banner,
+                                style = typo.monoMicro,
+                                color = colors.surfaceContainerLowest,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss",
+                                tint = colors.surfaceContainerLowest,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Classic full-width hairline ceramic mini-strip anchored directly above KissaBottomBar
+                MiniPlatterStrip(
+                    track = playback.currentTrack,
+                    isPlaying = playback.isPlaying,
+                    durationMs = playback.durationMs,
+                    positionMsFlow = viewModel.playbackPositionMs,
+                    resolveCoverResId = viewModel::resolveCoverResId,
+                    onOpenPlatter = viewModel::openActiveDeck,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext
+                )
+
+                KissaBottomBar(
+                    selectedTab = uiState.currentTab,
+                    onSelectTab = viewModel::selectTab,
+                    activeRoom = uiState.activeRoom,
+                    selectedDostoyTab = uiState.dostoyTab,
+                    onSelectDostoyTab = viewModel::selectDostoyTab
+                )
+            }
+
+            // Full-screen Editorial E-Book Reader (Sabeki music stays playing undisturbed!)
+            AnimatedVisibility(
+                visible = uiState.activeReadingBook != null,
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut()
+            ) {
+                val readingBook = uiState.activeReadingBook
+                if (readingBook != null) {
+                    val ambientTrack = playback.currentTrack?.takeIf { it.sourceType != SourceType.AUDIOBOOK }
+                    BookReaderScreen(
+                        book = readingBook,
+                        chapters = uiState.activeReaderChapters,
+                        currentChapterIndex = uiState.activeReaderChapterIndex,
+                        initialScrollOffset = uiState.activeReaderScrollOffset,
+                        isLoadingContent = uiState.isLoadingBookContent,
+                        errorMessage = uiState.readerError,
+                        readerTheme = readerTheme,
+                        fontSizeSp = readerFontSizeSp,
+                        bookmarks = activeBookBookmarks,
+                        ambientMusicTrack = ambientTrack,
+                        isAmbientMusicPlaying = playback.isPlaying && ambientTrack != null,
+                        onSelectChapter = viewModel::selectReaderChapter,
+                        onSaveScrollProgress = viewModel::saveReaderProgress,
+                        onToggleBookmark = { chIdx, offset, chTitle, excerpt, exists ->
+                            viewModel.toggleBookBookmark(
+                                bookId = readingBook.id,
+                                chapterIndex = chIdx,
+                                scrollOffset = offset,
+                                chapterTitle = chTitle,
+                                excerpt = excerpt,
+                                exists = exists
+                            )
+                        },
+                        onSelectReaderTheme = viewModel::setReaderTheme,
+                        onChangeFontSize = viewModel::changeReaderFontSize,
+                        onRetryLoad = { viewModel.openEbookInReader(readingBook) },
+                        onToggleAmbientMusic = viewModel::togglePlayPause,
+                        onSkipNextAmbientMusic = viewModel::skipNext,
+                        onOpenMusicPlatter = viewModel::openPlatter,
+                        onCloseReader = viewModel::closeEbookReader
+                    )
+                }
+            }
+
+            // Full-screen Expandable Turntable Platter Sheet (only collects positionMs when open!)
+            AnimatedVisibility(
+                visible = uiState.isPlatterExpanded,
+                enter = slideInVertically { it / 2 } + fadeIn(),
+                exit = slideOutVertically { it / 2 } + fadeOut()
+            ) {
+                val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
+                val activeTrack = playback.currentTrack
+                val activeVid = activeTrack?.ytmVideoId
+                PlatterScreen(
+                    playback = playback.copy(positionMs = positionMs),
+                    deckMode = uiState.deckMode,
+                    lyrics = uiState.lyrics,
+                    lyricOffsetMs = uiState.lyricOffsetMs,
+                    speedMultiplier = acoustics.speedMultiplier,
+                    isDarkSurface = colors.isDark,
+                    statusBanner = uiState.statusBanner,
+                    resolveCoverResId = viewModel::resolveCoverResId,
+                    onToggleSurface = viewModel::cycleSurfaceMode,
+                    onToggleDeckMode = viewModel::toggleDeckMode,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSeekToMs = viewModel::seekTo,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onToggleRepeatOne = viewModel::toggleRepeatOne,
+                    onOpenCrates = { viewModel.openCrateWith(CrateFilter.ALL, CrateViewMode.SONGS) },
+                    onOpenAcoustics = viewModel::openAcousticsInStudio,
+                    onOpenLinerNotes = { viewModel.setLinerNotesVisible(true) },
+                    onDismissBanner = viewModel::dismissBanner,
+                    onClosePlatter = viewModel::closePlatter,
+                    isFavorite = activeTrack != null && activeTrack.id in uiState.favoriteIds,
+                    isCachedOffline = activeVid != null && activeVid in uiState.cachedVideoIds,
+                    isDownloadingOffline = activeVid != null && activeVid in uiState.downloadingVideoIds,
+                    onToggleFavorite = { activeTrack?.id?.let(viewModel::toggleFavorite) },
+                    onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
+                    onToggleOffline = activeTrack?.takeIf { it.sourceType == SourceType.YTM }?.let { t ->
+                        { viewModel.toggleOfflineYtmTrack(t) }
+                    }
+                )
+            }
+
+            // Full-screen Audiobook Chapter Player Deck
+            AnimatedVisibility(
+                visible = uiState.isAudiobookDeckExpanded && uiState.activeAudiobook != null,
+                enter = slideInVertically { it / 2 } + fadeIn(),
+                exit = slideOutVertically { it / 2 } + fadeOut()
+            ) {
+                val activeBook = uiState.activeAudiobook
+                if (activeBook != null) {
+                    val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
+                    val sleepTimerOpt by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
+                    val sleepRemSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
+                    AudiobookDeckSheet(
+                        book = activeBook,
+                        playback = playback,
+                        positionMs = positionMs,
+                        audiobookSpeed = audiobookSpeed,
+                        sleepTimerOption = sleepTimerOpt,
+                        sleepRemainingSec = sleepRemSec,
+                        isOffline = activeBook.id in offlineBookIds,
+                        isDownloading = activeBook.id in downloadingBookIds,
+                        bookmarks = activeBookBookmarks,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSeekToMs = viewModel::seekTo,
+                        onSeekRelativeMs = viewModel::seekAudiobookRelative,
+                        onSkipPreviousChapter = viewModel::skipPrevious,
+                        onSkipNextChapter = viewModel::skipNext,
+                        onSelectChapter = viewModel::selectAudiobookChapter,
+                        onSelectSpeed = viewModel::setAudiobookSpeed,
+                        onSelectSleepTimer = viewModel::setSleepTimer,
+                        onToggleOffline = { viewModel.toggleOfflineBook(activeBook) },
+                        onToggleBookmark = { chIdx, offsetSec, chTitle, excerpt, exists ->
+                            viewModel.toggleBookBookmark(
+                                bookId = activeBook.id,
+                                chapterIndex = chIdx,
+                                scrollOffset = offsetSec,
+                                chapterTitle = chTitle,
+                                excerpt = excerpt,
+                                exists = exists
+                            )
+                        },
+                        onJumpToBookmark = { chIdx, posMs ->
+                            viewModel.listenToAudiobook(
+                                book = activeBook,
+                                chapterIndex = chIdx,
+                                positionMs = posMs,
+                                openDeckAfter = true
+                            )
+                        },
+                        onClose = viewModel::closeAudiobookDeck
+                    )
+                }
+            }
+
+            if (uiState.showLinerNotesSheet) {
+                val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
+                LinerNotesSheet(
+                    track = playback.currentTrack,
+                    lyrics = uiState.lyrics,
+                    isLoadingLyrics = uiState.isLoadingLyrics,
+                    positionMs = positionMs,
+                    lyricOffsetMs = uiState.lyricOffsetMs,
+                    queue = playback.queue,
+                    onSeekToMs = viewModel::seekTo,
+                    onNudgeLyrics = viewModel::nudgeLyrics,
+                    onResetLyricOffset = viewModel::resetLyricOffset,
+                    onSelectQueueTrack = { track ->
+                        viewModel.playTrack(track, playback.queue, openPlatterAfter = false)
+                    },
+                    onDismiss = { viewModel.setLinerNotesVisible(false) }
+                )
+            }
+
+            uiState.playlistPickerTrack?.let { pickerTrack ->
+                PlaylistPickerDialog(
+                    track = pickerTrack,
+                    playlists = uiState.playlists,
+                    onSelectPlaylist = { plId -> viewModel.addTrackToPlaylist(plId, pickerTrack) },
+                    onCreateAndAdd = { name -> viewModel.createPlaylist(name, "", pickerTrack) },
+                    onDismiss = viewModel::dismissPlaylistPicker
+                )
+            }
+
+            uiState.selectedBookForDetail?.let { detailBook ->
+                BookEditionSheet(
+                    book = detailBook,
+                    progress = bookProgressMap[detailBook.id],
+                    isSaved = savedBooks.any { it.id == detailBook.id },
+                    isOffline = detailBook.id in offlineBookIds,
+                    isDownloading = detailBook.id in downloadingBookIds,
+                    isLoadingBook = uiState.isLoadingBookForDetail,
+                    onReadEbook = { book ->
+                        viewModel.openEbookInReader(book)
+                    },
+                    onListenAudiobook = { book, chIdx, posMs ->
+                        viewModel.listenToAudiobook(book, chIdx, posMs, openDeckAfter = true)
+                    },
+                    onToggleSave = viewModel::toggleSaveBook,
+                    onToggleOffline = viewModel::toggleOfflineBook,
+                    onDismiss = viewModel::dismissBookDetail
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistPickerDialog(
+    track: Track,
+    playlists: List<KissaPlaylist>,
+    onSelectPlaylist: (String) -> Unit,
+    onCreateAndAdd: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    var newName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLowest,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("ADD TO CUSTOM PLAYLIST", style = typo.monoMicro, color = colors.primary)
+                Text(
+                    text = track.title,
+                    style = typo.editorialSubhead,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("New playlist name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (newName.isNotBlank()) colors.primary else colors.surfaceContainer)
+                            .clickable(enabled = newName.isNotBlank()) { onCreateAndAdd(newName) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Create and add",
+                            tint = if (newName.isNotBlank()) colors.onPrimary else colors.outline,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "No custom playlists yet. Enter a name above to create your first vinyl tape.",
+                        style = typo.body.copy(fontSize = 12.sp),
+                        color = colors.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { pl ->
+                            val alreadyIn = pl.tracks.any { it.id == track.id }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (alreadyIn) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceContainer)
+                                    .border(
+                                        1.dp,
+                                        if (alreadyIn) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onSelectPlaylist(pl.id) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (alreadyIn) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = null,
+                                    tint = if (alreadyIn) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pl.name,
+                                        style = typo.ledgerTitle,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${pl.tracks.size} CUTS",
+                                        style = typo.monoMicro,
+                                        color = colors.outline
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", style = typo.monoMicro, color = colors.onSurfaceVariant)
+            }
+        }
+    )
+}

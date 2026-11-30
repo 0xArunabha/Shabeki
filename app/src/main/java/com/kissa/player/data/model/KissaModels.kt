@@ -1,0 +1,289 @@
+package com.kissa.player.data.model
+
+import androidx.compose.runtime.Immutable
+
+enum class SourceType(val badge: String) {
+    LOCAL("LOCAL"),
+    YTM("YT MUSIC"),
+    ARCHIVE_ORG("HI-RES"),
+    RADIO("FLAC RADIO"),
+    AUDIOBOOK("AUDIOBOOK")
+}
+
+enum class SurfaceMode(val label: String) {
+    AUTO("AUTO"),
+    DAYLIGHT_STONE("STONE"),
+    KILN_CHARCOAL("KILN")
+}
+
+enum class CrateFilter(val label: String) {
+    ALL("All"),
+    LOCAL("Local"),
+    YTM("YT Music"),
+    HI_RES("Hi-Res"),
+    FAVORITES("Favorites"),
+    HISTORY("History")
+}
+
+enum class CrateSort(val label: String) {
+    FILED("FILED"),
+    TITLE("TITLE"),
+    ARTIST("ARTIST")
+}
+
+enum class SearchCatalogSource(val label: String) {
+    ALL("All Sources"),
+    YTM("YT Music"),
+    ARCHIVE_ORG("Hi-Res Archive"),
+    RADIO("FLAC Radio")
+}
+
+enum class MainDestination(val label: String) {
+    LOUNGE("Lounge"),
+    SEARCH("Search"),
+    CRATE("Crate"),
+    STUDIO("Studio")
+}
+
+enum class StudioSection(val label: String) {
+    ACOUSTICS("Acoustics EQ"),
+    LOGBOOK("Logbook"),
+    SYSTEM("System")
+}
+
+enum class PlatterDeckMode(val label: String) {
+    TURNTABLE("TURNTABLE"),
+    SLEEVE("SLEEVE")
+}
+
+enum class CrateViewMode(val label: String) {
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    FOLDERS("Folders"),
+    PLAYLISTS("Playlists"),
+    DECK("Crate")
+}
+
+enum class SleepTimerOption(val label: String, val minutes: Int?) {
+    OFF("Off", null),
+    MIN_15("15m", 15),
+    MIN_30("30m", 30),
+    MIN_45("45m", 45),
+    MIN_60("60m", 60),
+    END_OF_TRACK("Track End", -1)
+}
+
+@Immutable
+data class KissaPlaylist(
+    val id: String,
+    val name: String,
+    val note: String = "",
+    val tracks: List<Track> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Immutable
+data class CacheSummary(
+    val cachedCount: Int = 0,
+    val usedBytes: Long = 0L,
+    val limitBytes: Long = 500L * 1024L * 1024L
+)
+
+@Immutable
+data class CachedTrackInfo(
+    val videoId: String,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val fileSizeBytes: Long,
+    val codecLabel: String,
+    val lastAccessedMs: Long
+)
+
+@Immutable
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val catalogNumber: String,
+    val sideCode: String,
+    val durationMs: Long,
+    val sourceType: SourceType,
+    val mediaUri: String,
+    val artworkUri: String? = null,
+    val localCoverRes: String? = null,
+    val albumId: Long? = null,
+    val folderName: String = "",
+    val codecLabel: String = "FLAC",
+    val formatShort: String = "FLAC",
+    val yearLabel: String = "",
+    val linerNote: String = "",
+    val roastPairing: String = "",
+    val systemMatch: String = "",
+    val ytmVideoId: String? = null,
+    val localFilePath: String? = null,
+    val isLiveStream: Boolean = false,
+    val streamChannelId: String? = null
+)
+
+@Immutable
+data class AlbumCrate(
+    val id: String,
+    val catalogNumber: String,
+    val title: String,
+    val artist: String,
+    val year: String,
+    val label: String,
+    val filedIn: String,
+    val catalogTag: String = "",
+    val obiPrice: String,
+    val description: String,
+    val artworkUri: String? = null,
+    val localCoverRes: String? = null,
+    val tracks: List<Track>
+)
+
+@Immutable
+data class LyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+@Immutable
+data class ListeningLogEntry(
+    val id: Long = 0L,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val catalogNumber: String,
+    val sourceType: SourceType,
+    val codecLabel: String,
+    val playedAtMs: Long,
+    val durationPlayedMs: Long,
+    val note: String = ""
+)
+
+@Immutable
+data class AcousticsState(
+    val eqEnabled: Boolean = true,
+    val eqAvailable: Boolean = false,
+    val presetName: String = "Kissa Warm Tube",
+    val bandFrequenciesHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
+    val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
+    val minBandLevelMb: Int = -1500,
+    val maxBandLevelMb: Int = 1500,
+    val speedMultiplier: Float = 1.0f,
+    val pitchMultiplier: Float = 1.0f,
+    val bassBoostStrength: Int = 220,
+    val outputDeviceName: String = "Built-in Speaker",
+    val outputDeviceType: String = "INTERNAL",
+    val sampleRateLabel: String = "STANDBY · —",
+    val sinkCapabilitiesLabel: String = "PCM 16-BIT · 48 KHZ",
+    val hasUsbDac: Boolean = false,
+    val usbBitPerfectSupported: Boolean = false,
+    val usbBitPerfectRequested: Boolean = false,
+    val usbBitPerfectActive: Boolean = false,
+    val mixerBehaviorLabel: String = "SYSTEM MIXER",
+    val audioSessionId: Int = 0
+)
+
+@Immutable
+data class PlaybackSnapshot(
+    val currentTrack: Track? = null,
+    val queue: List<Track> = emptyList(),
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val isBuffering: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatOne: Boolean = false,
+    val repeatMode: Int = 0,
+    val playbackError: String? = null
+)
+
+enum class SabekiRoom(val label: String) {
+    MUSIC("SABEKI"),
+    DOSTOY("DOSTOY")
+}
+
+enum class DostoyDestination(val label: String) {
+    DESK("Desk"),
+    CATALOG("Catalog"),
+    SHELF("Shelf"),
+    STUDY("Study")
+}
+
+enum class BookMediaType(val badge: String) {
+    EBOOK("E-BOOK"),
+    AUDIOBOOK("AUDIOBOOK")
+}
+
+enum class ReaderSurfaceTheme(val label: String) {
+    PAPER("Paper"),
+    SEPIA("Sepia"),
+    NIGHT_INK("Night Ink")
+}
+
+enum class DostoyCatalogFilter(val label: String) {
+    ALL("All Editions"),
+    AUDIOBOOK("Audiobooks"),
+    EBOOK("E-Books")
+}
+
+enum class ShelfFilter(val label: String) {
+    ALL("All"),
+    READING("Active"),
+    AUDIOBOOK("Audiobooks"),
+    EBOOK("E-Books")
+}
+
+@Immutable
+data class BookChapter(
+    val index: Int,
+    val title: String,
+    val bodyParagraphs: List<String>
+)
+
+@Immutable
+data class AudiobookChapter(
+    val index: Int,
+    val title: String,
+    val streamUrl: String,
+    val durationMs: Long,
+    val sizeBytes: Long = 0L
+)
+
+@Immutable
+data class BookItem(
+    val id: String,
+    val archiveId: String? = null,
+    val title: String,
+    val author: String,
+    val mediaType: BookMediaType,
+    val description: String = "",
+    val coverUri: String? = null,
+    val yearLabel: String = "",
+    val language: String = "English",
+    val sourceFormat: String = "",
+    val downloadUrl: String? = null,
+    val localFilePath: String? = null,
+    val chapterCount: Int = 1,
+    val totalDurationMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
+    val narrator: String = "",
+    val chapters: List<AudiobookChapter> = emptyList(),
+    val addedAtMs: Long = 0L
+)
+
+@Immutable
+data class BookProgress(
+    val bookId: String,
+    val chapterIndex: Int = 0,
+    val scrollOffset: Int = 0,
+    val positionMs: Long = 0L,
+    val progressFraction: Float = 0f,
+    val updatedAtMs: Long = 0L
+)

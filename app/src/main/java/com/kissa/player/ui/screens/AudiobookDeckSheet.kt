@@ -1,0 +1,537 @@
+package com.kissa.player.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kissa.player.data.db.BookBookmarkEntity
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.PlaybackSnapshot
+import com.kissa.player.data.model.SleepTimerOption
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.KissaOfflineActionButton
+import com.kissa.player.ui.components.RulerSeekbar
+import com.kissa.player.ui.theme.LocalKissaColors
+import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlin.math.abs
+
+private val DECK_SPEED_OPTIONS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+@Composable
+fun AudiobookDeckSheet(
+    book: BookItem,
+    playback: PlaybackSnapshot,
+    positionMs: Long,
+    audiobookSpeed: Float,
+    sleepTimerOption: SleepTimerOption,
+    sleepRemainingSec: Int?,
+    isOffline: Boolean,
+    isDownloading: Boolean,
+    bookmarks: List<BookBookmarkEntity>,
+    onTogglePlayPause: () -> Unit,
+    onSeekToMs: (Long) -> Unit,
+    onSeekRelativeMs: (Long) -> Unit,
+    onSkipPreviousChapter: () -> Unit,
+    onSkipNextChapter: () -> Unit,
+    onSelectChapter: (Int) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    onToggleOffline: () -> Unit,
+    onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit,
+    onJumpToBookmark: (Int, Long) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    val currentTrack = playback.currentTrack
+    val isThisAudiobookLoaded = currentTrack?.sourceType == SourceType.AUDIOBOOK &&
+        currentTrack.catalogNumber == book.id
+
+    val currentChapterIdx = remember(currentTrack?.id, book.chapters.size) {
+        if (!isThisAudiobookLoaded) 0
+        else currentTrack?.id?.substringAfterLast("_ch_", "")?.toIntOrNull()
+            ?.coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0))
+            ?: 0
+    }
+    val currentChapter = book.chapters.getOrNull(currentChapterIdx)
+    val safeDurationMs = playback.durationMs.takeIf { isThisAudiobookLoaded && it > 0L }
+        ?: currentChapter?.durationMs
+        ?: 300_000L
+    val safePosMs = if (isThisAudiobookLoaded) positionMs.coerceIn(0L, safeDurationMs) else 0L
+
+    val remainingTotalMs = remember(book.chapters, currentChapterIdx, safePosMs, safeDurationMs) {
+        if (book.chapters.isEmpty()) 0L
+        else {
+            val currentLeft = (safeDurationMs - safePosMs).coerceAtLeast(0L)
+            val laterMs = book.chapters.drop(currentChapterIdx + 1).sumOf { it.durationMs }
+            currentLeft + laterMs
+        }
+    }
+
+    val currentSec = (safePosMs / 1000L).toInt()
+    val matchingBookmark = remember(bookmarks, currentChapterIdx, currentSec) {
+        bookmarks.firstOrNull { it.chapterIndex == currentChapterIdx && abs(it.scrollOffset - currentSec) <= 5 }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Top header bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Collapse audiobook deck",
+                    tint = colors.onSurface,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (book.chapters.isNotEmpty()) {
+                        "CH. ${currentChapterIdx + 1} OF ${book.chapters.size}"
+                    } else {
+                        "AUDIOBOOK"
+                    },
+                    style = typo.monoBold,
+                    color = colors.primary
+                )
+                if (remainingTotalMs > 0L) {
+                    Text(
+                        text = "${formatHoursMinutes(remainingTotalMs)} LEFT",
+                        style = typo.monoMicro,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (currentChapter != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            onToggleBookmark(
+                                currentChapterIdx,
+                                matchingBookmark?.scrollOffset ?: currentSec,
+                                currentChapter.title,
+                                "At ${formatHoursMinutesSeconds(safePosMs)}",
+                                matchingBookmark != null
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (matchingBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                        contentDescription = "Bookmark timestamp",
+                        tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            KissaOfflineActionButton(
+                isCachedOffline = isOffline,
+                isDownloadingOffline = isDownloading,
+                onClick = onToggleOffline
+            )
+        }
+
+        KissaLedgerDivider()
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Folio artwork & metadata
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(138.dp)
+                            .height(198.dp)
+                            .shadow(6.dp, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainer)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    ) {
+                        BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
+                    }
+
+                    Text(
+                        text = book.title,
+                        style = typo.trackHeadline.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        color = colors.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = book.author,
+                        style = typo.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (book.narrator.isNotBlank()) {
+                        Text(
+                            text = "Read by ${book.narrator}",
+                            style = typo.body.copy(fontSize = 12.sp, fontStyle = FontStyle.Italic),
+                            color = colors.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (currentChapter != null) {
+                        Text(
+                            text = currentChapter.title,
+                            style = typo.monoMicro,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Ruler seekbar
+            item {
+                RulerSeekbar(
+                    positionMs = safePosMs,
+                    durationMs = safeDurationMs,
+                    onSeekToMs = onSeekToMs,
+                    isLiveStream = false,
+                    progressLabel = "CHAPTER"
+                )
+            }
+
+            // Transport controls: Prev | -15s | Play/Pause | +30s | Next
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSkipPreviousChapter),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Previous chapter",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    // -15s button
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable { onSeekRelativeMs(-15_000L) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Replay,
+                            contentDescription = "Rewind 15 seconds",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text("-15s", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                    }
+
+                    // Main Play/Pause
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                            .clickable(onClick = onTogglePlayPause),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isThisAudiobookLoaded && playback.isBuffering) {
+                            CircularProgressIndicator(
+                                color = colors.onPrimary,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isThisAudiobookLoaded && playback.isPlaying) {
+                                    Icons.Rounded.Pause
+                                } else {
+                                    Icons.Rounded.PlayArrow
+                                },
+                                contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+
+                    // +30s button
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable { onSeekRelativeMs(30_000L) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Forward30,
+                            contentDescription = "Forward 30 seconds",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text("+30s", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSkipNextChapter),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next chapter",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+
+            // Speed & Sleep controls card
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SPEED", style = typo.monoMicro, color = colors.outline)
+                        Text("${audiobookSpeed}×", style = typo.monoBold, color = colors.primary)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DECK_SPEED_OPTIONS.forEach { sp ->
+                            val selected = abs(audiobookSpeed - sp) < 0.03f
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) colors.primary else colors.surfaceContainer)
+                                    .clickable { onSelectSpeed(sp) }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${sp}×",
+                                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    KissaLedgerDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SLEEP TIMER", style = typo.monoMicro, color = colors.outline)
+                        val timerStatus = when {
+                            sleepRemainingSec != null && sleepRemainingSec > 0 ->
+                                "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
+                            sleepTimerOption == SleepTimerOption.END_OF_TRACK -> "CHAPTER END"
+                            else -> sleepTimerOption.label.uppercase()
+                        }
+                        Text(timerStatus, style = typo.monoMicro, color = colors.primary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SleepTimerOption.entries.forEach { opt ->
+                            val selected = opt == sleepTimerOption
+                            val label = if (opt == SleepTimerOption.END_OF_TRACK) "CH. END" else opt.label.uppercase()
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) colors.primary else colors.surfaceContainer)
+                                    .clickable { onSelectSleepTimer(opt) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (bookmarks.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("TIMESTAMP BOOKMARKS", style = typo.monoBold, color = colors.primary)
+                        bookmarks.forEach { bm ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceContainerLow)
+                                    .clickable { onJumpToBookmark(bm.chapterIndex, bm.scrollOffset.toLong() * 1000L) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "CH. ${bm.chapterIndex + 1} · ${bm.excerpt}",
+                                        style = typo.monoMicro,
+                                        color = colors.primary
+                                    )
+                                    Text(
+                                        text = bm.chapterTitle,
+                                        style = typo.body,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Remove bookmark",
+                                    tint = colors.outline,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable {
+                                            onToggleBookmark(bm.chapterIndex, bm.scrollOffset, bm.chapterTitle, bm.excerpt, true)
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (book.chapters.isNotEmpty()) {
+                item {
+                    KissaLedgerDivider()
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "CHAPTERS (${book.chapters.size})",
+                        style = typo.monoBold,
+                        color = colors.primary
+                    )
+                }
+                items(book.chapters, key = { "deck_ch_${it.index}" }) { chapter ->
+                    AudiobookChapterRow(
+                        chapter = chapter,
+                        isCurrent = chapter.index == currentChapterIdx,
+                        onClick = { onSelectChapter(chapter.index) }
+                    )
+                }
+            }
+        }
+    }
+}

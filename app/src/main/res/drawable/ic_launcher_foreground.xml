@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Milled ceramic-aluminum platter rim -->
+    <path
+        android:fillColor="#DFD8C8"
+        android:pathData="M54,20.5a33.5,33.5 0 1,0 0.01,0z" />
+    <!-- Matte kiln-black vinyl platter -->
+    <path
+        android:fillColor="#1B1916"
+        android:pathData="M54,23a31,31 0 1,0 0.01,0z" />
+    <!-- Precision groove tracks -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3A342C"
+        android:strokeWidth="1.05"
+        android:pathData="M54,27.5a26.5,26.5 0 1,0 0.01,0z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2E2922"
+        android:strokeWidth="0.9"
+        android:pathData="M54,32.5a21.5,21.5 0 1,0 0.01,0z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3E3830"
+        android:strokeWidth="0.75"
+        android:pathData="M54,37a17,17 0 1,0 0.01,0z" />
+    <!-- Subtle specular sweep across upper-left groove -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#524A3E"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:pathData="M34,37 A25,25 0 0,1 51,29" />
+    <!-- Glazed stoneware center label -->
+    <path
+        android:fillColor="#F4EFE6"
+        android:pathData="M54,41.5a12.5,12.5 0 1,0 0.01,0z" />
+    <!-- Terracotta Sabeki kiln seal ring -->
+    <path
+        android:fillColor="#A43C21"
+        android:pathData="M54,47.5a6.5,6.5 0 1,0 0.01,0z" />
+    <!-- Brushed brass collar -->
+    <path
+        android:fillColor="#D4AD63"
+        android:pathData="M54,50.8a3.2,3.2 0 1,0 0.01,0z" />
+    <!-- Precision center spindle pin -->
+    <path
+        android:fillColor="#1B1916"
+        android:pathData="M54,52.3a1.7,1.7 0 1,0 0.01,0z" />
+    <!-- Tonearm gimbal base mount (top-right inside safe zone) -->
+    <path
+        android:fillColor="#DCD4C4"
+        android:strokeColor="#8E8677"
+        android:strokeWidth="1.0"
+        android:pathData="M78,31m-5.5,0a5.5,5.5 0 1,0 11,0a5.5,5.5 0 1,0 -11,0" />
+    <path
+        android:fillColor="#3A342C"
+        android:pathData="M78,31m-2.3,0a2.3,2.3 0 1,0 4.6,0a2.3,2.3 0 1,0 -4.6,0" />
+    <!-- Milled articulated tonearm wand -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CEC7B7"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M78,31 L76,47 L69.5,57.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4EFE6"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M78,31 L76,47 L69.5,57.5" />
+    <!-- Terracotta cartridge headshell & stylus cue -->
+    <path
+        android:fillColor="#A43C21"
+        android:pathData="M67.2,55.2 L72.4,58.5 L70.2,62.4 L65.0,59.1 z" />
+    <path
+        android:fillColor="#1B1916"
+        android:pathData="M68.2,60.5m-1.1,0a1.1,1.1 0 1,0 2.2,0a1.1,1.1 0 1,0 -2.2,0" />
+</vector>

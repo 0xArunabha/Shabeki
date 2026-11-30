@@ -1,0 +1,541 @@
+package com.kissa.player.data.db
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "listening_log")
+data class ListeningLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val catalogNumber: String,
+    val sourceType: String,
+    val codecLabel: String,
+    val playedAtMs: Long,
+    val durationPlayedMs: Long,
+    val note: String = ""
+)
+
+@Entity(tableName = "saved_ytm_tracks")
+data class SavedYtmTrackEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val catalogNumber: String,
+    val sideCode: String,
+    val durationMs: Long,
+    val artworkUri: String?,
+    val videoId: String,
+    val addedAtMs: Long
+)
+
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val note: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "playlist_tracks",
+    primaryKeys = ["playlistId", "trackId"]
+)
+data class PlaylistTrackEntity(
+    val playlistId: String,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val catalogNumber: String,
+    val sideCode: String,
+    val durationMs: Long,
+    val sourceType: String,
+    val mediaUri: String,
+    val artworkUri: String?,
+    val localCoverRes: String?,
+    val albumId: Long?,
+    val folderName: String,
+    val codecLabel: String,
+    val ytmVideoId: String?,
+    val positionIndex: Int,
+    val addedAtMs: Long
+)
+
+@Entity(tableName = "favorite_tracks")
+data class FavoriteTrackEntity(
+    @PrimaryKey val trackId: String,
+    val favoritedAtMs: Long
+)
+
+@Entity(tableName = "cached_ytm_audio")
+data class CachedYtmAudioEntity(
+    @PrimaryKey val videoId: String,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val localFilePath: String,
+    val fileSizeBytes: Long,
+    val codecLabel: String,
+    val cachedAtMs: Long,
+    val lastAccessedMs: Long
+)
+
+@Entity(tableName = "saved_hires_tracks")
+data class SavedHiResTrackEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val catalogNumber: String,
+    val sideCode: String,
+    val durationMs: Long,
+    val mediaUri: String,
+    val artworkUri: String?,
+    val codecLabel: String,
+    val yearLabel: String,
+    val linerNote: String,
+    val addedAtMs: Long
+)
+
+@Entity(tableName = "saved_books")
+data class SavedBookEntity(
+    @PrimaryKey val id: String,
+    val archiveId: String?,
+    val title: String,
+    val author: String,
+    val mediaType: String,
+    val description: String,
+    val coverUri: String?,
+    val yearLabel: String,
+    val language: String,
+    val sourceFormat: String,
+    val downloadUrl: String?,
+    val localFilePath: String?,
+    val chapterCount: Int,
+    val chaptersJson: String,
+    val totalDurationMs: Long,
+    val fileSizeBytes: Long,
+    val narrator: String,
+    val addedAtMs: Long
+)
+
+@Entity(tableName = "book_progress")
+data class BookProgressEntity(
+    @PrimaryKey val bookId: String,
+    val chapterIndex: Int,
+    val scrollOffset: Int,
+    val positionMs: Long,
+    val progressFraction: Float,
+    val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "book_bookmarks",
+    primaryKeys = ["bookId", "chapterIndex", "scrollOffset"]
+)
+data class BookBookmarkEntity(
+    val bookId: String,
+    val chapterIndex: Int,
+    val scrollOffset: Int,
+    val chapterTitle: String,
+    val excerpt: String,
+    val createdAtMs: Long
+)
+
+@Dao
+interface ListeningLogDao {
+    @Query("SELECT * FROM listening_log ORDER BY playedAtMs DESC LIMIT 100")
+    fun observeRecentLogs(): Flow<List<ListeningLogEntity>>
+
+    @Query("SELECT * FROM listening_log ORDER BY playedAtMs DESC")
+    suspend fun getAllLogsOnce(): List<ListeningLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(entry: ListeningLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllLogs(entries: List<ListeningLogEntity>)
+
+    @Query("UPDATE listening_log SET note = :note WHERE id = :id")
+    suspend fun updateNote(id: Long, note: String)
+
+    @Query("DELETE FROM listening_log")
+    suspend fun clearAll()
+}
+
+@Dao
+interface SavedYtmTrackDao {
+    @Query("SELECT * FROM saved_ytm_tracks ORDER BY addedAtMs DESC")
+    fun observeSavedTracks(): Flow<List<SavedYtmTrackEntity>>
+
+    @Query("SELECT * FROM saved_ytm_tracks ORDER BY addedAtMs DESC")
+    suspend fun getAllSavedOnce(): List<SavedYtmTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrack(track: SavedYtmTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tracks: List<SavedYtmTrackEntity>)
+
+    @Query("DELETE FROM saved_ytm_tracks WHERE id = :id")
+    suspend fun deleteTrack(id: String)
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY updatedAtMs DESC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlists ORDER BY updatedAtMs DESC")
+    suspend fun getPlaylistsOnce(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY positionIndex ASC, addedAtMs ASC")
+    fun observeAllPlaylistTracks(): Flow<List<PlaylistTrackEntity>>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY positionIndex ASC, addedAtMs ASC")
+    suspend fun getAllPlaylistTracksOnce(): List<PlaylistTrackEntity>
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY positionIndex ASC, addedAtMs ASC")
+    suspend fun getTracksForPlaylistOnce(playlistId: String): List<PlaylistTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaylist(playlist: PlaylistEntity)
+
+    @Query("UPDATE playlists SET name = :name, note = :note, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updatePlaylistMeta(id: String, name: String, note: String, updatedAtMs: Long)
+
+    @Query("UPDATE playlists SET updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun touchPlaylist(id: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: String)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun deleteTracksForPlaylist(playlistId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaylistTrack(item: PlaylistTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllPlaylistTracks(items: List<PlaylistTrackEntity>)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun deletePlaylistTrack(playlistId: String, trackId: String)
+
+    @Transaction
+    suspend fun replacePlaylistTracks(playlistId: String, items: List<PlaylistTrackEntity>) {
+        deleteTracksForPlaylist(playlistId)
+        if (items.isNotEmpty()) {
+            insertAllPlaylistTracks(items)
+        }
+        touchPlaylist(playlistId, System.currentTimeMillis())
+    }
+}
+
+@Dao
+interface FavoriteTrackDao {
+    @Query("SELECT trackId FROM favorite_tracks ORDER BY favoritedAtMs DESC")
+    fun observeFavoriteIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM favorite_tracks ORDER BY favoritedAtMs DESC")
+    suspend fun getAllFavoritesOnce(): List<FavoriteTrackEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM favorite_tracks WHERE trackId = :trackId)")
+    suspend fun isFavorite(trackId: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFavorite(entry: FavoriteTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<FavoriteTrackEntity>)
+
+    @Query("DELETE FROM favorite_tracks WHERE trackId = :trackId")
+    suspend fun deleteFavorite(trackId: String)
+}
+
+@Dao
+interface CachedYtmAudioDao {
+    @Query("SELECT * FROM cached_ytm_audio ORDER BY lastAccessedMs DESC")
+    fun observeAllCached(): Flow<List<CachedYtmAudioEntity>>
+
+    @Query("SELECT * FROM cached_ytm_audio ORDER BY lastAccessedMs ASC")
+    suspend fun getAllOldestFirstOnce(): List<CachedYtmAudioEntity>
+
+    @Query("SELECT * FROM cached_ytm_audio WHERE videoId = :videoId LIMIT 1")
+    suspend fun getByVideoId(videoId: String): CachedYtmAudioEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCached(entry: CachedYtmAudioEntity)
+
+    @Query("UPDATE cached_ytm_audio SET lastAccessedMs = :nowMs WHERE videoId = :videoId")
+    suspend fun touchLastAccessed(videoId: String, nowMs: Long)
+
+    @Query("DELETE FROM cached_ytm_audio WHERE videoId = :videoId")
+    suspend fun deleteByVideoId(videoId: String)
+
+    @Query("DELETE FROM cached_ytm_audio")
+    suspend fun clearAll()
+}
+
+@Dao
+interface SavedHiResTrackDao {
+    @Query("SELECT * FROM saved_hires_tracks ORDER BY addedAtMs DESC")
+    fun observeSavedTracks(): Flow<List<SavedHiResTrackEntity>>
+
+    @Query("SELECT * FROM saved_hires_tracks ORDER BY addedAtMs DESC")
+    suspend fun getAllSavedOnce(): List<SavedHiResTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrack(track: SavedHiResTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tracks: List<SavedHiResTrackEntity>)
+
+    @Query("DELETE FROM saved_hires_tracks WHERE id = :id")
+    suspend fun deleteTrack(id: String)
+}
+
+@Dao
+interface SavedBookDao {
+    @Query("SELECT * FROM saved_books ORDER BY addedAtMs DESC")
+    fun observeSavedBooks(): Flow<List<SavedBookEntity>>
+
+    @Query("SELECT * FROM saved_books WHERE id = :id LIMIT 1")
+    suspend fun getBookOnce(id: String): SavedBookEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBook(book: SavedBookEntity)
+
+    @Query("UPDATE saved_books SET localFilePath = :localPath WHERE id = :id")
+    suspend fun updateLocalPath(id: String, localPath: String?)
+
+    @Query("DELETE FROM saved_books WHERE id = :id")
+    suspend fun deleteBook(id: String)
+}
+
+@Dao
+interface BookProgressDao {
+    @Query("SELECT * FROM book_progress ORDER BY updatedAtMs DESC")
+    fun observeAllProgress(): Flow<List<BookProgressEntity>>
+
+    @Query("SELECT * FROM book_progress WHERE bookId = :bookId LIMIT 1")
+    suspend fun getProgressOnce(bookId: String): BookProgressEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProgress(progress: BookProgressEntity)
+
+    @Query("SELECT * FROM book_bookmarks WHERE bookId = :bookId ORDER BY createdAtMs DESC")
+    fun observeBookmarksForBook(bookId: String): Flow<List<BookBookmarkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmark(bookmark: BookBookmarkEntity)
+
+    @Query("DELETE FROM book_bookmarks WHERE bookId = :bookId AND chapterIndex = :chapterIndex AND scrollOffset = :scrollOffset")
+    suspend fun deleteBookmark(bookId: String, chapterIndex: Int, scrollOffset: Int)
+}
+
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS playlists (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                note TEXT NOT NULL,
+                createdAtMs INTEGER NOT NULL,
+                updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS playlist_tracks (
+                playlistId TEXT NOT NULL,
+                trackId TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                catalogNumber TEXT NOT NULL,
+                sideCode TEXT NOT NULL,
+                durationMs INTEGER NOT NULL,
+                sourceType TEXT NOT NULL,
+                mediaUri TEXT NOT NULL,
+                artworkUri TEXT,
+                localCoverRes TEXT,
+                albumId INTEGER,
+                folderName TEXT NOT NULL,
+                codecLabel TEXT NOT NULL,
+                ytmVideoId TEXT,
+                positionIndex INTEGER NOT NULL,
+                addedAtMs INTEGER NOT NULL,
+                PRIMARY KEY(playlistId, trackId)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS favorite_tracks (
+                trackId TEXT NOT NULL PRIMARY KEY,
+                favoritedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS cached_ytm_audio (
+                videoId TEXT NOT NULL PRIMARY KEY,
+                trackId TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                localFilePath TEXT NOT NULL,
+                fileSizeBytes INTEGER NOT NULL,
+                codecLabel TEXT NOT NULL,
+                cachedAtMs INTEGER NOT NULL,
+                lastAccessedMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS saved_hires_tracks (
+                id TEXT NOT NULL PRIMARY KEY,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                catalogNumber TEXT NOT NULL,
+                sideCode TEXT NOT NULL,
+                durationMs INTEGER NOT NULL,
+                mediaUri TEXT NOT NULL,
+                artworkUri TEXT,
+                codecLabel TEXT NOT NULL,
+                yearLabel TEXT NOT NULL,
+                linerNote TEXT NOT NULL,
+                addedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS saved_books (
+                id TEXT NOT NULL PRIMARY KEY,
+                archiveId TEXT,
+                title TEXT NOT NULL,
+                author TEXT NOT NULL,
+                mediaType TEXT NOT NULL,
+                description TEXT NOT NULL,
+                coverUri TEXT,
+                yearLabel TEXT NOT NULL,
+                language TEXT NOT NULL,
+                sourceFormat TEXT NOT NULL,
+                downloadUrl TEXT,
+                localFilePath TEXT,
+                chapterCount INTEGER NOT NULL,
+                chaptersJson TEXT NOT NULL,
+                totalDurationMs INTEGER NOT NULL,
+                fileSizeBytes INTEGER NOT NULL,
+                narrator TEXT NOT NULL,
+                addedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS book_progress (
+                bookId TEXT NOT NULL PRIMARY KEY,
+                chapterIndex INTEGER NOT NULL,
+                scrollOffset INTEGER NOT NULL,
+                positionMs INTEGER NOT NULL,
+                progressFraction REAL NOT NULL,
+                updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS book_bookmarks (
+                bookId TEXT NOT NULL,
+                chapterIndex INTEGER NOT NULL,
+                scrollOffset INTEGER NOT NULL,
+                chapterTitle TEXT NOT NULL,
+                excerpt TEXT NOT NULL,
+                createdAtMs INTEGER NOT NULL,
+                PRIMARY KEY(bookId, chapterIndex, scrollOffset)
+            )
+            """.trimIndent()
+        )
+    }
+}
+
+@Database(
+    entities = [
+        ListeningLogEntity::class,
+        SavedYtmTrackEntity::class,
+        PlaylistEntity::class,
+        PlaylistTrackEntity::class,
+        FavoriteTrackEntity::class,
+        CachedYtmAudioEntity::class,
+        SavedHiResTrackEntity::class,
+        SavedBookEntity::class,
+        BookProgressEntity::class,
+        BookBookmarkEntity::class
+    ],
+    version = 4,
+    exportSchema = false
+)
+abstract class KissaDatabase : RoomDatabase() {
+    abstract fun listeningLogDao(): ListeningLogDao
+    abstract fun savedYtmTrackDao(): SavedYtmTrackDao
+    abstract fun playlistDao(): PlaylistDao
+    abstract fun favoriteTrackDao(): FavoriteTrackDao
+    abstract fun cachedYtmAudioDao(): CachedYtmAudioDao
+    abstract fun savedHiResTrackDao(): SavedHiResTrackDao
+    abstract fun savedBookDao(): SavedBookDao
+    abstract fun bookProgressDao(): BookProgressDao
+
+    companion object {
+        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
+        @Volatile
+        private var instance: KissaDatabase? = null
+
+        fun get(context: Context): KissaDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    KissaDatabase::class.java,
+                    "kissa_archive.db"
+                )
+                    .addMigrations(*ALL_MIGRATIONS)
+                    .build()
+                    .also { instance = it }
+            }
+        }
+    }
+}

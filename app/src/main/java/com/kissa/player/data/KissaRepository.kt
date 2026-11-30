@@ -1,0 +1,697 @@
+package com.kissa.player.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.room.withTransaction
+import androidx.compose.ui.graphics.Color
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.palette.graphics.Palette
+import coil.Coil
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.kissa.player.data.db.BookBookmarkEntity
+import com.kissa.player.data.db.BookProgressEntity
+import com.kissa.player.data.db.FavoriteTrackEntity
+import com.kissa.player.data.db.KissaDatabase
+import com.kissa.player.data.db.ListeningLogEntity
+import com.kissa.player.data.db.PlaylistEntity
+import com.kissa.player.data.db.PlaylistTrackEntity
+import com.kissa.player.data.db.SavedBookEntity
+import com.kissa.player.data.db.SavedHiResTrackEntity
+import com.kissa.player.data.db.SavedYtmTrackEntity
+import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.AudiobookChapter
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookMediaType
+import com.kissa.player.data.model.BookProgress
+import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.ArchiveBooksProvider
+import com.kissa.player.data.source.ArchiveOrgProvider
+import com.kissa.player.data.source.LocalAudioCoverRequest
+import com.kissa.player.data.source.LocalMediaProvider
+import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.YouTubeMusicProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+private val Context.kissaPrefs by preferencesDataStore(name = "kissa_prefs")
+
+class KissaRepository(
+    private val context: Context,
+    val localProvider: LocalMediaProvider,
+    val ytmProvider: YouTubeMusicProvider,
+    val archiveOrgProvider: ArchiveOrgProvider,
+    val archiveBooksProvider: ArchiveBooksProvider,
+    val radioProvider: LosslessRadioProvider,
+    private val db: KissaDatabase
+) {
+    private val surfaceModeKey = stringPreferencesKey("surface_mode")
+    private val crossfadeSecondsKey = intPreferencesKey("crossfade_seconds")
+    private val usbBitPerfectKey = booleanPreferencesKey("usb_bit_perfect")
+    private val readerThemeKey = stringPreferencesKey("dostoy_reader_theme")
+    private val readerFontSizeKey = intPreferencesKey("dostoy_reader_font_sp")
+    private val audiobookSpeedKey = stringPreferencesKey("dostoy_audio_speed")
+
+    val surfaceModeFlow: Flow<SurfaceMode> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[surfaceModeKey]
+        SurfaceMode.entries.firstOrNull { it.name == raw } ?: SurfaceMode.DAYLIGHT_STONE
+    }
+
+    val crossfadeSecondsFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
+        (prefs[crossfadeSecondsKey] ?: 0).coerceIn(0, 6)
+    }
+
+    val usbBitPerfectFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[usbBitPerfectKey] ?: false
+    }
+
+    val readerThemeFlow: Flow<ReaderSurfaceTheme> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[readerThemeKey]
+        ReaderSurfaceTheme.entries.firstOrNull { it.name == raw } ?: ReaderSurfaceTheme.PAPER
+    }
+
+    val readerFontSizeFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
+        (prefs[readerFontSizeKey] ?: 17).coerceIn(14, 24)
+    }
+
+    val audiobookSpeedFlow: Flow<Float> = context.kissaPrefs.data.map { prefs ->
+        (prefs[audiobookSpeedKey]?.toFloatOrNull() ?: 1.0f).coerceIn(0.8f, 2.2f)
+    }
+
+    suspend fun setSurfaceMode(mode: SurfaceMode) {
+        context.kissaPrefs.edit { it[surfaceModeKey] = mode.name }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        context.kissaPrefs.edit { it[crossfadeSecondsKey] = seconds.coerceIn(0, 6) }
+    }
+
+    suspend fun setUsbBitPerfect(enabled: Boolean) {
+        context.kissaPrefs.edit { it[usbBitPerfectKey] = enabled }
+    }
+
+    suspend fun setReaderTheme(theme: ReaderSurfaceTheme) {
+        context.kissaPrefs.edit { it[readerThemeKey] = theme.name }
+    }
+
+    suspend fun setReaderFontSizeSp(sizeSp: Int) {
+        context.kissaPrefs.edit { it[readerFontSizeKey] = sizeSp.coerceIn(14, 24) }
+    }
+
+    suspend fun setAudiobookSpeed(speed: Float) {
+        context.kissaPrefs.edit { it[audiobookSpeedKey] = speed.coerceIn(0.8f, 2.2f).toString() }
+    }
+
+    val listeningLogsFlow: Flow<List<ListeningLogEntry>> =
+        db.listeningLogDao().observeRecentLogs().map { rows ->
+            rows.map {
+                ListeningLogEntry(
+                    id = it.id,
+                    trackId = it.trackId,
+                    title = it.title,
+                    artist = it.artist,
+                    album = it.album,
+                    catalogNumber = it.catalogNumber,
+                    sourceType = SourceType.entries.firstOrNull { s -> s.name == it.sourceType } ?: SourceType.LOCAL,
+                    codecLabel = it.codecLabel,
+                    playedAtMs = it.playedAtMs,
+                    durationPlayedMs = it.durationPlayedMs,
+                    note = it.note
+                )
+            }
+        }
+
+    val savedYtmTracksFlow: Flow<List<Track>> =
+        db.savedYtmTrackDao().observeSavedTracks().map { rows ->
+            rows.map {
+                Track(
+                    id = it.id,
+                    title = it.title,
+                    artist = it.artist,
+                    album = it.album,
+                    catalogNumber = it.catalogNumber,
+                    sideCode = it.sideCode,
+                    durationMs = it.durationMs,
+                    sourceType = SourceType.YTM,
+                    mediaUri = "ytm://${it.videoId}",
+                    artworkUri = it.artworkUri,
+                    codecLabel = "OPUS / AAC",
+                    formatShort = "YTM CRATE",
+                    yearLabel = it.album.ifBlank { "YT MUSIC" },
+                    linerNote = "Saved to your Sabeki crate from YouTube Music.",
+                    ytmVideoId = it.videoId
+                )
+            }
+        }
+
+    val savedHiResTracksFlow: Flow<List<Track>> =
+        db.savedHiResTrackDao().observeSavedTracks().map { rows ->
+            rows.map {
+                Track(
+                    id = it.id,
+                    title = it.title,
+                    artist = it.artist,
+                    album = it.album,
+                    catalogNumber = it.catalogNumber,
+                    sideCode = it.sideCode,
+                    durationMs = it.durationMs,
+                    sourceType = SourceType.ARCHIVE_ORG,
+                    mediaUri = it.mediaUri,
+                    artworkUri = it.artworkUri,
+                    codecLabel = it.codecLabel,
+                    formatShort = it.codecLabel,
+                    yearLabel = it.yearLabel,
+                    linerNote = it.linerNote
+                )
+            }
+        }
+
+    val favoriteTrackIdsFlow: Flow<Set<String>> =
+        db.favoriteTrackDao().observeFavoriteIds().map { it.toHashSet() }
+
+    val savedBooksFlow: Flow<List<BookItem>> =
+        db.savedBookDao().observeSavedBooks().map { rows ->
+            rows.map { row ->
+                val type = BookMediaType.entries.firstOrNull { it.name == row.mediaType } ?: BookMediaType.EBOOK
+                val decodedChapters = decodeChaptersJson(row.chaptersJson)
+                BookItem(
+                    id = row.id,
+                    archiveId = row.archiveId,
+                    title = row.title,
+                    author = row.author,
+                    mediaType = type,
+                    description = row.description,
+                    coverUri = row.coverUri,
+                    yearLabel = row.yearLabel,
+                    language = row.language,
+                    sourceFormat = row.sourceFormat,
+                    downloadUrl = row.downloadUrl,
+                    localFilePath = row.localFilePath,
+                    chapterCount = row.chapterCount.coerceAtLeast(decodedChapters.size),
+                    totalDurationMs = row.totalDurationMs,
+                    fileSizeBytes = row.fileSizeBytes,
+                    narrator = row.narrator,
+                    chapters = decodedChapters,
+                    addedAtMs = row.addedAtMs
+                )
+            }
+        }
+
+    val bookProgressFlow: Flow<Map<String, BookProgress>> =
+        db.bookProgressDao().observeAllProgress().map { rows ->
+            rows.associate { row ->
+                row.bookId to BookProgress(
+                    bookId = row.bookId,
+                    chapterIndex = row.chapterIndex,
+                    scrollOffset = row.scrollOffset,
+                    positionMs = row.positionMs,
+                    progressFraction = row.progressFraction,
+                    updatedAtMs = row.updatedAtMs
+                )
+            }
+        }
+
+    fun observeBookmarksForBook(bookId: String): Flow<List<BookBookmarkEntity>> =
+        db.bookProgressDao().observeBookmarksForBook(bookId)
+
+    suspend fun upsertSavedBook(book: BookItem) {
+        db.savedBookDao().upsertBook(
+            SavedBookEntity(
+                id = book.id,
+                archiveId = book.archiveId,
+                title = book.title,
+                author = book.author,
+                mediaType = book.mediaType.name,
+                description = book.description,
+                coverUri = book.coverUri,
+                yearLabel = book.yearLabel,
+                language = book.language,
+                sourceFormat = book.sourceFormat,
+                downloadUrl = book.downloadUrl,
+                localFilePath = book.localFilePath,
+                chapterCount = book.chapterCount.coerceAtLeast(book.chapters.size),
+                chaptersJson = encodeChaptersJson(book.chapters),
+                totalDurationMs = book.totalDurationMs,
+                fileSizeBytes = book.fileSizeBytes,
+                narrator = book.narrator,
+                addedAtMs = book.addedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun updateSavedBookLocalPath(bookId: String, localPath: String?) {
+        db.savedBookDao().updateLocalPath(bookId, localPath)
+    }
+
+    suspend fun removeSavedBook(bookId: String) {
+        db.savedBookDao().deleteBook(bookId)
+    }
+
+    suspend fun upsertBookProgress(progress: BookProgress) {
+        db.bookProgressDao().upsertProgress(
+            BookProgressEntity(
+                bookId = progress.bookId,
+                chapterIndex = progress.chapterIndex,
+                scrollOffset = progress.scrollOffset,
+                positionMs = progress.positionMs,
+                progressFraction = progress.progressFraction,
+                updatedAtMs = progress.updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun toggleBookmark(
+        bookId: String,
+        chapterIndex: Int,
+        scrollOffset: Int,
+        chapterTitle: String,
+        excerpt: String,
+        exists: Boolean
+    ) {
+        if (exists) {
+            db.bookProgressDao().deleteBookmark(bookId, chapterIndex, scrollOffset)
+        } else {
+            db.bookProgressDao().insertBookmark(
+                BookBookmarkEntity(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    scrollOffset = scrollOffset,
+                    chapterTitle = chapterTitle,
+                    excerpt = excerpt.take(140),
+                    createdAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    private fun encodeChaptersJson(chapters: List<AudiobookChapter>): String {
+        if (chapters.isEmpty()) return ""
+        val arr = org.json.JSONArray()
+        chapters.forEach { ch ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("index", ch.index)
+                    put("title", ch.title)
+                    put("streamUrl", ch.streamUrl)
+                    put("durationMs", ch.durationMs)
+                    put("sizeBytes", ch.sizeBytes)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeChaptersJson(raw: String): List<AudiobookChapter> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val url = obj.optString("streamUrl").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                AudiobookChapter(
+                    index = obj.optInt("index", idx),
+                    title = obj.optString("title", "Chapter ${idx + 1}"),
+                    streamUrl = url,
+                    durationMs = obj.optLong("durationMs", 300_000L),
+                    sizeBytes = obj.optLong("sizeBytes", 0L)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    val playlistsFlow: Flow<List<KissaPlaylist>> =
+        combine(
+            db.playlistDao().observePlaylists(),
+            db.playlistDao().observeAllPlaylistTracks()
+        ) { headers, allItems ->
+            val byPlaylist = allItems.groupBy { it.playlistId }
+            headers.map { hdr ->
+                val tracks = (byPlaylist[hdr.id] ?: emptyList())
+                    .sortedWith(compareBy({ it.positionIndex }, { it.addedAtMs }))
+                    .map(::playlistEntityToTrack)
+                KissaPlaylist(
+                    id = hdr.id,
+                    name = hdr.name,
+                    note = hdr.note,
+                    tracks = tracks,
+                    updatedAtMs = hdr.updatedAtMs
+                )
+            }
+        }
+
+    suspend fun createPlaylist(name: String, note: String = ""): String {
+        val now = System.currentTimeMillis()
+        val id = "pl_${UUID.randomUUID().toString().take(8)}"
+        db.playlistDao().upsertPlaylist(
+            PlaylistEntity(
+                id = id,
+                name = name.trim().ifBlank { "Untitled Tape" },
+                note = note.trim(),
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+        )
+        return id
+    }
+
+    suspend fun renamePlaylist(id: String, name: String, note: String = "") {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        db.playlistDao().updatePlaylistMeta(id, clean, note.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun deletePlaylist(id: String) {
+        db.playlistDao().deleteTracksForPlaylist(id)
+        db.playlistDao().deletePlaylist(id)
+    }
+
+    suspend fun addTrackToPlaylist(playlistId: String, track: Track) {
+        val existing = db.playlistDao().getTracksForPlaylistOnce(playlistId)
+        val nextIndex = (existing.maxOfOrNull { it.positionIndex } ?: -1) + 1
+        db.playlistDao().upsertPlaylistTrack(
+            PlaylistTrackEntity(
+                playlistId = playlistId,
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                catalogNumber = track.catalogNumber,
+                sideCode = track.sideCode,
+                durationMs = track.durationMs,
+                sourceType = track.sourceType.name,
+                mediaUri = track.mediaUri,
+                artworkUri = track.artworkUri,
+                localCoverRes = track.localCoverRes,
+                albumId = track.albumId,
+                folderName = track.folderName,
+                codecLabel = track.codecLabel,
+                ytmVideoId = track.ytmVideoId,
+                positionIndex = nextIndex,
+                addedAtMs = System.currentTimeMillis()
+            )
+        )
+        db.playlistDao().touchPlaylist(playlistId, System.currentTimeMillis())
+    }
+
+    suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        db.playlistDao().deletePlaylistTrack(playlistId, trackId)
+        db.playlistDao().touchPlaylist(playlistId, System.currentTimeMillis())
+    }
+
+    suspend fun movePlaylistTrack(playlistId: String, fromIndex: Int, toIndex: Int) {
+        val list = db.playlistDao().getTracksForPlaylistOnce(playlistId).toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
+        val item = list.removeAt(fromIndex)
+        list.add(toIndex, item)
+        val reindexed = list.mapIndexed { idx, row -> row.copy(positionIndex = idx) }
+        db.playlistDao().replacePlaylistTracks(playlistId, reindexed)
+    }
+
+    suspend fun toggleFavorite(trackId: String): Boolean {
+        val currently = db.favoriteTrackDao().isFavorite(trackId)
+        if (currently) {
+            db.favoriteTrackDao().deleteFavorite(trackId)
+            return false
+        } else {
+            db.favoriteTrackDao().upsertFavorite(
+                FavoriteTrackEntity(trackId = trackId, favoritedAtMs = System.currentTimeMillis())
+            )
+            return true
+        }
+    }
+
+    suspend fun isFavorite(trackId: String): Boolean = db.favoriteTrackDao().isFavorite(trackId)
+
+    suspend fun loadLocalAndSampleCrates(
+        savedYtmTracks: List<Track>,
+        savedHiResTracks: List<Track> = emptyList()
+    ): List<AlbumCrate> {
+        val localTracks = localProvider.loadCatalog()
+
+        val localCrates = localTracks.groupBy { it.album }.entries.mapIndexed { idx, (albumName, tracks) ->
+            val first = tracks.first()
+            AlbumCrate(
+                id = "local_crate_${albumName.hashCode()}",
+                catalogNumber = "LOC-${(idx + 1).toString().padStart(3, '0')}",
+                title = albumName,
+                artist = first.artist,
+                year = first.yearLabel.substringBefore(" ·").ifBlank { "LOCAL" },
+                label = "LOCAL AUDIO",
+                filedIn = "DEVICE STORAGE",
+                catalogTag = "DEVICE",
+                obiPrice = "${tracks.size} CUTS",
+                description = "${tracks.size} local tracks · ${first.codecLabel}",
+                artworkUri = first.artworkUri,
+                tracks = tracks
+            )
+        }
+
+        val ytmCrate = if (savedYtmTracks.isNotEmpty()) {
+            listOf(
+                AlbumCrate(
+                    id = "crate_ytm_saved",
+                    catalogNumber = "YTM-001",
+                    title = "YouTube Music Crate",
+                    artist = "Saved Online Streams",
+                    year = "2026",
+                    label = "INNERTUBE",
+                    filedIn = "STREAM ARCHIVE",
+                    catalogTag = "STREAM",
+                    obiPrice = "${savedYtmTracks.size} CUTS",
+                    description = "${savedYtmTracks.size} saved YouTube Music tracks",
+                    artworkUri = savedYtmTracks.firstOrNull()?.artworkUri,
+                    tracks = savedYtmTracks
+                )
+            )
+        } else emptyList()
+
+        val hiResCrates = if (savedHiResTracks.isNotEmpty()) {
+            savedHiResTracks.groupBy { it.album.ifBlank { "Hi-Res FLAC Crate" } }
+                .entries.mapIndexed { idx, (albumTitle, tracks) ->
+                    val first = tracks.first()
+                    AlbumCrate(
+                        id = "crate_hires_${albumTitle.hashCode()}",
+                        catalogNumber = first.catalogNumber.ifBlank { "HIRES-${idx + 1}" },
+                        title = albumTitle,
+                        artist = first.artist,
+                        year = first.yearLabel.ifBlank { "ARCHIVE" },
+                        label = "ARCHIVE.ORG",
+                        filedIn = "HI-RES FLAC",
+                        catalogTag = "24-BIT",
+                        obiPrice = "${tracks.size} CUTS",
+                        description = "${tracks.size} saved lossless tracks · ${first.codecLabel}",
+                        artworkUri = first.artworkUri,
+                        tracks = tracks
+                    )
+                }
+        } else emptyList()
+
+        return localCrates + hiResCrates + ytmCrate
+    }
+
+    suspend fun saveHiResTrackToCrate(track: Track) {
+        db.savedHiResTrackDao().upsertTrack(
+            SavedHiResTrackEntity(
+                id = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                catalogNumber = track.catalogNumber,
+                sideCode = track.sideCode,
+                durationMs = track.durationMs,
+                mediaUri = track.mediaUri,
+                artworkUri = track.artworkUri,
+                codecLabel = track.codecLabel,
+                yearLabel = track.yearLabel,
+                linerNote = track.linerNote,
+                addedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun removeSavedHiResTrack(trackId: String) {
+        db.savedHiResTrackDao().deleteTrack(trackId)
+    }
+
+    suspend fun saveYtmTrackToCrate(track: Track) {
+        val videoId = track.ytmVideoId ?: return
+        db.savedYtmTrackDao().upsertTrack(
+            SavedYtmTrackEntity(
+                id = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                catalogNumber = track.catalogNumber,
+                sideCode = track.sideCode,
+                durationMs = track.durationMs,
+                artworkUri = track.artworkUri,
+                videoId = videoId,
+                addedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun removeSavedYtmTrack(trackId: String) {
+        db.savedYtmTrackDao().deleteTrack(trackId)
+    }
+
+    suspend fun readTechnicalTelemetry(track: Track): String? = withContext(Dispatchers.IO) {
+        when (track.sourceType) {
+            SourceType.LOCAL -> localProvider.readTechnicalTelemetry(track.mediaUri)
+            SourceType.YTM -> track.ytmVideoId?.let { ytmProvider.resolvedCodecFor(it) }
+            SourceType.ARCHIVE_ORG, SourceType.RADIO, SourceType.AUDIOBOOK -> track.codecLabel
+        }
+    }
+
+    suspend fun logListeningSession(track: Track, durationPlayedMs: Long) {
+        db.listeningLogDao().insertLog(
+            ListeningLogEntity(
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                catalogNumber = track.catalogNumber,
+                sourceType = track.sourceType.name,
+                codecLabel = track.codecLabel,
+                playedAtMs = System.currentTimeMillis(),
+                durationPlayedMs = durationPlayedMs
+            )
+        )
+    }
+
+    suspend fun updateLogNote(id: Long, note: String) {
+        db.listeningLogDao().updateNote(id, note)
+    }
+
+    suspend fun extractAlbumSeedColor(track: Track): Color? = withContext(Dispatchers.IO) {
+        val bitmap: Bitmap? = when {
+            track.sourceType == SourceType.LOCAL && track.mediaUri.isNotBlank() ->
+                decodeBitmapViaCoil(
+                    LocalAudioCoverRequest(
+                        trackContentUri = track.mediaUri,
+                        albumArtUri = track.artworkUri,
+                        albumId = track.albumId,
+                        localFilePath = track.localFilePath
+                    )
+                )
+            !track.artworkUri.isNullOrBlank() ->
+                decodeBitmapViaCoil(Uri.parse(track.artworkUri))
+            else -> null
+        }
+
+        bitmap?.let { bmp ->
+            val palette = Palette.from(bmp).generate()
+            val rgb = palette.getMutedColor(palette.getDominantColor(0))
+            if (rgb != 0) Color(rgb) else null
+        }
+    }
+
+    private suspend fun decodeBitmapViaCoil(data: Any): Bitmap? {
+        val loader = Coil.imageLoader(context)
+        val req = ImageRequest.Builder(context)
+            .data(data)
+            .allowHardware(false)
+            .size(160)
+            .build()
+        val res = loader.execute(req) as? SuccessResult ?: return null
+        val drawable = res.drawable
+        val bmp = Bitmap.createBitmap(
+            drawable.intrinsicWidth.coerceIn(1, 160),
+            drawable.intrinsicHeight.coerceIn(1, 160),
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = android.graphics.Canvas(bmp)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bmp
+    }
+
+    fun resolveCoverResId(name: String?): Int = 0
+
+    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+        val payload = SabekiBackupPayload(
+            playlists = db.playlistDao().getPlaylistsOnce(),
+            playlistTracks = db.playlistDao().getAllPlaylistTracksOnce(),
+            favorites = db.favoriteTrackDao().getAllFavoritesOnce(),
+            savedYtmTracks = db.savedYtmTrackDao().getAllSavedOnce(),
+            listeningLogs = db.listeningLogDao().getAllLogsOnce(),
+            savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce()
+        )
+        SabekiBackupCodec.encode(payload)
+    }
+
+    suspend fun importBackupJson(rawJson: String): BackupRestoreSummary = withContext(Dispatchers.IO) {
+        val payload = SabekiBackupCodec.decode(rawJson)
+        var newLogsInserted = 0
+        db.withTransaction {
+            payload.playlists.forEach { db.playlistDao().upsertPlaylist(it) }
+            if (payload.playlistTracks.isNotEmpty()) {
+                db.playlistDao().insertAllPlaylistTracks(payload.playlistTracks)
+            }
+            if (payload.favorites.isNotEmpty()) {
+                db.favoriteTrackDao().upsertAll(payload.favorites)
+            }
+            if (payload.savedYtmTracks.isNotEmpty()) {
+                db.savedYtmTrackDao().upsertAll(payload.savedYtmTracks)
+            }
+            if (payload.savedHiResTracks.isNotEmpty()) {
+                db.savedHiResTrackDao().upsertAll(payload.savedHiResTracks)
+            }
+            val existingKeys = db.listeningLogDao().getAllLogsOnce()
+                .mapTo(HashSet()) { it.trackId to it.playedAtMs }
+            val freshLogs = payload.listeningLogs.filter { (it.trackId to it.playedAtMs) !in existingKeys }
+            if (freshLogs.isNotEmpty()) {
+                db.listeningLogDao().insertAllLogs(freshLogs)
+                newLogsInserted = freshLogs.size
+            }
+        }
+        BackupRestoreSummary(
+            playlistsRestored = payload.playlists.size,
+            playlistTracksRestored = payload.playlistTracks.size,
+            favoritesRestored = payload.favorites.size,
+            savedYtmRestored = payload.savedYtmTracks.size,
+            logsRestored = newLogsInserted
+        )
+    }
+
+    private fun playlistEntityToTrack(row: PlaylistTrackEntity): Track {
+        val source = SourceType.entries.firstOrNull { it.name == row.sourceType } ?: SourceType.LOCAL
+        return Track(
+            id = row.trackId,
+            title = row.title,
+            artist = row.artist,
+            album = row.album,
+            catalogNumber = row.catalogNumber,
+            sideCode = row.sideCode,
+            durationMs = row.durationMs,
+            sourceType = source,
+            mediaUri = row.mediaUri,
+            artworkUri = row.artworkUri,
+            localCoverRes = row.localCoverRes,
+            albumId = row.albumId,
+            folderName = row.folderName,
+            codecLabel = row.codecLabel,
+            formatShort = row.codecLabel,
+            yearLabel = row.album,
+            ytmVideoId = row.ytmVideoId,
+            isLiveStream = source == SourceType.RADIO,
+            streamChannelId = if (source == SourceType.RADIO && row.mediaUri.startsWith("rpradio://")) {
+                row.mediaUri.removePrefix("rpradio://")
+            } else null
+        )
+    }
+}

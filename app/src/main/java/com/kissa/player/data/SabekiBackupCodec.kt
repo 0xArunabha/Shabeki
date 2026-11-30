@@ -1,0 +1,285 @@
+package com.kissa.player.data
+
+import com.kissa.player.data.db.FavoriteTrackEntity
+import com.kissa.player.data.db.ListeningLogEntity
+import com.kissa.player.data.db.PlaylistEntity
+import com.kissa.player.data.db.PlaylistTrackEntity
+import com.kissa.player.data.db.SavedHiResTrackEntity
+import com.kissa.player.data.db.SavedYtmTrackEntity
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class SabekiBackupPayload(
+    val playlists: List<PlaylistEntity>,
+    val playlistTracks: List<PlaylistTrackEntity>,
+    val favorites: List<FavoriteTrackEntity>,
+    val savedYtmTracks: List<SavedYtmTrackEntity>,
+    val listeningLogs: List<ListeningLogEntity>,
+    val savedHiResTracks: List<SavedHiResTrackEntity> = emptyList()
+)
+
+data class BackupRestoreSummary(
+    val playlistsRestored: Int,
+    val playlistTracksRestored: Int,
+    val favoritesRestored: Int,
+    val savedYtmRestored: Int,
+    val logsRestored: Int
+)
+
+/**
+ * Versioned JSON encoder/decoder for exporting and restoring Sabeki playlists, favorites,
+ * saved YT Music crate entries, and studio listening logs across installs or devices.
+ */
+object SabekiBackupCodec {
+
+    private const val FORMAT_VERSION = 1
+
+    fun encode(payload: SabekiBackupPayload, nowMs: Long = System.currentTimeMillis()): String {
+        val tracksByPlaylist = payload.playlistTracks.groupBy { it.playlistId }
+        val playlistsArr = JSONArray().apply {
+            payload.playlists.forEach { pl ->
+                val obj = JSONObject().apply {
+                    put("id", pl.id)
+                    put("name", pl.name)
+                    put("note", pl.note)
+                    put("createdAtMs", pl.createdAtMs)
+                    put("updatedAtMs", pl.updatedAtMs)
+                    put("tracks", JSONArray().apply {
+                        (tracksByPlaylist[pl.id] ?: emptyList())
+                            .sortedWith(compareBy({ it.positionIndex }, { it.addedAtMs }))
+                            .forEach { t ->
+                                put(JSONObject().apply {
+                                    put("trackId", t.trackId)
+                                    put("title", t.title)
+                                    put("artist", t.artist)
+                                    put("album", t.album)
+                                    put("catalogNumber", t.catalogNumber)
+                                    put("sideCode", t.sideCode)
+                                    put("durationMs", t.durationMs)
+                                    put("sourceType", t.sourceType)
+                                    put("mediaUri", t.mediaUri)
+                                    putOpt("artworkUri", t.artworkUri)
+                                    putOpt("localCoverRes", t.localCoverRes)
+                                    putOpt("albumId", t.albumId)
+                                    put("folderName", t.folderName)
+                                    put("codecLabel", t.codecLabel)
+                                    putOpt("ytmVideoId", t.ytmVideoId)
+                                    put("positionIndex", t.positionIndex)
+                                    put("addedAtMs", t.addedAtMs)
+                                })
+                            }
+                    })
+                }
+                put(obj)
+            }
+        }
+
+        val favoritesArr = JSONArray().apply {
+            payload.favorites.forEach { fav ->
+                put(JSONObject().apply {
+                    put("trackId", fav.trackId)
+                    put("favoritedAtMs", fav.favoritedAtMs)
+                })
+            }
+        }
+
+        val savedYtmArr = JSONArray().apply {
+            payload.savedYtmTracks.forEach { row ->
+                put(JSONObject().apply {
+                    put("id", row.id)
+                    put("title", row.title)
+                    put("artist", row.artist)
+                    put("album", row.album)
+                    put("catalogNumber", row.catalogNumber)
+                    put("sideCode", row.sideCode)
+                    put("durationMs", row.durationMs)
+                    putOpt("artworkUri", row.artworkUri)
+                    put("videoId", row.videoId)
+                    put("addedAtMs", row.addedAtMs)
+                })
+            }
+        }
+
+        val logsArr = JSONArray().apply {
+            payload.listeningLogs.forEach { log ->
+                put(JSONObject().apply {
+                    put("trackId", log.trackId)
+                    put("title", log.title)
+                    put("artist", log.artist)
+                    put("album", log.album)
+                    put("catalogNumber", log.catalogNumber)
+                    put("sourceType", log.sourceType)
+                    put("codecLabel", log.codecLabel)
+                    put("playedAtMs", log.playedAtMs)
+                    put("durationPlayedMs", log.durationPlayedMs)
+                    put("note", log.note)
+                })
+            }
+        }
+
+        val savedHiResArr = JSONArray().apply {
+            payload.savedHiResTracks.forEach { row ->
+                put(JSONObject().apply {
+                    put("id", row.id)
+                    put("title", row.title)
+                    put("artist", row.artist)
+                    put("album", row.album)
+                    put("catalogNumber", row.catalogNumber)
+                    put("sideCode", row.sideCode)
+                    put("durationMs", row.durationMs)
+                    put("mediaUri", row.mediaUri)
+                    putOpt("artworkUri", row.artworkUri)
+                    put("codecLabel", row.codecLabel)
+                    put("yearLabel", row.yearLabel)
+                    put("linerNote", row.linerNote)
+                    put("addedAtMs", row.addedAtMs)
+                })
+            }
+        }
+
+        return JSONObject().apply {
+            put("app", "Sabeki")
+            put("version", FORMAT_VERSION)
+            put("exportedAtMs", nowMs)
+            put("playlists", playlistsArr)
+            put("favorites", favoritesArr)
+            put("savedYtmTracks", savedYtmArr)
+            put("savedHiResTracks", savedHiResArr)
+            put("listeningLogs", logsArr)
+        }.toString(2)
+    }
+
+    fun decode(rawJson: String): SabekiBackupPayload {
+        val root = JSONObject(rawJson)
+        val version = root.optInt("version", 0)
+        require(version in 1..FORMAT_VERSION) { "Unsupported backup version: $version" }
+
+        val playlists = mutableListOf<PlaylistEntity>()
+        val playlistTracks = mutableListOf<PlaylistTrackEntity>()
+        val plArray = root.optJSONArray("playlists") ?: JSONArray()
+        for (i in 0 until plArray.length()) {
+            val obj = plArray.optJSONObject(i) ?: continue
+            val plId = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+            playlists += PlaylistEntity(
+                id = plId,
+                name = obj.optString("name", "Untitled Tape").ifBlank { "Untitled Tape" },
+                note = obj.optString("note", ""),
+                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
+            )
+            val tracksArr = obj.optJSONArray("tracks") ?: JSONArray()
+            for (j in 0 until tracksArr.length()) {
+                val t = tracksArr.optJSONObject(j) ?: continue
+                val trackId = t.optString("trackId").takeIf { it.isNotBlank() } ?: continue
+                playlistTracks += PlaylistTrackEntity(
+                    playlistId = plId,
+                    trackId = trackId,
+                    title = t.optString("title", "Untitled"),
+                    artist = t.optString("artist", "Unknown Artist"),
+                    album = t.optString("album", ""),
+                    catalogNumber = t.optString("catalogNumber", ""),
+                    sideCode = t.optString("sideCode", ""),
+                    durationMs = t.optLong("durationMs", 0L),
+                    sourceType = t.optString("sourceType", "YTM"),
+                    mediaUri = t.optString("mediaUri", ""),
+                    artworkUri = t.optNullableString("artworkUri"),
+                    localCoverRes = t.optNullableString("localCoverRes"),
+                    albumId = if (t.has("albumId") && !t.isNull("albumId")) t.optLong("albumId") else null,
+                    folderName = t.optString("folderName", ""),
+                    codecLabel = t.optString("codecLabel", ""),
+                    ytmVideoId = t.optNullableString("ytmVideoId"),
+                    positionIndex = t.optInt("positionIndex", j),
+                    addedAtMs = t.optLong("addedAtMs", System.currentTimeMillis())
+                )
+            }
+        }
+
+        val favorites = mutableListOf<FavoriteTrackEntity>()
+        val favArray = root.optJSONArray("favorites") ?: JSONArray()
+        for (i in 0 until favArray.length()) {
+            val obj = favArray.optJSONObject(i) ?: continue
+            val trackId = obj.optString("trackId").takeIf { it.isNotBlank() } ?: continue
+            favorites += FavoriteTrackEntity(
+                trackId = trackId,
+                favoritedAtMs = obj.optLong("favoritedAtMs", System.currentTimeMillis())
+            )
+        }
+
+        val savedYtm = mutableListOf<SavedYtmTrackEntity>()
+        val ytmArray = root.optJSONArray("savedYtmTracks") ?: JSONArray()
+        for (i in 0 until ytmArray.length()) {
+            val obj = ytmArray.optJSONObject(i) ?: continue
+            val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val vid = obj.optString("videoId").takeIf { it.isNotBlank() } ?: continue
+            savedYtm += SavedYtmTrackEntity(
+                id = id,
+                title = obj.optString("title", vid),
+                artist = obj.optString("artist", "Unknown Artist"),
+                album = obj.optString("album", ""),
+                catalogNumber = obj.optString("catalogNumber", ""),
+                sideCode = obj.optString("sideCode", ""),
+                durationMs = obj.optLong("durationMs", 0L),
+                artworkUri = obj.optNullableString("artworkUri"),
+                videoId = vid,
+                addedAtMs = obj.optLong("addedAtMs", System.currentTimeMillis())
+            )
+        }
+
+        val logs = mutableListOf<ListeningLogEntity>()
+        val logArray = root.optJSONArray("listeningLogs") ?: JSONArray()
+        for (i in 0 until logArray.length()) {
+            val obj = logArray.optJSONObject(i) ?: continue
+            val trackId = obj.optString("trackId").takeIf { it.isNotBlank() } ?: continue
+            logs += ListeningLogEntity(
+                id = 0L,
+                trackId = trackId,
+                title = obj.optString("title", ""),
+                artist = obj.optString("artist", ""),
+                album = obj.optString("album", ""),
+                catalogNumber = obj.optString("catalogNumber", ""),
+                sourceType = obj.optString("sourceType", "YTM"),
+                codecLabel = obj.optString("codecLabel", ""),
+                playedAtMs = obj.optLong("playedAtMs", 0L),
+                durationPlayedMs = obj.optLong("durationPlayedMs", 0L),
+                note = obj.optString("note", "")
+            )
+        }
+
+        val savedHiRes = mutableListOf<SavedHiResTrackEntity>()
+        val hiResArray = root.optJSONArray("savedHiResTracks") ?: JSONArray()
+        for (i in 0 until hiResArray.length()) {
+            val obj = hiResArray.optJSONObject(i) ?: continue
+            val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val mediaUri = obj.optString("mediaUri").takeIf { it.isNotBlank() } ?: continue
+            savedHiRes += SavedHiResTrackEntity(
+                id = id,
+                title = obj.optString("title", "Archive Track"),
+                artist = obj.optString("artist", "Archive Artist"),
+                album = obj.optString("album", ""),
+                catalogNumber = obj.optString("catalogNumber", ""),
+                sideCode = obj.optString("sideCode", "H1"),
+                durationMs = obj.optLong("durationMs", 0L),
+                mediaUri = mediaUri,
+                artworkUri = obj.optNullableString("artworkUri"),
+                codecLabel = obj.optString("codecLabel", "24-BIT FLAC"),
+                yearLabel = obj.optString("yearLabel", ""),
+                linerNote = obj.optString("linerNote", ""),
+                addedAtMs = obj.optLong("addedAtMs", System.currentTimeMillis())
+            )
+        }
+
+        return SabekiBackupPayload(
+            playlists = playlists,
+            playlistTracks = playlistTracks,
+            favorites = favorites,
+            savedYtmTracks = savedYtm,
+            listeningLogs = logs,
+            savedHiResTracks = savedHiRes
+        )
+    }
+
+    private fun JSONObject.optNullableString(key: String): String? {
+        if (!has(key) || isNull(key)) return null
+        return optString(key).takeIf { it.isNotEmpty() }
+    }
+}
