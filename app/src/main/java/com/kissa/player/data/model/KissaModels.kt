@@ -205,7 +205,7 @@ data class PlaybackSnapshot(
 )
 
 enum class SabekiRoom(val label: String) {
-    MUSIC("SABEKI"),
+    MUSIC("SHABEKI"),
     DOSTOY("DOSTOY")
 }
 
@@ -230,7 +230,8 @@ enum class ReaderSurfaceTheme(val label: String) {
 enum class DostoyCatalogFilter(val label: String) {
     ALL("All Editions"),
     AUDIOBOOK("Audiobooks"),
-    EBOOK("E-Books")
+    EBOOK("E-Books"),
+    MODERN("Modern")
 }
 
 enum class ShelfFilter(val label: String) {
@@ -240,11 +241,85 @@ enum class ShelfFilter(val label: String) {
     EBOOK("E-Books")
 }
 
+enum class BlockKind {
+    BODY,
+    HEADING,
+    QUOTE,
+    VERSE,
+    /** An ornamental break such as "* * *". */
+    SEPARATOR,
+    /** A heading that only repeats the chapter title. Kept so paragraph indices stay stable. */
+    TITLE_ECHO
+}
+
+/** A styled run inside one paragraph. [end] is exclusive. */
+@Immutable
+data class TextEmphasis(
+    val start: Int,
+    val end: Int,
+    val italic: Boolean,
+    val bold: Boolean
+)
+
 @Immutable
 data class BookChapter(
     val index: Int,
     val title: String,
-    val bodyParagraphs: List<String>
+    val bodyParagraphs: List<String>,
+    /** Paragraph index to kind. Paragraphs not listed are [BlockKind.BODY]. */
+    val kinds: Map<Int, BlockKind> = emptyMap(),
+    val emphasis: Map<Int, List<TextEmphasis>> = emptyMap(),
+    /** Paragraph indices that start a new scene. */
+    val sceneBreaks: Set<Int> = emptySet()
+)
+
+enum class ReaderFont(val label: String) {
+    SERIF("Serif"),
+    SANS("Sans")
+}
+
+enum class ReaderSpacing(val label: String, val multiplier: Float) {
+    COMPACT("Compact", 1.35f),
+    NORMAL("Normal", 1.55f),
+    RELAXED("Relaxed", 1.8f)
+}
+
+enum class ReaderMargin(val label: String, val horizontalDp: Int) {
+    NARROW("Narrow", 18),
+    NORMAL("Normal", 28),
+    WIDE("Wide", 40)
+}
+
+enum class ReaderLayout(val label: String) {
+    PAGES("Pages"),
+    SCROLL("Scroll")
+}
+
+enum class PageTurnStyle(val label: String) {
+    FLIP("Book flip"),
+    SLIDE("Slide")
+}
+
+@Immutable
+data class ReaderPrefs(
+    val font: ReaderFont = ReaderFont.SERIF,
+    val spacing: ReaderSpacing = ReaderSpacing.NORMAL,
+    val margin: ReaderMargin = ReaderMargin.NORMAL,
+    val layout: ReaderLayout = ReaderLayout.PAGES,
+    val turnStyle: PageTurnStyle = PageTurnStyle.FLIP,
+    val justify: Boolean = true,
+    val keepScreenOn: Boolean = true
+)
+
+/**
+ * A place in a chapter. [item] 0 is the chapter title and item n is paragraph n - 1,
+ * which matches the scroll offset that progress and bookmarks already store.
+ */
+@Immutable
+data class ReadingPosition(
+    val chapter: Int,
+    val item: Int,
+    val charOffset: Int = 0
 )
 
 @Immutable
@@ -270,13 +345,24 @@ data class BookItem(
     val sourceFormat: String = "",
     val downloadUrl: String? = null,
     val localFilePath: String? = null,
+    val externalUrl: String? = null,
+    val availabilityNote: String = "",
     val chapterCount: Int = 1,
     val totalDurationMs: Long = 0L,
     val fileSizeBytes: Long = 0L,
     val narrator: String = "",
     val chapters: List<AudiobookChapter> = emptyList(),
     val addedAtMs: Long = 0L
-)
+) {
+    val hasInAppContent: Boolean
+        get() = !downloadUrl.isNullOrBlank() ||
+            !localFilePath.isNullOrBlank() ||
+            archiveId != null ||
+            chapters.isNotEmpty()
+
+    val isPreviewOnly: Boolean
+        get() = !hasInAppContent
+}
 
 @Immutable
 data class BookProgress(

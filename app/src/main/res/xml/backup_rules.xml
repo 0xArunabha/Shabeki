@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 11 and older. Cloud backup stops working altogether above 25 MB, so the
+    downloaded audio and book files are left out; the library, progress and settings are kept.
+-->
+<full-backup-content>
+    <exclude domain="file" path="sabeki_ytm_cache" />
+    <exclude domain="file" path="sabeki_books_cache" />
+</full-backup-content>

@@ -74,10 +74,13 @@ private data class LiteraryTopic(
     val title: String,
     val query: String,
     val tag: String,
-    val tint: Color
+    val tint: Color,
+    val filter: DostoyCatalogFilter = DostoyCatalogFilter.ALL
 )
 
 private val DOSTOY_TOPICS = listOf(
+    LiteraryTopic("Mindset & Wealth", "psychology money naval atomic habits", "MODERN ESSENTIALS", Color(0xFF2E544C), DostoyCatalogFilter.MODERN),
+    LiteraryTopic("Habits & Power", "think like a monk deep work 48 laws", "CONTEMPORARY", Color(0xFF5A4538), DostoyCatalogFilter.MODERN),
     LiteraryTopic("Fyodor Dostoevsky", "Dostoevsky", "RUSSIAN PROSE", Color(0xFF234D66)),
     LiteraryTopic("Philosophy & Stoicism", "Marcus Aurelius Seneca", "PHILOSOPHY", Color(0xFF4F5D4E)),
     LiteraryTopic("Mystery & Gothic", "Sherlock Holmes Poe", "DETECTIVE", Color(0xFF5D4648)),
@@ -91,12 +94,14 @@ private val AUDIOBOOK_SPEED_OPTIONS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
 @Composable
 fun DostoyRoomShell(
     destination: DostoyDestination,
+    modernBooks: List<BookItem>,
     featuredAudiobooks: List<BookItem>,
     featuredEbooks: List<BookItem>,
     isLoadingFeaturedBooks: Boolean,
     bookSearchQuery: String,
     bookSearchFilter: DostoyCatalogFilter,
     bookSearchResults: List<BookItem>,
+    modernSearchResults: List<BookItem>,
     isSearchingBooks: Boolean,
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
@@ -113,7 +118,7 @@ fun DostoyRoomShell(
     onQueryChange: (String) -> Unit,
     onSelectCatalogFilter: (DostoyCatalogFilter) -> Unit,
     onSubmitBookSearch: () -> Unit,
-    onSelectQuickTopic: (String) -> Unit,
+    onSelectQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
@@ -127,10 +132,12 @@ fun DostoyRoomShell(
     onClearBookCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
     when (destination) {
         DostoyDestination.DESK -> DostoyDeskScreen(
-            featuredAudiobooks = featuredAudiobooks,
-            featuredEbooks = featuredEbooks,
+            modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
+            featuredAudiobooks = remember(featuredAudiobooks, savedById) { featuredAudiobooks.hydrateWith(savedById) },
+            featuredEbooks = remember(featuredEbooks, savedById) { featuredEbooks.hydrateWith(savedById) },
             isLoadingFeatured = isLoadingFeaturedBooks,
             savedBooks = savedBooks,
             bookProgressMap = bookProgressMap,
@@ -139,8 +146,8 @@ fun DostoyRoomShell(
                 onSelectCatalogFilter(filter)
                 onSelectDestination(DostoyDestination.CATALOG)
             },
-            onOpenQuickTopic = { q ->
-                onSelectQuickTopic(q)
+            onOpenQuickTopic = { q, filter ->
+                onSelectQuickTopic(q, filter)
                 onSelectDestination(DostoyDestination.CATALOG)
             },
             onImportLocalBook = onImportLocalBook,
@@ -152,7 +159,9 @@ fun DostoyRoomShell(
         DostoyDestination.CATALOG -> DostoyCatalogScreen(
             query = bookSearchQuery,
             filter = bookSearchFilter,
-            results = bookSearchResults,
+            modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
+            results = remember(bookSearchResults, savedById) { bookSearchResults.hydrateWith(savedById) },
+            modernResults = remember(modernSearchResults, savedById) { modernSearchResults.hydrateWith(savedById) },
             isSearching = isSearchingBooks,
             savedBookIds = savedBooks.mapTo(HashSet()) { it.id },
             bookProgressMap = bookProgressMap,
@@ -204,6 +213,7 @@ fun DostoyRoomShell(
 
 @Composable
 private fun DostoyDeskScreen(
+    modernBooks: List<BookItem>,
     featuredAudiobooks: List<BookItem>,
     featuredEbooks: List<BookItem>,
     isLoadingFeatured: Boolean,
@@ -211,7 +221,7 @@ private fun DostoyDeskScreen(
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     onOpenCatalog: (DostoyCatalogFilter) -> Unit,
-    onOpenQuickTopic: (String) -> Unit,
+    onOpenQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
@@ -344,7 +354,7 @@ private fun DostoyDeskScreen(
                             .clip(CircleShape)
                             .background(colors.surfaceContainer)
                             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), CircleShape)
-                            .clickable { onOpenQuickTopic(topic.query) }
+                            .clickable { onOpenQuickTopic(topic.query, topic.filter) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -362,6 +372,35 @@ private fun DostoyDeskScreen(
                             maxLines = 1,
                             softWrap = false
                         )
+                    }
+                }
+            }
+        }
+
+        // Modern Essentials Shelf (Contemporary Bestsellers + Open Library Trending)
+        item(key = "dostoy_modern_shelf") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DostoyShelfHeader(
+                    eyebrow = "CONTEMPORARY · OPEN LIBRARY",
+                    title = "Modern Essentials",
+                    actionLabel = "EXPLORE",
+                    onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
+                )
+                if (isLoadingFeatured && modernBooks.isEmpty()) {
+                    DostoyLoadingStrip("Gathering contemporary bestsellers & Open Library picks...")
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(modernBooks, key = { "desk_mod_${it.id}" }) { book ->
+                            DostoyBookCard(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isOffline = book.id in offlineBookIds,
+                                onClick = { onOpenBookDetail(book) }
+                            )
+                        }
                     }
                 }
             }
@@ -431,7 +470,9 @@ private fun DostoyDeskScreen(
 private fun DostoyCatalogScreen(
     query: String,
     filter: DostoyCatalogFilter,
+    modernBooks: List<BookItem>,
     results: List<BookItem>,
+    modernResults: List<BookItem>,
     isSearching: Boolean,
     savedBookIds: Set<String>,
     bookProgressMap: Map<String, BookProgress>,
@@ -440,7 +481,7 @@ private fun DostoyCatalogScreen(
     onQueryChange: (String) -> Unit,
     onSelectFilter: (DostoyCatalogFilter) -> Unit,
     onSubmitSearch: () -> Unit,
-    onSelectTopic: (String) -> Unit,
+    onSelectTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
@@ -510,7 +551,7 @@ private fun DostoyCatalogScreen(
             Box(modifier = Modifier.weight(1f)) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "Search authors, titles, LibriVox or EPUB...",
+                        text = "Search titles, authors, LibriVox or Open Library...",
                         style = typo.body,
                         color = colors.outline,
                         maxLines = 1,
@@ -603,60 +644,82 @@ private fun DostoyCatalogScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (trimmed.isEmpty()) {
-                item {
-                    Text(
-                        text = "Subjects & Authors",
-                        style = typo.editorialSubhead.copy(fontSize = 20.sp),
-                        color = colors.onSurface
-                    )
-                }
-                items(DOSTOY_TOPICS.chunked(2), key = { row -> row.joinToString("_") { it.title } }) { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        pair.forEach { topic ->
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(82.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.surfaceContainerLow)
-                                    .background(topic.tint.copy(alpha = 0.11f))
-                                    .clickable { onSelectTopic(topic.query) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                if (filter == DostoyCatalogFilter.MODERN && modernBooks.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "MODERN ESSENTIALS (${modernBooks.size})",
+                            style = typo.monoMicro,
+                            color = colors.primary
+                        )
+                    }
+                    items(modernBooks, key = { "cat_mod_cur_${it.id}" }) { book ->
+                        DostoyBookLedgerRow(
+                            book = book,
+                            progress = bookProgressMap[book.id],
+                            isSaved = book.id in savedBookIds,
+                            isOffline = book.id in offlineBookIds,
+                            isDownloading = book.id in downloadingBookIds,
+                            onOpenDetail = { onOpenBookDetail(book) },
+                            onToggleSave = { onToggleSaveBook(book) },
+                            onToggleOffline = { onToggleOfflineBook(book) }
+                        )
+                    }
+                } else {
+                    item {
+                        Text(
+                            text = "Subjects & Authors",
+                            style = typo.editorialSubhead.copy(fontSize = 20.sp),
+                            color = colors.onSurface
+                        )
+                    }
+                    items(DOSTOY_TOPICS.chunked(2), key = { row -> row.joinToString("_") { it.title } }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { topic ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(82.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.surfaceContainerLow)
+                                        .background(topic.tint.copy(alpha = 0.11f))
+                                        .clickable { onSelectTopic(topic.query, topic.filter) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(topic.tint)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(topic.tint)
+                                        )
+                                        Text(topic.tag, style = typo.monoMicro, color = colors.onSurfaceVariant, maxLines = 1)
+                                    }
+                                    KissaLedgerDivider()
+                                    Text(
+                                        text = topic.title,
+                                        style = typo.ledgerTitle,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(topic.tag, style = typo.monoMicro, color = colors.onSurfaceVariant, maxLines = 1)
                                 }
-                                KissaLedgerDivider()
-                                Text(
-                                    text = topic.title,
-                                    style = typo.ledgerTitle,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             } else if (isSearching) {
                 item {
-                    DostoyLoadingStrip("Querying Internet Archive library for \"$trimmed\"...")
+                    DostoyLoadingStrip("Querying Archive & Open Library for \"$trimmed\"...")
                 }
-            } else if (results.isEmpty()) {
+            } else if (results.isEmpty() && modernResults.isEmpty()) {
                 item {
                     Column(
                         modifier = Modifier
@@ -667,7 +730,7 @@ private fun DostoyCatalogScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "No open EPUB/TXT or LibriVox editions matched \"$trimmed\".",
+                            text = "No Archive or Open Library editions matched \"$trimmed\".",
                             style = typo.body,
                             color = colors.onSurfaceVariant
                         )
@@ -683,24 +746,52 @@ private fun DostoyCatalogScreen(
                     }
                 }
             } else {
-                item {
-                    Text(
-                        text = "ARCHIVE EDITIONS (${results.size})",
-                        style = typo.monoMicro,
-                        color = colors.primary
-                    )
+                if (results.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = if (filter == DostoyCatalogFilter.AUDIOBOOK) {
+                                "ARCHIVE EDITIONS (${results.size})"
+                            } else {
+                                "PLAYABLE & READABLE (${results.size})"
+                            },
+                            style = typo.monoMicro,
+                            color = colors.primary
+                        )
+                    }
+                    items(results, key = { "cat_bk_${it.id}" }) { book ->
+                        DostoyBookLedgerRow(
+                            book = book,
+                            progress = bookProgressMap[book.id],
+                            isSaved = book.id in savedBookIds,
+                            isOffline = book.id in offlineBookIds,
+                            isDownloading = book.id in downloadingBookIds,
+                            onOpenDetail = { onOpenBookDetail(book) },
+                            onToggleSave = { onToggleSaveBook(book) },
+                            onToggleOffline = { onToggleOfflineBook(book) }
+                        )
+                    }
                 }
-                items(results, key = { "cat_bk_${it.id}" }) { book ->
-                    DostoyBookLedgerRow(
-                        book = book,
-                        progress = bookProgressMap[book.id],
-                        isSaved = book.id in savedBookIds,
-                        isOffline = book.id in offlineBookIds,
-                        isDownloading = book.id in downloadingBookIds,
-                        onOpenDetail = { onOpenBookDetail(book) },
-                        onToggleSave = { onToggleSaveBook(book) },
-                        onToggleOffline = { onToggleOfflineBook(book) }
-                    )
+                if (modernResults.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(if (results.isNotEmpty()) 6.dp else 0.dp))
+                        Text(
+                            text = "MODERN & LIBRARY CATALOG (${modernResults.size})",
+                            style = typo.monoMicro,
+                            color = colors.outline
+                        )
+                    }
+                    items(modernResults, key = { "cat_mod_${it.id}" }) { book ->
+                        DostoyBookLedgerRow(
+                            book = book,
+                            progress = bookProgressMap[book.id],
+                            isSaved = book.id in savedBookIds,
+                            isOffline = book.id in offlineBookIds,
+                            isDownloading = book.id in downloadingBookIds,
+                            onOpenDetail = { onOpenBookDetail(book) },
+                            onToggleSave = { onToggleSaveBook(book) },
+                            onToggleOffline = null
+                        )
+                    }
                 }
             }
         }
@@ -1196,4 +1287,9 @@ private fun DostoyLoadingStrip(message: String) {
         )
         Text(text = message, style = typo.body, color = colors.onSurfaceVariant)
     }
+}
+
+private fun List<BookItem>.hydrateWith(savedById: Map<String, BookItem>): List<BookItem> = map { book ->
+    val saved = savedById[book.id]
+    if (saved != null && (!saved.localFilePath.isNullOrBlank() || saved.chapters.isNotEmpty())) saved else book
 }

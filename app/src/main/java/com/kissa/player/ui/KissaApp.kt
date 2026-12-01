@@ -2,7 +2,10 @@ package com.kissa.player.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -70,12 +73,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateViewMode
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.model.SabekiRoom
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
@@ -123,6 +128,7 @@ fun KissaApp(
     val downloadingBookIds by viewModel.downloadingBookIds.collectAsStateWithLifecycle()
     val readerTheme by viewModel.readerTheme.collectAsStateWithLifecycle()
     val readerFontSizeSp by viewModel.readerFontSizeSp.collectAsStateWithLifecycle()
+    val readerPrefs by viewModel.readerPrefs.collectAsStateWithLifecycle()
     val audiobookSpeed by viewModel.audiobookSpeed.collectAsStateWithLifecycle()
     val activeBookBookmarks by viewModel.activeBookBookmarks.collectAsStateWithLifecycle()
 
@@ -151,7 +157,7 @@ fun KissaApp(
                     } ?: error("Unable to open destination file")
                 }
             }.onSuccess {
-                viewModel.showStatusMessage("Exported Sabeki JSON backup")
+                viewModel.showStatusMessage("Exported Shabeki JSON backup")
             }.onFailure { err ->
                 viewModel.showStatusMessage("Export failed: ${err.message ?: "Write error"}")
             }
@@ -177,16 +183,34 @@ fun KissaApp(
         }
     }
 
+    var pendingAttachBook by remember { mutableStateOf<BookItem?>(null) }
+
     val importLocalBookLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val displayName = runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        }.getOrNull()
-        viewModel.importLocalBook(uri, displayName)
+        viewModel.importLocalBook(uri, resolveUriDisplayName(context, uri))
+    }
+
+    val attachBookEbookLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = pendingAttachBook ?: uiState.selectedBookForDetail
+        pendingAttachBook = null
+        if (uri != null && target != null) {
+            viewModel.attachLocalEbookToBook(target, uri, resolveUriDisplayName(context, uri))
+        }
+    }
+
+    val attachBookAudioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val target = pendingAttachBook ?: uiState.selectedBookForDetail
+        pendingAttachBook = null
+        if (uris.isNotEmpty() && target != null) {
+            val pairs = uris.map { u -> u to resolveUriDisplayName(context, u) }
+            viewModel.attachLocalAudioToBook(target, pairs)
+        }
     }
 
     LaunchedEffect(uiState.statusBanner) {
@@ -289,12 +313,14 @@ fun KissaApp(
                             val sleepRemSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
                             DostoyRoomShell(
                                 destination = uiState.dostoyTab,
+                                modernBooks = uiState.modernEssentialBooks,
                                 featuredAudiobooks = uiState.featuredAudiobooks,
                                 featuredEbooks = uiState.featuredEbooks,
                                 isLoadingFeaturedBooks = uiState.isLoadingFeaturedBooks,
                                 bookSearchQuery = uiState.bookSearchQuery,
                                 bookSearchFilter = uiState.bookSearchFilter,
                                 bookSearchResults = uiState.bookSearchResults,
+                                modernSearchResults = uiState.modernSearchResults,
                                 isSearchingBooks = uiState.isSearchingBooks,
                                 savedBooks = savedBooks,
                                 bookProgressMap = bookProgressMap,
@@ -500,7 +526,7 @@ fun KissaApp(
                                 onClearYtmCache = viewModel::clearYtmCache,
                                 onExportBackup = {
                                     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                    exportBackupLauncher.launch("sabeki-backup-$stamp.json")
+                                    exportBackupLauncher.launch("shabeki-backup-$stamp.json")
                                 },
                                 onImportBackup = {
                                     importBackupLauncher.launch(arrayOf("application/json", "text/*"))
@@ -579,8 +605,11 @@ fun KissaApp(
                     BookReaderScreen(
                         book = readingBook,
                         chapters = uiState.activeReaderChapters,
-                        currentChapterIndex = uiState.activeReaderChapterIndex,
-                        initialScrollOffset = uiState.activeReaderScrollOffset,
+                        position = ReadingPosition(
+                            uiState.activeReaderChapterIndex,
+                            uiState.activeReaderScrollOffset,
+                            uiState.activeReaderCharOffset
+                        ),
                         isLoadingContent = uiState.isLoadingBookContent,
                         errorMessage = uiState.readerError,
                         readerTheme = readerTheme,
@@ -588,8 +617,9 @@ fun KissaApp(
                         bookmarks = activeBookBookmarks,
                         ambientMusicTrack = ambientTrack,
                         isAmbientMusicPlaying = playback.isPlaying && ambientTrack != null,
-                        onSelectChapter = viewModel::selectReaderChapter,
-                        onSaveScrollProgress = viewModel::saveReaderProgress,
+                        prefs = readerPrefs,
+                        onChangePosition = viewModel::saveReaderProgress,
+                        onChangePrefs = viewModel::setReaderPrefs,
                         onToggleBookmark = { chIdx, offset, chTitle, excerpt, exists ->
                             viewModel.toggleBookBookmark(
                                 bookId = readingBook.id,
@@ -749,6 +779,32 @@ fun KissaApp(
                     onListenAudiobook = { book, chIdx, posMs ->
                         viewModel.listenToAudiobook(book, chIdx, posMs, openDeckAfter = true)
                     },
+                    onOpenExternalSample = { book ->
+                        val url = book.externalUrl
+                        if (url.isNullOrBlank()) {
+                            viewModel.showStatusMessage("No preview link available for '${book.title}'")
+                        } else {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }.onFailure {
+                                viewModel.showStatusMessage("Unable to open browser for preview")
+                            }
+                        }
+                    },
+                    onAttachLocalEbook = { book ->
+                        pendingAttachBook = book
+                        attachBookEbookLauncher.launch(
+                            arrayOf(
+                                "application/epub+zip",
+                                "text/plain",
+                                "application/octet-stream"
+                            )
+                        )
+                    },
+                    onAttachLocalAudio = { book ->
+                        pendingAttachBook = book
+                        attachBookAudioLauncher.launch(arrayOf("audio/*"))
+                    },
                     onToggleSave = viewModel::toggleSaveBook,
                     onToggleOffline = viewModel::toggleOfflineBook,
                     onDismiss = viewModel::dismissBookDetail
@@ -757,6 +813,12 @@ fun KissaApp(
         }
     }
 }
+
+private fun resolveUriDisplayName(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()
 
 @Composable
 private fun PlaylistPickerDialog(

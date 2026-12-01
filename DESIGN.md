@@ -1,8 +1,7 @@
-# Kissa Player — Quiet Ceramic & Paper Design System
+# Shabeki — Quiet Ceramic & Paper Design System
 
 ## Identity
-- **App**: Kissa Player (`com.kissa.player`)
-- **Location**: `C:\Users\risho\coding\kissa-player`
+- **App**: Shabeki (code package `com.kissa.player`, installed as `com.sabeki.player`)
 - **Aesthetic**: Tokyo Listening Bar (Jazz Kissa) × Quiet Ceramic & Paper Studio Craft.
 - **Anti-Slop Contract**:
   - Zero neon purple/cyan gradients, zero blurred rainbow orbs, zero generic floating pill nav clutter.

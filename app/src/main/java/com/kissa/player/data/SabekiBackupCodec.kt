@@ -138,7 +138,7 @@ object SabekiBackupCodec {
         }
 
         return JSONObject().apply {
-            put("app", "Sabeki")
+            put("app", "Shabeki")
             put("version", FORMAT_VERSION)
             put("exportedAtMs", nowMs)
             put("playlists", playlistsArr)

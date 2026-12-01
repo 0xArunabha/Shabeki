@@ -308,7 +308,7 @@ fun TurntableDeck(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "SABEKI",
+                            text = "SHABEKI",
                             style = typo.monoMicro.copy(fontSize = 6.sp, letterSpacing = 1.2.sp),
                             color = Color(0xFFFEF9F0).copy(alpha = 0.92f),
                             maxLines = 1

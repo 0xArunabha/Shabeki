@@ -198,7 +198,7 @@ fun AcousticsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StudioStampToggle(
-                    label = if (!acoustics.eqEnabled) "PURE BYPASS ✓" else "PURE BYPASS",
+                    label = if (!acoustics.eqEnabled) "EQ OFF ✓" else "EQ OFF",
                     active = !acoustics.eqEnabled,
                     onClick = { onToggleEq(!acoustics.eqEnabled) }
                 )

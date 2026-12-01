@@ -31,7 +31,14 @@ import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.PageTurnStyle
+import com.kissa.player.data.model.ReaderFont
+import com.kissa.player.data.model.ReaderLayout
+import com.kissa.player.data.model.ReaderMargin
+import com.kissa.player.data.model.ReaderPrefs
+import com.kissa.player.data.model.ReaderSpacing
 import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
@@ -44,6 +51,7 @@ import com.kissa.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -65,6 +73,13 @@ class KissaRepository(
     private val readerThemeKey = stringPreferencesKey("dostoy_reader_theme")
     private val readerFontSizeKey = intPreferencesKey("dostoy_reader_font_sp")
     private val audiobookSpeedKey = stringPreferencesKey("dostoy_audio_speed")
+    private val readerFontKey = stringPreferencesKey("reader_font")
+    private val readerSpacingKey = stringPreferencesKey("reader_spacing")
+    private val readerMarginKey = stringPreferencesKey("reader_margin")
+    private val readerLayoutKey = stringPreferencesKey("reader_layout")
+    private val readerTurnKey = stringPreferencesKey("reader_page_turn")
+    private val readerJustifyKey = booleanPreferencesKey("reader_justify")
+    private val readerAwakeKey = booleanPreferencesKey("reader_keep_awake")
 
     val surfaceModeFlow: Flow<SurfaceMode> = context.kissaPrefs.data.map { prefs ->
         val raw = prefs[surfaceModeKey]
@@ -90,6 +105,45 @@ class KissaRepository(
 
     val audiobookSpeedFlow: Flow<Float> = context.kissaPrefs.data.map { prefs ->
         (prefs[audiobookSpeedKey]?.toFloatOrNull() ?: 1.0f).coerceIn(0.8f, 2.2f)
+    }
+
+    val readerPrefsFlow: Flow<ReaderPrefs> = context.kissaPrefs.data.map { prefs ->
+        val defaults = ReaderPrefs()
+        ReaderPrefs(
+            font = ReaderFont.entries.firstOrNull { it.name == prefs[readerFontKey] } ?: defaults.font,
+            spacing = ReaderSpacing.entries.firstOrNull { it.name == prefs[readerSpacingKey] } ?: defaults.spacing,
+            margin = ReaderMargin.entries.firstOrNull { it.name == prefs[readerMarginKey] } ?: defaults.margin,
+            layout = ReaderLayout.entries.firstOrNull { it.name == prefs[readerLayoutKey] } ?: defaults.layout,
+            turnStyle = PageTurnStyle.entries.firstOrNull { it.name == prefs[readerTurnKey] } ?: defaults.turnStyle,
+            justify = prefs[readerJustifyKey] ?: defaults.justify,
+            keepScreenOn = prefs[readerAwakeKey] ?: defaults.keepScreenOn
+        )
+    }
+
+    suspend fun setReaderPrefs(value: ReaderPrefs) {
+        context.kissaPrefs.edit {
+            it[readerFontKey] = value.font.name
+            it[readerSpacingKey] = value.spacing.name
+            it[readerMarginKey] = value.margin.name
+            it[readerLayoutKey] = value.layout.name
+            it[readerTurnKey] = value.turnStyle.name
+            it[readerJustifyKey] = value.justify
+            it[readerAwakeKey] = value.keepScreenOn
+        }
+    }
+
+    /** The exact place in a book, down to the character, which the progress table does not hold. */
+    suspend fun exactReaderPosition(bookId: String): ReadingPosition? {
+        val raw = context.kissaPrefs.data.first()[stringPreferencesKey("reader_pos_$bookId")] ?: return null
+        val parts = raw.split(':').mapNotNull { it.toIntOrNull() }
+        return if (parts.size == 3) ReadingPosition(parts[0], parts[1], parts[2]) else null
+    }
+
+    suspend fun setExactReaderPosition(bookId: String, position: ReadingPosition) {
+        context.kissaPrefs.edit {
+            it[stringPreferencesKey("reader_pos_$bookId")] =
+                "${position.chapter}:${position.item}:${position.charOffset}"
+        }
     }
 
     suspend fun setSurfaceMode(mode: SurfaceMode) {
@@ -152,7 +206,7 @@ class KissaRepository(
                     codecLabel = "OPUS / AAC",
                     formatShort = "YTM CRATE",
                     yearLabel = it.album.ifBlank { "YT MUSIC" },
-                    linerNote = "Saved to your Sabeki crate from YouTube Music.",
+                    linerNote = "Saved to your Shabeki crate from YouTube Music.",
                     ytmVideoId = it.videoId
                 )
             }
@@ -201,6 +255,8 @@ class KissaRepository(
                     sourceFormat = row.sourceFormat,
                     downloadUrl = row.downloadUrl,
                     localFilePath = row.localFilePath,
+                    externalUrl = row.externalUrl,
+                    availabilityNote = row.availabilityNote,
                     chapterCount = row.chapterCount.coerceAtLeast(decodedChapters.size),
                     totalDurationMs = row.totalDurationMs,
                     fileSizeBytes = row.fileSizeBytes,
@@ -243,6 +299,8 @@ class KissaRepository(
                 sourceFormat = book.sourceFormat,
                 downloadUrl = book.downloadUrl,
                 localFilePath = book.localFilePath,
+                externalUrl = book.externalUrl,
+                availabilityNote = book.availabilityNote,
                 chapterCount = book.chapterCount.coerceAtLeast(book.chapters.size),
                 chaptersJson = encodeChaptersJson(book.chapters),
                 totalDurationMs = book.totalDurationMs,

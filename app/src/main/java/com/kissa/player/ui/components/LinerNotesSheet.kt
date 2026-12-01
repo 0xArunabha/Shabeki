@@ -94,7 +94,7 @@ fun LinerNotesSheet(
                 .padding(horizontal = 20.dp, vertical = 6.dp)
         ) {
             Text(
-                text = track?.catalogNumber?.ifBlank { track.sourceType.badge } ?: "SABEKI",
+                text = track?.catalogNumber?.ifBlank { track.sourceType.badge } ?: "SHABEKI",
                 style = typo.monoMicro,
                 color = colors.primary
             )

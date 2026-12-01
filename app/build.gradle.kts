@@ -42,6 +42,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // GitHub signs with a throwaway key, so its builds get their own ID. They install
+            // beside your usual app instead of clashing with it, and leave its data alone.
+            if (providers.environmentVariable("GITHUB_ACTIONS").isPresent) {
+                applicationIdSuffix = ".ci"
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -65,7 +72,7 @@ android {
 }
 
 base {
-    archivesName.set("sabeki-v${android.defaultConfig.versionName}")
+    archivesName.set("shabeki-v${android.defaultConfig.versionName}")
 }
 
 dependencies {

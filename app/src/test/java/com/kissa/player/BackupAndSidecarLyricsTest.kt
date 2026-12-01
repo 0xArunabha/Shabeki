@@ -135,6 +135,6 @@ class BackupAndSidecarLyricsTest {
         assertEquals(1, decoded.savedYtmTracks.size)
         assertEquals(1, decoded.listeningLogs.size)
         assertEquals("Clean dynamic range", decoded.listeningLogs.first().note)
-        assertTrue(encoded.contains("\"Sabeki\""))
+        assertTrue(encoded.contains("\"Shabeki\""))
     }
 }

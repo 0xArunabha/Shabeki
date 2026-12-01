@@ -24,9 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -180,6 +183,7 @@ fun DostoyBookCard(
             )
             val pillLabel = when {
                 isOffline -> "OFFLINE"
+                book.isPreviewOnly -> "PREVIEW"
                 book.mediaType == BookMediaType.AUDIOBOOK ->
                     if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else "${book.chapterCount} CH"
                 else -> book.sourceFormat.ifBlank { "EPUB" }
@@ -311,7 +315,7 @@ fun DostoyBookLedgerRow(
                 )
             }
 
-            if (onToggleOffline != null) {
+            if (onToggleOffline != null && book.hasInAppContent) {
                 KissaOfflineActionButton(
                     isCachedOffline = isOffline,
                     isDownloadingOffline = isDownloading,
@@ -351,6 +355,9 @@ fun BookEditionSheet(
     isLoadingBook: Boolean,
     onReadEbook: (BookItem) -> Unit,
     onListenAudiobook: (BookItem, Int, Long) -> Unit,
+    onOpenExternalSample: (BookItem) -> Unit,
+    onAttachLocalEbook: (BookItem) -> Unit,
+    onAttachLocalAudio: (BookItem) -> Unit,
     onToggleSave: (BookItem) -> Unit,
     onToggleOffline: (BookItem) -> Unit,
     onDismiss: () -> Unit
@@ -437,102 +444,242 @@ fun BookEditionSheet(
                 }
             }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val hasProgress = progress != null && (progress.chapterIndex > 0 || progress.positionMs > 3000L || progress.progressFraction > 0.02f)
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.primary)
-                            .clickable(enabled = !isLoadingBook) {
-                                if (book.mediaType == BookMediaType.EBOOK) {
-                                    onReadEbook(book)
-                                } else {
-                                    val chIdx = progress?.chapterIndex ?: 0
-                                    val posMs = progress?.positionMs ?: 0L
-                                    onListenAudiobook(book, chIdx, posMs)
-                                }
-                            }
-                            .padding(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isLoadingBook) {
-                            CircularProgressIndicator(
-                                color = colors.onPrimary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("LOADING EDITION...", style = typo.monoBold, color = colors.onPrimary)
-                        } else {
+            if (book.isPreviewOnly) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainer)
+                                .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Icon(
-                                imageVector = if (book.mediaType == BookMediaType.EBOOK) {
-                                    Icons.AutoMirrored.Rounded.MenuBook
-                                } else {
-                                    Icons.Rounded.Headphones
-                                },
+                                imageVector = Icons.Outlined.Info,
                                 contentDescription = null,
-                                tint = colors.onPrimary,
-                                modifier = Modifier.size(18.dp)
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = when {
-                                    book.mediaType == BookMediaType.EBOOK && hasProgress -> "CONTINUE READING"
-                                    book.mediaType == BookMediaType.EBOOK -> "OPEN READER"
-                                    hasProgress -> "RESUME CH. ${(progress?.chapterIndex ?: 0) + 1}"
-                                    else -> "LISTEN CHAPTER 1"
+                                text = book.availabilityNote.ifBlank {
+                                    "Under copyright — full edition isn't bundled free. Preview online or attach your EPUB/audio."
                                 },
-                                style = typo.monoBold,
-                                color = colors.onPrimary
+                                style = typo.body.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
 
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSaved) colors.primaryContainer else colors.surfaceContainer)
-                            .clickable { onToggleSave(book) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                            contentDescription = if (isSaved) "Remove from shelf" else "Save to shelf",
-                            tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val hasSampleUrl = !book.externalUrl.isNullOrBlank()
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (hasSampleUrl) colors.primary else colors.surfaceContainerHigh)
+                                    .clickable(enabled = hasSampleUrl) { onOpenExternalSample(book) }
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = if (hasSampleUrl) colors.onPrimary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "READ SAMPLE / BORROW",
+                                    style = typo.monoBold,
+                                    color = if (hasSampleUrl) colors.onPrimary else colors.onSurfaceVariant
+                                )
+                            }
 
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isOffline || isDownloading) colors.primaryContainer else colors.surfaceContainer)
-                            .clickable { onToggleOffline(book) },
-                        contentAlignment = Alignment.Center
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSaved) colors.primaryContainer else colors.surfaceContainer)
+                                    .clickable { onToggleSave(book) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                    contentDescription = if (isSaved) "Remove from shelf" else "Save to shelf",
+                                    tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceContainer)
+                                    .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                    .clickable { onAttachLocalEbook(book) }
+                                    .padding(horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FileOpen,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "ATTACH EPUB/TXT",
+                                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceContainer)
+                                    .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                    .clickable { onAttachLocalAudio(book) }
+                                    .padding(horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "ATTACH AUDIO",
+                                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isDownloading) {
-                            CircularProgressIndicator(
-                                color = colors.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        } else {
+                        val hasProgress = progress != null && (progress.chapterIndex > 0 || progress.positionMs > 3000L || progress.progressFraction > 0.02f)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.primary)
+                                .clickable(enabled = !isLoadingBook) {
+                                    if (book.mediaType == BookMediaType.EBOOK) {
+                                        onReadEbook(book)
+                                    } else {
+                                        val chIdx = progress?.chapterIndex ?: 0
+                                        val posMs = progress?.positionMs ?: 0L
+                                        onListenAudiobook(book, chIdx, posMs)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isLoadingBook) {
+                                CircularProgressIndicator(
+                                    color = colors.onPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("LOADING EDITION...", style = typo.monoBold, color = colors.onPrimary)
+                            } else {
+                                Icon(
+                                    imageVector = if (book.mediaType == BookMediaType.EBOOK) {
+                                        Icons.AutoMirrored.Rounded.MenuBook
+                                    } else {
+                                        Icons.Rounded.Headphones
+                                    },
+                                    contentDescription = null,
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = when {
+                                        book.mediaType == BookMediaType.EBOOK && hasProgress -> "CONTINUE READING"
+                                        book.mediaType == BookMediaType.EBOOK -> "OPEN READER"
+                                        hasProgress -> "RESUME CH. ${(progress?.chapterIndex ?: 0) + 1}"
+                                        else -> "LISTEN CHAPTER 1"
+                                    },
+                                    style = typo.monoBold,
+                                    color = colors.onPrimary
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSaved) colors.primaryContainer else colors.surfaceContainer)
+                                .clickable { onToggleSave(book) },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                imageVector = if (isOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
-                                contentDescription = if (isOffline) "Remove offline copy" else "Download offline",
-                                tint = if (isOffline) colors.primary else colors.onSurfaceVariant,
+                                imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                contentDescription = if (isSaved) "Remove from shelf" else "Save to shelf",
+                                tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isOffline || isDownloading) colors.primaryContainer else colors.surfaceContainer)
+                                .clickable { onToggleOffline(book) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isDownloading) {
+                                CircularProgressIndicator(
+                                    color = colors.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                                    contentDescription = if (isOffline) "Remove offline copy" else "Download offline",
+                                    tint = if (isOffline) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }

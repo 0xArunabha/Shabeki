@@ -176,7 +176,7 @@ class ArchiveBooksProvider(
     }.getOrNull()
 
     companion object {
-        private const val USER_AGENT = "SabekiPlayer/1.0.0"
+        private const val USER_AGENT = "ShabekiPlayer/1.0.0"
         private const val FEATURED_AUDIO_KEY = "__featured_audiobooks__"
         private const val FEATURED_EBOOK_KEY = "__featured_ebooks__"
 

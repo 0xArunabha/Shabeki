@@ -59,18 +59,45 @@ class KissaController(
 
     var onTrackStarted: ((Track) -> Unit)? = null
 
+    /** A play request made before the player was ready; run as soon as it connects. */
+    private var pendingPlay: ((MediaController) -> Unit)? = null
+
+    private val sessionListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            // Forget the dead controller so that the next request connects again.
+            mediaController = null
+            controllerFuture = null
+            stopTicker()
+            _snapshot.update { it.copy(isPlaying = false, isBuffering = false) }
+        }
+    }
+
     fun connect() {
         if (controllerFuture != null) return
         val sessionToken = SessionToken(context, ComponentName(context, KissaPlaybackService::class.java))
-        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        val future = MediaController.Builder(context, sessionToken)
+            .setListener(sessionListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener({
-            runCatching {
-                val controller = future.get()
-                mediaController = controller
-                controller.addListener(playerListener)
-                syncFromPlayer(controller)
-            }
+            runCatching { future.get() }
+                .onSuccess { controller ->
+                    mediaController = controller
+                    controller.addListener(playerListener)
+                    syncFromPlayer(controller)
+                    pendingPlay?.invoke(controller)
+                    pendingPlay = null
+                }
+                .onFailure {
+                    // Allow another attempt, and say so if someone was waiting for sound.
+                    controllerFuture = null
+                    if (pendingPlay != null) {
+                        pendingPlay = null
+                        _snapshot.update {
+                            it.copy(playbackError = "Couldn't start the player. Tap play to try again.")
+                        }
+                    }
+                }
         }, ContextCompat.getMainExecutor(context))
     }
 
@@ -113,16 +140,10 @@ class KissaController(
 
         val controller = mediaController
         if (controller == null) {
-            connect()
-            scope.launch {
-                repeat(20) {
-                    delay(100)
-                    mediaController?.let { ready ->
-                        applyQueueToPlayer(ready, tracks, clamped, startPositionMs, speedOverride)
-                        return@launch
-                    }
-                }
+            pendingPlay = { ready ->
+                applyQueueToPlayer(ready, tracks, clamped, startPositionMs, speedOverride)
             }
+            connect()
             return
         }
         applyQueueToPlayer(controller, tracks, clamped, startPositionMs, speedOverride)
@@ -170,7 +191,12 @@ class KissaController(
 
     fun togglePlayPause() {
         val controller = mediaController ?: run {
-            connect()
+            if (activeQueue.isEmpty()) {
+                connect()
+            } else {
+                val index = activeQueue.indexOfFirst { it.id == _snapshot.value.currentTrack?.id }
+                playQueue(activeQueue, index.coerceAtLeast(0), _positionMs.value)
+            }
             return
         }
         if (controller.mediaItemCount == 0 && activeQueue.isNotEmpty()) {
@@ -362,7 +388,8 @@ class KissaController(
             if (playbackState == Player.STATE_ENDED &&
                 curr?.sourceType == SourceType.RADIO &&
                 curr.streamChannelId != null &&
-                _sleepTimerOption.value == SleepTimerOption.OFF
+                // A countdown timer must not stop the radio early; it pauses by itself when due.
+                _sleepTimerOption.value != SleepTimerOption.END_OF_TRACK
             ) {
                 // Continuous radio: re-prepare item to fetch the next 27-min FLAC block cleanly
                 controller.seekTo(0L)

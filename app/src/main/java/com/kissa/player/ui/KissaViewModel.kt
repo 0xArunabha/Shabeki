@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kissa.player.KissaApplication
 import com.kissa.player.data.db.BookBookmarkEntity
+import com.kissa.player.data.source.ModernBooksProvider
 import com.kissa.player.data.model.AcousticsState
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.BookChapter
@@ -25,7 +26,9 @@ import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.PlatterDeckMode
+import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.model.SabekiRoom
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SleepTimerOption
@@ -96,12 +99,14 @@ data class KissaUiState(
     val crossfadeSeconds: Int = 0,
     val playlistPickerTrack: Track? = null,
     // Dostoy reading room state
+    val modernEssentialBooks: List<BookItem> = emptyList(),
     val featuredAudiobooks: List<BookItem> = emptyList(),
     val featuredEbooks: List<BookItem> = emptyList(),
     val isLoadingFeaturedBooks: Boolean = false,
     val bookSearchQuery: String = "",
     val bookSearchFilter: DostoyCatalogFilter = DostoyCatalogFilter.ALL,
     val bookSearchResults: List<BookItem> = emptyList(),
+    val modernSearchResults: List<BookItem> = emptyList(),
     val isSearchingBooks: Boolean = false,
     val selectedBookForDetail: BookItem? = null,
     val isLoadingBookForDetail: Boolean = false,
@@ -111,6 +116,7 @@ data class KissaUiState(
     val activeReaderChapters: List<BookChapter> = emptyList(),
     val activeReaderChapterIndex: Int = 0,
     val activeReaderScrollOffset: Int = 0,
+    val activeReaderCharOffset: Int = 0,
     val isLoadingBookContent: Boolean = false,
     val readerError: String? = null,
     // Stage 5: Audiobook Player
@@ -127,6 +133,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val lyricsRepository = container.lyricsRepository
     private val ytmCacheManager = container.ytmCacheManager
     private val archiveBooksProvider = container.archiveBooksProvider
+    private val modernBooksProvider = container.modernBooksProvider
     private val bookCacheManager = container.bookCacheManager
 
     private val _uiState = MutableStateFlow(KissaUiState())
@@ -179,6 +186,11 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         18
+    )
+    val readerPrefs: StateFlow<ReaderPrefs> = repository.readerPrefsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        ReaderPrefs()
     )
     val audiobookSpeed: StateFlow<Float> = repository.audiobookSpeedFlow.stateIn(
         viewModelScope,
@@ -422,8 +434,9 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (room == SabekiRoom.DOSTOY &&
-            _uiState.value.featuredAudiobooks.isEmpty() &&
-            _uiState.value.featuredEbooks.isEmpty() &&
+            (_uiState.value.featuredAudiobooks.isEmpty() ||
+                _uiState.value.featuredEbooks.isEmpty() ||
+                _uiState.value.modernEssentialBooks.isEmpty()) &&
             !_uiState.value.isLoadingFeaturedBooks
         ) {
             refreshFeaturedBooks()
@@ -434,12 +447,15 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingFeaturedBooks = true) }
             coroutineScope {
+                val modernJob = async { modernBooksProvider.loadModernEssentials() }
                 val abJob = async { archiveBooksProvider.loadFeaturedAudiobooks() }
                 val ebJob = async { archiveBooksProvider.loadFeaturedEbooks() }
+                val modern = modernJob.await()
                 val audiobooks = abJob.await()
                 val ebooks = ebJob.await()
                 _uiState.update {
                     it.copy(
+                        modernEssentialBooks = modern,
                         featuredAudiobooks = audiobooks,
                         featuredEbooks = ebooks,
                         isLoadingFeaturedBooks = false
@@ -750,7 +766,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 statusBanner = if (enabled) {
                     if (acoustics.value.usbBitPerfectSupported) {
-                        "USB DAC Bit-Perfect mode enabled (EQ bypassed)"
+                        "USB bit-perfect requested, EQ off. The output line shows if it is active."
                     } else {
                         "Connect a USB DAC on Android 14+ for hardware bit-perfect output"
                     }
@@ -986,7 +1002,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 searchBooks()
             }
         } else {
-            _uiState.update { it.copy(bookSearchResults = emptyList(), isSearchingBooks = false) }
+            _uiState.update {
+                it.copy(
+                    bookSearchResults = emptyList(),
+                    modernSearchResults = emptyList(),
+                    isSearchingBooks = false
+                )
+            }
         }
     }
 
@@ -1002,32 +1024,84 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         if (trimmed.isEmpty()) return
         bookSearchJob?.cancel()
         _uiState.update { it.copy(bookSearchQuery = query, isSearchingBooks = true) }
+        val activeFilter = _uiState.value.bookSearchFilter
         bookSearchJob = viewModelScope.launch {
-            val results = archiveBooksProvider.searchBooks(trimmed, _uiState.value.bookSearchFilter)
-            _uiState.update { it.copy(bookSearchResults = results, isSearchingBooks = false) }
+            coroutineScope {
+                val (playableRaw, modernRaw) = when (activeFilter) {
+                    DostoyCatalogFilter.ALL -> {
+                        val archiveJob = async { archiveBooksProvider.searchBooks(trimmed, DostoyCatalogFilter.ALL) }
+                        val modernJob = async { modernBooksProvider.searchModernBooks(trimmed) }
+                        val archiveList = archiveJob.await()
+                        val modernList = modernJob.await().map(::hydrateWithSavedBook)
+                        val openModern = modernList.filter { it.hasInAppContent }
+                        val previewModern = modernList.filter { !it.hasInAppContent }
+                        (archiveList + openModern) to previewModern
+                    }
+                    DostoyCatalogFilter.AUDIOBOOK -> {
+                        archiveBooksProvider.searchBooks(trimmed, DostoyCatalogFilter.AUDIOBOOK) to emptyList()
+                    }
+                    DostoyCatalogFilter.EBOOK -> {
+                        val archiveList = archiveBooksProvider.searchBooks(trimmed, DostoyCatalogFilter.EBOOK)
+                        val openModern = modernBooksProvider.searchOpenModernBooks(trimmed).map(::hydrateWithSavedBook)
+                        (archiveList + openModern) to emptyList()
+                    }
+                    DostoyCatalogFilter.MODERN -> {
+                        val modernList = modernBooksProvider.searchModernBooks(trimmed).map(::hydrateWithSavedBook)
+                        val openModern = modernList.filter { it.hasInAppContent }
+                        val previewModern = modernList.filter { !it.hasInAppContent }
+                        openModern to previewModern
+                    }
+                }
+                val playable = playableRaw.map(::hydrateWithSavedBook).distinctBy { it.id }
+                val playableIds = playable.mapTo(HashSet()) { it.id }
+                val modernCatalog = modernRaw.distinctBy { it.id }.filter { it.id !in playableIds }
+                _uiState.update {
+                    it.copy(
+                        bookSearchResults = playable,
+                        modernSearchResults = modernCatalog,
+                        isSearchingBooks = false
+                    )
+                }
+            }
         }
     }
 
-    fun searchBooksQuickTopic(topicQuery: String) {
-        _uiState.update { it.copy(bookSearchQuery = topicQuery) }
+    fun searchBooksQuickTopic(
+        topicQuery: String,
+        filter: DostoyCatalogFilter = DostoyCatalogFilter.ALL
+    ) {
+        _uiState.update { it.copy(bookSearchQuery = topicQuery, bookSearchFilter = filter) }
         searchBooks(topicQuery)
+    }
+
+    private fun hydrateWithSavedBook(book: BookItem): BookItem {
+        val saved = savedBooks.value.firstOrNull { it.id == book.id } ?: return book
+        return if (!saved.localFilePath.isNullOrBlank() || saved.chapters.isNotEmpty()) saved else book
     }
 
     fun openBookDetail(book: BookItem) {
         bookDetailJob?.cancel()
-        val needsRemoteDetails = book.archiveId != null && (
-            (book.mediaType == BookMediaType.AUDIOBOOK && book.chapters.isEmpty()) ||
-                (book.mediaType == BookMediaType.EBOOK && book.downloadUrl.isNullOrBlank() && book.localFilePath.isNullOrBlank())
+        val hydrated = hydrateWithSavedBook(book)
+        val needsArchiveDetails = hydrated.archiveId != null && (
+            (hydrated.mediaType == BookMediaType.AUDIOBOOK && hydrated.chapters.isEmpty()) ||
+                (hydrated.mediaType == BookMediaType.EBOOK && hydrated.downloadUrl.isNullOrBlank() && hydrated.localFilePath.isNullOrBlank())
             )
+        val needsModernDetails = hydrated.archiveId == null &&
+            ModernBooksProvider.extractWorkKey(hydrated.externalUrl) != null &&
+            hydrated.description.length < 180
         _uiState.update {
             it.copy(
-                selectedBookForDetail = book,
-                isLoadingBookForDetail = needsRemoteDetails
+                selectedBookForDetail = hydrated,
+                isLoadingBookForDetail = needsArchiveDetails || needsModernDetails
             )
         }
-        if (needsRemoteDetails) {
+        if (needsArchiveDetails || needsModernDetails) {
             bookDetailJob = viewModelScope.launch {
-                val enriched = archiveBooksProvider.loadItemDetails(book)
+                val enriched = if (needsArchiveDetails) {
+                    archiveBooksProvider.loadItemDetails(hydrated)
+                } else {
+                    modernBooksProvider.loadModernBookDetails(hydrated)
+                }
                 _uiState.update { state ->
                     if (state.selectedBookForDetail?.id == book.id) {
                         state.copy(selectedBookForDetail = enriched, isLoadingBookForDetail = false)
@@ -1061,15 +1135,42 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (bookCacheManager.isBookDownloadedOffline(book)) {
                 bookCacheManager.removeOfflineBook(book.id)
-                repository.updateSavedBookLocalPath(book.id, null)
+                val restoredBook = if (
+                    book.downloadUrl.isNullOrBlank() &&
+                    book.archiveId == null &&
+                    !book.externalUrl.isNullOrBlank()
+                ) {
+                    val reset = book.copy(
+                        mediaType = BookMediaType.EBOOK,
+                        sourceFormat = "PREVIEW",
+                        localFilePath = null,
+                        availabilityNote = ModernBooksProvider.buildAvailabilityNote(null),
+                        chapterCount = 1,
+                        totalDurationMs = 0L,
+                        fileSizeBytes = 0L,
+                        chapters = emptyList()
+                    )
+                    repository.upsertSavedBook(reset)
+                    reset
+                } else {
+                    repository.updateSavedBookLocalPath(book.id, null)
+                    book.copy(localFilePath = null)
+                }
                 _offlineBookIds.update { it - book.id }
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    state.copy(
+                        selectedBookForDetail = if (state.selectedBookForDetail?.id == book.id) restoredBook else state.selectedBookForDetail,
                         statusBanner = "Removed offline copy of '${book.title}'",
                         cachedBooksBytes = bookCacheManager.totalCachedBytes()
                     )
                 }
             } else {
+                if (!book.hasInAppContent) {
+                    _uiState.update {
+                        it.copy(statusBanner = "Preview-only edition — open online or attach your EPUB/audio.")
+                    }
+                    return@launch
+                }
                 val resolvedBook = if (book.archiveId != null &&
                     ((book.mediaType == BookMediaType.AUDIOBOOK && book.chapters.isEmpty()) ||
                         (book.mediaType == BookMediaType.EBOOK && book.downloadUrl.isNullOrBlank() && book.localFilePath.isNullOrBlank()))
@@ -1109,6 +1210,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.setReaderFontSizeSp(sizeSp.coerceIn(14, 24)) }
     }
 
+    fun setReaderPrefs(prefs: ReaderPrefs) {
+        viewModelScope.launch { repository.setReaderPrefs(prefs) }
+    }
+
     fun setAudiobookSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.8f, 2.2f)
         viewModelScope.launch { repository.setAudiobookSpeed(clamped) }
@@ -1129,12 +1234,17 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resumeBook(book: BookItem) {
-        if (book.mediaType == BookMediaType.EBOOK) {
-            openEbookInReader(book)
+        val hydrated = hydrateWithSavedBook(book)
+        if (!hydrated.hasInAppContent) {
+            openBookDetail(hydrated)
+            return
+        }
+        if (hydrated.mediaType == BookMediaType.EBOOK) {
+            openEbookInReader(hydrated)
         } else {
-            val savedProg = bookProgressMap.value[book.id]
+            val savedProg = bookProgressMap.value[hydrated.id]
             listenToAudiobook(
-                book = book,
+                book = hydrated,
                 chapterIndex = savedProg?.chapterIndex ?: 0,
                 positionMs = savedProg?.positionMs ?: 0L
             )
@@ -1159,12 +1269,54 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun attachLocalEbookToBook(book: BookItem, uri: android.net.Uri, displayName: String?) {
+        viewModelScope.launch {
+            val attached = bookCacheManager.attachLocalEbookToBook(book, uri, displayName)
+            if (attached != null) {
+                commitAttachedBook(attached, "Attached ${attached.sourceFormat} to '${attached.title}'")
+            } else {
+                _uiState.update { it.copy(statusBanner = "Unsupported file — pick a valid .epub or .txt") }
+            }
+        }
+    }
+
+    fun attachLocalAudioToBook(book: BookItem, files: List<Pair<android.net.Uri, String?>>) {
+        viewModelScope.launch {
+            val attached = bookCacheManager.attachLocalAudioToBook(book, files)
+            if (attached != null) {
+                commitAttachedBook(
+                    attached,
+                    "Attached ${attached.chapters.size} audio chapter(s) to '${attached.title}'"
+                )
+            } else {
+                _uiState.update { it.copy(statusBanner = "Unsupported audio — pick .mp3, .m4b, .m4a, .ogg, or .flac") }
+            }
+        }
+    }
+
+    private suspend fun commitAttachedBook(attached: BookItem, banner: String) {
+        repository.upsertSavedBook(attached)
+        _offlineBookIds.update { it + attached.id }
+        _uiState.update { state ->
+            state.copy(
+                selectedBookForDetail = if (state.selectedBookForDetail?.id == attached.id) attached else state.selectedBookForDetail,
+                cachedBooksBytes = bookCacheManager.totalCachedBytes(),
+                statusBanner = banner
+            )
+        }
+    }
+
     // ── Stage 4: Editorial E-Book Reader (Music keeps playing) ──
 
     fun openEbookInReader(book: BookItem) {
-        if (book.mediaType != BookMediaType.EBOOK) return
+        val hydrated = hydrateWithSavedBook(book)
+        if (hydrated.mediaType != BookMediaType.EBOOK) return
+        if (!hydrated.hasInAppContent) {
+            openBookDetail(hydrated)
+            return
+        }
         openReaderJob?.cancel()
-        val savedProg = bookProgressMap.value[book.id]
+        val savedProg = bookProgressMap.value[hydrated.id]
         val initialChapter = savedProg?.chapterIndex?.coerceAtLeast(0) ?: 0
         val initialScroll = savedProg?.scrollOffset?.coerceAtLeast(0) ?: 0
 
@@ -1172,10 +1324,11 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedBookForDetail = null,
                 isLoadingBookForDetail = false,
-                activeReadingBook = book,
+                activeReadingBook = hydrated,
                 activeReaderChapters = emptyList(),
                 activeReaderChapterIndex = initialChapter,
                 activeReaderScrollOffset = initialScroll,
+                activeReaderCharOffset = 0,
                 isLoadingBookContent = true,
                 readerError = null
             )
@@ -1207,17 +1360,25 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else {
                     val safeChIdx = initialChapter.coerceIn(0, chapters.lastIndex)
+                    val item = if (safeChIdx == initialChapter) initialScroll else 0
+                    val exact = repository.exactReaderPosition(updatedBook.id)
+                    val char = if (exact != null && exact.chapter == safeChIdx && exact.item == item) {
+                        exact.charOffset
+                    } else {
+                        0
+                    }
                     _uiState.update {
                         it.copy(
                             activeReadingBook = updatedBook,
                             activeReaderChapters = chapters,
                             activeReaderChapterIndex = safeChIdx,
-                            activeReaderScrollOffset = if (safeChIdx == initialChapter) initialScroll else 0,
+                            activeReaderScrollOffset = item,
+                            activeReaderCharOffset = char,
                             isLoadingBookContent = false,
                             readerError = null
                         )
                     }
-                    saveReaderProgress(safeChIdx, if (safeChIdx == initialChapter) initialScroll else 0)
+                    saveReaderProgress(ReadingPosition(safeChIdx, item, char))
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -1234,7 +1395,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         openReaderJob?.cancel()
         val state = _uiState.value
         if (state.activeReadingBook != null && state.activeReaderChapters.isNotEmpty()) {
-            saveReaderProgress(state.activeReaderChapterIndex, state.activeReaderScrollOffset)
+            saveReaderProgress(
+                ReadingPosition(
+                    state.activeReaderChapterIndex,
+                    state.activeReaderScrollOffset,
+                    state.activeReaderCharOffset
+                )
+            )
         }
         _uiState.update {
             it.copy(
@@ -1246,33 +1413,25 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectReaderChapter(chapterIndex: Int, scrollOffset: Int = 0) {
-        val chapters = _uiState.value.activeReaderChapters
-        if (chapters.isEmpty()) return
-        val clamped = chapterIndex.coerceIn(0, chapters.lastIndex)
-        val safeScroll = scrollOffset.coerceAtLeast(0)
-        _uiState.update {
-            it.copy(
-                activeReaderChapterIndex = clamped,
-                activeReaderScrollOffset = safeScroll
-            )
-        }
-        saveReaderProgress(clamped, safeScroll)
-    }
-
-    fun saveReaderProgress(chapterIndex: Int, scrollOffset: Int) {
+    /** Records where the reader is, and moves it there if it is somewhere else. */
+    fun saveReaderProgress(position: ReadingPosition) {
         val book = _uiState.value.activeReadingBook ?: return
         val chapters = _uiState.value.activeReaderChapters
         if (chapters.isEmpty()) return
-        val safeCh = chapterIndex.coerceIn(0, chapters.lastIndex)
-        val safeScroll = scrollOffset.coerceAtLeast(0)
-        val paraCount = chapters[safeCh].bodyParagraphs.size.coerceAtLeast(1)
-        val withinCh = (safeScroll.toFloat() / paraCount.toFloat()).coerceIn(0f, 0.99f)
+        val safeCh = position.chapter.coerceIn(0, chapters.lastIndex)
+        val paraCount = chapters[safeCh].bodyParagraphs.size
+        val item = position.item.coerceIn(0, paraCount)
+        val char = position.charOffset.coerceAtLeast(0)
+        val withinCh = (item.toFloat() / (paraCount + 1)).coerceIn(0f, 0.99f)
         val overall = ((safeCh.toFloat() + withinCh) / chapters.size.toFloat()).coerceIn(0.01f, 1f)
 
         _uiState.update {
             if (it.activeReadingBook?.id == book.id) {
-                it.copy(activeReaderChapterIndex = safeCh, activeReaderScrollOffset = safeScroll)
+                it.copy(
+                    activeReaderChapterIndex = safeCh,
+                    activeReaderScrollOffset = item,
+                    activeReaderCharOffset = char
+                )
             } else it
         }
         viewModelScope.launch {
@@ -1280,12 +1439,16 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 BookProgress(
                     bookId = book.id,
                     chapterIndex = safeCh,
-                    scrollOffset = safeScroll,
+                    scrollOffset = item,
                     positionMs = 0L,
                     progressFraction = overall,
                     updatedAtMs = System.currentTimeMillis()
                 )
             )
+            // "Last page" requests are replaced by a real position as soon as the page is shown.
+            if (char != Int.MAX_VALUE) {
+                repository.setExactReaderPosition(book.id, ReadingPosition(safeCh, item, char))
+            }
         }
     }
 

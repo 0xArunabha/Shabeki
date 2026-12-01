@@ -1,6 +1,7 @@
 package com.kissa.player.data.source
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
@@ -51,8 +52,11 @@ class BookCacheManager(
     }
 
     fun isBookDownloadedOffline(book: BookItem): Boolean {
-        val local = book.localFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-        if (local != null) return true
+        val local = book.localFilePath?.let(::File)
+        if (local != null && local.exists()) {
+            val valid = if (local.isDirectory) (local.listFiles()?.isNotEmpty() == true) else (local.length() > 0L)
+            if (valid) return true
+        }
         return if (book.mediaType == BookMediaType.EBOOK) {
             val f = getCachedEbookFile(book.id, book.sourceFormat)
             f.exists() && f.length() > 0L
@@ -127,40 +131,146 @@ class BookCacheManager(
 
     suspend fun importLocalBook(uri: Uri, displayName: String?): BookItem? = withContext(Dispatchers.IO) {
         val name = displayName?.ifBlank { null } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported Book"
-        val isEpub = name.endsWith(".epub", ignoreCase = true)
-        val isTxt = name.endsWith(".txt", ignoreCase = true)
-        if (!isEpub && !isTxt) return@withContext null
-
-        val format = if (isEpub) "EPUB" else "TXT"
+        val format = detectEbookFormat(name) ?: return@withContext null
         val id = "local_eb_${uri.toString().hashCode().toUInt()}"
-        val destFile = getCachedEbookFile(id, format)
-        context.contentResolver.openInputStream(uri)?.use { inp ->
-            FileOutputStream(destFile).use { out ->
-                inp.copyTo(out)
-            }
-        } ?: return@withContext null
-
-        val fallbackTitle = name.substringBeforeLast('.').replace('_', ' ').trim()
-        val parsed = if (isEpub) {
-            FileInputStream(destFile).use { EpubTextParser.parseEpub(it, fallbackTitle) }
-        } else {
-            EpubTextParser.parsePlainTextBook(destFile.readText(Charsets.UTF_8), fallbackTitle)
-        }
-
+        val destFile = copyAndParseEbook(id, format, uri, name.substringBeforeLast('.').replace('_', ' ').trim())
+            ?: return@withContext null
+        val parsed = destFile.second
+        val targetFile = destFile.first
         BookItem(
             id = id,
             archiveId = null,
-            title = parsed.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+            title = parsed.title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.').replace('_', ' ').trim(),
             author = parsed.author?.takeIf { it.isNotBlank() } ?: "Local Edition",
             mediaType = BookMediaType.EBOOK,
             description = "Imported local $format file · ${parsed.chapters.size} sections.",
             sourceFormat = format,
-            localFilePath = destFile.absolutePath,
+            localFilePath = targetFile.absolutePath,
             chapterCount = parsed.chapters.size.coerceAtLeast(1),
-            fileSizeBytes = destFile.length(),
+            fileSizeBytes = targetFile.length(),
             addedAtMs = System.currentTimeMillis()
         )
     }
+
+    suspend fun attachLocalEbookToBook(
+        book: BookItem,
+        uri: Uri,
+        displayName: String?
+    ): BookItem? = withContext(Dispatchers.IO) {
+        val name = displayName?.ifBlank { null } ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
+        val format = detectEbookFormat(name) ?: return@withContext null
+        val result = copyAndParseEbook(book.id, format, uri, book.title) ?: return@withContext null
+        val destFile = result.first
+        val parsed = result.second
+        book.copy(
+            mediaType = BookMediaType.EBOOK,
+            sourceFormat = format,
+            localFilePath = destFile.absolutePath,
+            availabilityNote = "",
+            chapterCount = parsed.chapters.size.coerceAtLeast(1),
+            fileSizeBytes = destFile.length(),
+            chapters = emptyList(),
+            addedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun attachLocalAudioToBook(
+        book: BookItem,
+        files: List<Pair<Uri, String?>>
+    ): BookItem? = withContext(Dispatchers.IO) {
+        if (files.isEmpty()) return@withContext null
+        val audioDir = File(booksDir, safeFileKey(book.id))
+        if (audioDir.exists()) audioDir.deleteRecursively()
+        audioDir.mkdirs()
+
+        val sortedInputs = files.sortedBy { (uri, name) ->
+            (name ?: uri.lastPathSegment.orEmpty()).lowercase()
+        }
+
+        val chapters = mutableListOf<AudiobookChapter>()
+        var primaryFormat = "AUDIO"
+        sortedInputs.forEachIndexed { idx, (uri, rawName) ->
+            val name = rawName?.ifBlank { null }
+                ?: uri.lastPathSegment?.substringAfterLast('/')
+                ?: "Chapter ${idx + 1}"
+            val ext = detectAudioExtension(name) ?: "mp3"
+            if (idx == 0) primaryFormat = ext.uppercase()
+            val outFile = File(audioDir, "ch_${idx.toString().padStart(3, '0')}.$ext")
+            val copied = context.contentResolver.openInputStream(uri)?.use { inp ->
+                FileOutputStream(outFile).use { out -> inp.copyTo(out) }
+                true
+            } ?: false
+            if (copied && outFile.length() > 0L) {
+                val durMs = readAudioDurationMs(outFile)
+                val cleanTitle = name.substringBeforeLast('.').replace('_', ' ').trim()
+                    .ifBlank { "Chapter ${idx + 1}" }
+                chapters += AudiobookChapter(
+                    index = chapters.size,
+                    title = cleanTitle,
+                    streamUrl = Uri.fromFile(outFile).toString(),
+                    durationMs = durMs,
+                    sizeBytes = outFile.length()
+                )
+            }
+        }
+        if (chapters.isEmpty()) return@withContext null
+
+        book.copy(
+            mediaType = BookMediaType.AUDIOBOOK,
+            sourceFormat = primaryFormat,
+            localFilePath = audioDir.absolutePath,
+            availabilityNote = "",
+            chapterCount = chapters.size,
+            totalDurationMs = chapters.sumOf { it.durationMs },
+            fileSizeBytes = chapters.sumOf { it.sizeBytes },
+            chapters = chapters,
+            addedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun detectEbookFormat(name: String): String? = when {
+        name.endsWith(".epub", ignoreCase = true) -> "EPUB"
+        name.endsWith(".txt", ignoreCase = true) -> "TXT"
+        else -> null
+    }
+
+    private fun detectAudioExtension(name: String): String? {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return ext.takeIf { it in setOf("mp3", "m4b", "m4a", "aac", "ogg", "opus", "flac", "wav") }
+    }
+
+    private fun copyAndParseEbook(
+        bookId: String,
+        format: String,
+        uri: Uri,
+        fallbackTitle: String
+    ): Pair<File, EpubTextParser.ParsedBookContent>? {
+        val destFile = getCachedEbookFile(bookId, format)
+        val copied = context.contentResolver.openInputStream(uri)?.use { inp ->
+            FileOutputStream(destFile).use { out -> inp.copyTo(out) }
+            true
+        } ?: false
+        if (!copied || !destFile.exists() || destFile.length() == 0L) return null
+
+        val parsed = runCatching {
+            if (format == "EPUB") {
+                FileInputStream(destFile).use { EpubTextParser.parseEpub(it, fallbackTitle) }
+            } else {
+                EpubTextParser.parsePlainTextBook(destFile.readText(Charsets.UTF_8), fallbackTitle)
+            }
+        }.getOrNull() ?: return null
+        return destFile to parsed
+    }
+
+    private fun readAudioDurationMs(file: File): Long = runCatching {
+        val mmr = MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(file.absolutePath)
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 300_000L
+        } finally {
+            mmr.release()
+        }
+    }.getOrDefault(300_000L)
 
     fun removeOfflineBook(bookId: String) {
         getCachedEbookFile(bookId, "EPUB").delete()
@@ -193,7 +303,7 @@ class BookCacheManager(
         val tmp = File(dest.parentFile, "${dest.name}.part")
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "SabekiPlayer/1.0.0")
+            .header("User-Agent", "ShabekiPlayer/1.0.0")
             .build()
         downloadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")

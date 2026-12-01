@@ -1,9 +1,12 @@
 package com.kissa.player.data.source
 
+import com.kissa.player.data.model.BlockKind
 import com.kissa.player.data.model.BookChapter
+import com.kissa.player.data.model.TextEmphasis
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.ZipInputStream
@@ -22,9 +25,14 @@ object EpubTextParser {
     )
 
     private const val MAX_EPUB_IN_MEMORY_BYTES = 24 * 1024 * 1024
+    private const val MAX_EPUB_ENTRY_BYTES = 8 * 1024 * 1024
+    internal const val TRUNCATED_CHAPTER_TITLE = "Not all of this book loaded"
+
+    private class ZipContent(val entries: Map<String, ByteArray>, val truncated: Boolean)
 
     fun parseEpub(input: InputStream, fallbackTitle: String = "Untitled Book"): ParsedBookContent {
-        val entries = readZipEntries(input)
+        val zip = readZipEntries(input)
+        val entries = zip.entries
         if (entries.isEmpty()) {
             return ParsedBookContent(fallbackTitle, null, emptyList())
         }
@@ -57,6 +65,7 @@ object EpubTextParser {
 
         val manifestHrefById = HashMap<String, String>()
         var ncxHref: String? = null
+        var navHref: String? = null
         val itemNodes = opfDoc.getElementsByTagNameNS("*", "item")
         val fallbackItemNodes = if (itemNodes.length == 0) opfDoc.getElementsByTagName("item") else itemNodes
         for (i in 0 until fallbackItemNodes.length) {
@@ -70,12 +79,23 @@ object EpubTextParser {
                 if (mediaType.contains("dtbncx", ignoreCase = true) || href.endsWith(".ncx", true)) {
                     ncxHref = resolved
                 }
+                if (el.getAttribute("properties").split(' ').contains("nav")) {
+                    navHref = resolved
+                }
             }
         }
 
-        val tocTitlesByPath = ncxHref?.let { entries[normalizeZipPath(it)] }?.let {
+        val ncxTitles = ncxHref?.let { entries[normalizeZipPath(it)] }?.let {
             parseNcxTitles(it, opfDir)
         }.orEmpty()
+        // EPUB 3 books may list their contents only in a navigation document.
+        val tocTitlesByPath = ncxTitles.ifEmpty {
+            navHref?.let { path ->
+                entries[normalizeZipPath(path)]?.let {
+                    parseNavTitles(it.toString(Charsets.UTF_8), path.substringBeforeLast('/', ""))
+                }
+            }.orEmpty()
+        }
 
         val spinePaths = mutableListOf<String>()
         val itemRefNodes = opfDoc.getElementsByTagNameNS("*", "itemref")
@@ -104,7 +124,16 @@ object EpubTextParser {
             }
         }
 
-        val finalChapters = coalescePageScannedChapters(rawChapters)
+        var finalChapters = coalescePageScannedChapters(rawChapters)
+        if (zip.truncated) {
+            finalChapters = finalChapters + BookChapter(
+                index = finalChapters.size,
+                title = TRUNCATED_CHAPTER_TITLE,
+                bodyParagraphs = listOf(
+                    "This edition is too large to open completely, so some sections are missing."
+                )
+            )
+        }
 
         return ParsedBookContent(
             title = title,
@@ -128,12 +157,19 @@ object EpubTextParser {
         var currentWords = 0
         var pagesInBatch = 0
         var currentTitle: String? = null
+        var kinds = HashMap<Int, BlockKind>()
+        var emphasis = HashMap<Int, List<TextEmphasis>>()
+        var breaks = HashSet<Int>()
 
         for (ch in rawChapters) {
             if (currentTitle == null) {
                 val genericSection = Regex("""^(Section|Page)\s+\d+$""", RegexOption.IGNORE_CASE).matches(ch.title)
                 currentTitle = if (!genericSection) ch.title else null
             }
+            val shift = currentParas.size
+            ch.kinds.forEach { (i, kind) -> kinds[i + shift] = kind }
+            ch.emphasis.forEach { (i, runs) -> emphasis[i + shift] = runs }
+            ch.sceneBreaks.forEach { breaks.add(it + shift) }
             currentParas.addAll(ch.bodyParagraphs)
             currentWords += ch.bodyParagraphs.sumOf { p -> p.split(Regex("\\s+")).size }
             pagesInBatch++
@@ -142,8 +178,14 @@ object EpubTextParser {
                 grouped += BookChapter(
                     index = idx,
                     title = currentTitle ?: "Part ${(idx + 1).toString().padStart(2, '0')}",
-                    bodyParagraphs = currentParas
+                    bodyParagraphs = currentParas,
+                    kinds = kinds,
+                    emphasis = emphasis,
+                    sceneBreaks = breaks
                 )
+                kinds = HashMap()
+                emphasis = HashMap()
+                breaks = HashSet()
                 currentParas = mutableListOf()
                 currentWords = 0
                 pagesInBatch = 0
@@ -155,7 +197,10 @@ object EpubTextParser {
             grouped += BookChapter(
                 index = idx,
                 title = currentTitle ?: "Part ${(idx + 1).toString().padStart(2, '0')}",
-                bodyParagraphs = currentParas
+                bodyParagraphs = currentParas,
+                kinds = kinds,
+                emphasis = emphasis,
+                sceneBreaks = breaks
             )
         }
         return grouped
@@ -220,8 +265,37 @@ object EpubTextParser {
         return ParsedBookContent(
             title = fallbackTitle,
             author = null,
-            chapters = finalChapters
+            chapters = finalChapters.map(::formatPlainChapter)
         )
+    }
+
+    private val ORNAMENT_REGEX = Regex("""^\s*(?:[*⁂•·~#]\s*){1,7}$""")
+    private val UNDERSCORE_ITALIC_REGEX = Regex("""(?<![\p{L}\p{N}_])_([^_]+?)_(?![\p{L}\p{N}_])""")
+
+    /** Marks scene breaks and turns Gutenberg-style _underscores_ into italics. */
+    private fun formatPlainChapter(chapter: BookChapter): BookChapter {
+        val kinds = HashMap<Int, BlockKind>()
+        val emphasis = HashMap<Int, List<TextEmphasis>>()
+        val paragraphs = chapter.bodyParagraphs.mapIndexed { index, paragraph ->
+            if (ORNAMENT_REGEX.matches(paragraph)) {
+                kinds[index] = BlockKind.SEPARATOR
+                return@mapIndexed paragraph
+            }
+            val out = StringBuilder()
+            val runs = mutableListOf<TextEmphasis>()
+            var copied = 0
+            UNDERSCORE_ITALIC_REGEX.findAll(paragraph).forEach { match ->
+                out.append(paragraph, copied, match.range.first)
+                val start = out.length
+                out.append(match.groupValues[1])
+                runs += TextEmphasis(start, out.length, italic = true, bold = false)
+                copied = match.range.last + 1
+            }
+            out.append(paragraph, copied, paragraph.length)
+            if (runs.isNotEmpty()) emphasis[index] = runs
+            out.toString()
+        }
+        return chapter.copy(bodyParagraphs = paragraphs, kinds = kinds, emphasis = emphasis)
     }
 
     private fun chunkParagraphsIntoChapters(
@@ -286,18 +360,23 @@ object EpubTextParser {
         return out
     }
 
-    private fun readZipEntries(input: InputStream): Map<String, ByteArray> {
+    /** Reads text entries without ever holding more than the size limits in memory. */
+    private fun readZipEntries(input: InputStream): ZipContent {
         val map = LinkedHashMap<String, ByteArray>()
         var totalBytes = 0
+        var truncated = false
         ZipInputStream(input).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
                     val norm = normalizeZipPath(entry.name)
                     if (isRelevantEpubEntry(norm)) {
-                        val bytes = zis.readBytes()
-                        totalBytes += bytes.size
-                        if (totalBytes <= MAX_EPUB_IN_MEMORY_BYTES) {
+                        val limit = minOf(MAX_EPUB_ENTRY_BYTES, MAX_EPUB_IN_MEMORY_BYTES - totalBytes)
+                        val bytes = readAtMost(zis, limit)
+                        if (bytes == null) {
+                            truncated = true
+                        } else {
+                            totalBytes += bytes.size
                             map[norm] = bytes
                         }
                     }
@@ -306,7 +385,19 @@ object EpubTextParser {
                 entry = zis.nextEntry
             }
         }
-        return map
+        return ZipContent(map, truncated)
+    }
+
+    /** The whole stream, or null if it is longer than [limit] bytes. */
+    private fun readAtMost(input: InputStream, limit: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return out.toByteArray()
+            if (out.size() + read > limit) return null
+            out.write(buffer, 0, read)
+        }
     }
 
     private fun isRelevantEpubEntry(path: String): Boolean {
@@ -357,47 +448,197 @@ object EpubTextParser {
         return result
     }
 
+    private val DROPPED_SECTIONS = listOf("head", "script", "style").map { tag ->
+        Regex("<$tag\\b[^>]*>.*?</$tag>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    }
+    private val COMMENT_REGEX = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+    private val TOKEN_REGEX = Regex("""<(/?)([A-Za-z][A-Za-z0-9:_-]*)([^<>]*?)(/?)>|<[!?][^>]*>|[^<]+|<""")
+    private val SPACE_RUN_REGEX = Regex("""[ \t\r\n\u000C\u00A0]+""")
+    private val HEADING_TAGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
+    private val BLOCK_TAGS = HEADING_TAGS + setOf(
+        "p", "div", "li", "blockquote", "section", "article", "tr", "ul", "ol", "table",
+        "nav", "aside", "header", "footer", "figure", "figcaption", "body", "pre"
+    )
+
+    private class HtmlBlock(
+        val text: String,
+        val kind: BlockKind,
+        val emphasis: List<TextEmphasis>,
+        val sceneBreakBefore: Boolean
+    )
+
+    /**
+     * Walks the markup once, keeping headings, quotations, line breaks, italics, bold
+     * and scene breaks. Inline tags add no space, so "<i>word</i>," stays "word,".
+     */
+    private fun htmlToBlocks(html: String): List<HtmlBlock> {
+        var source = html.replace(COMMENT_REGEX, "")
+        DROPPED_SECTIONS.forEach { source = source.replace(it, "") }
+
+        val blocks = mutableListOf<HtmlBlock>()
+        val text = StringBuilder()
+        val runs = mutableListOf<TextEmphasis>()
+        var italicDepth = 0
+        var boldDepth = 0
+        var quoteDepth = 0
+        var preDepth = 0
+        var heading = false
+        var pendingBreak = false
+
+        fun appendPiece(piece: String) {
+            if (piece.isEmpty()) return
+            var value = piece
+            if (value.startsWith(" ") && (text.isEmpty() || text.last() == ' ' || text.last() == '\n')) {
+                value = value.substring(1)
+            }
+            if (value.isEmpty()) return
+            val start = text.length
+            text.append(value)
+            val italic = italicDepth > 0
+            val bold = boldDepth > 0
+            if (italic || bold) {
+                val last = runs.lastOrNull()
+                if (last != null && last.end == start && last.italic == italic && last.bold == bold) {
+                    runs[runs.lastIndex] = last.copy(end = text.length)
+                } else {
+                    runs += TextEmphasis(start, text.length, italic, bold)
+                }
+            }
+        }
+
+        fun flush() {
+            var begin = 0
+            var finish = text.length
+            while (begin < finish && text[begin].isWhitespace()) begin++
+            while (finish > begin && text[finish - 1].isWhitespace()) finish--
+            if (finish > begin) {
+                val value = text.substring(begin, finish)
+                val kind = when {
+                    ORNAMENT_REGEX.matches(value) -> BlockKind.SEPARATOR
+                    heading -> BlockKind.HEADING
+                    value.contains('\n') -> BlockKind.VERSE
+                    quoteDepth > 0 -> BlockKind.QUOTE
+                    else -> BlockKind.BODY
+                }
+                val shifted = runs.mapNotNull { run ->
+                    val from = (run.start - begin).coerceAtLeast(0)
+                    val to = (run.end - begin).coerceAtMost(value.length)
+                    if (to > from) run.copy(start = from, end = to) else null
+                }
+                blocks += HtmlBlock(value, kind, shifted, pendingBreak && blocks.isNotEmpty())
+                pendingBreak = false
+            }
+            text.clear()
+            runs.clear()
+        }
+
+        fun lineBreak() {
+            while (text.isNotEmpty() && text.last() == ' ') text.deleteCharAt(text.length - 1)
+            if (text.isEmpty()) return
+            // Two breaks in a row end the paragraph; many older books mark paragraphs that way.
+            if (preDepth == 0 && text.last() == '\n') flush() else text.append('\n')
+        }
+
+        TOKEN_REGEX.findAll(source).forEach { token ->
+            val raw = token.value
+            val name = token.groups[2]?.value?.lowercase()?.substringAfter(':')
+            if (name == null) {
+                if (raw.startsWith("<!") || raw.startsWith("<?")) return@forEach
+                if (preDepth > 0) {
+                    decodeHtmlEntities(raw).split('\n').forEachIndexed { i, line ->
+                        if (i > 0) lineBreak()
+                        appendPiece(line)
+                    }
+                } else {
+                    // Collapse source whitespace first, so that a decoded entity is not mistaken for markup.
+                    appendPiece(decodeHtmlEntities(raw.replace(SPACE_RUN_REGEX, " ")).replace('\u00A0', ' '))
+                }
+                return@forEach
+            }
+            val closing = token.groups[1]?.value == "/"
+            val selfClosing = token.groups[4]?.value == "/"
+            val step = if (closing) -1 else if (selfClosing) 0 else 1
+            when (name) {
+                "br" -> lineBreak()
+                "hr" -> {
+                    flush()
+                    pendingBreak = true
+                }
+                "i", "em", "cite" -> italicDepth = (italicDepth + step).coerceAtLeast(0)
+                "b", "strong" -> boldDepth = (boldDepth + step).coerceAtLeast(0)
+                "td", "th" -> appendPiece(" ")
+                in BLOCK_TAGS -> {
+                    flush()
+                    if (name == "blockquote") quoteDepth = (quoteDepth + step).coerceAtLeast(0)
+                    if (name == "pre") preDepth = (preDepth + step).coerceAtLeast(0)
+                    if (name in HEADING_TAGS) heading = step > 0
+                }
+            }
+        }
+        flush()
+        return blocks
+    }
+
     private fun htmlToChapter(
         index: Int,
         html: String,
         fallbackTitle: String,
         preferredTitle: String? = null
     ): BookChapter? {
-        val noHead = html
-            .replace(Regex("<head\\b[^>]*>.*?</head>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
-            .replace(Regex("<script\\b[^>]*>.*?</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
-            .replace(Regex("<style\\b[^>]*>.*?</style>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+        val blocks = htmlToBlocks(html)
+        if (blocks.isEmpty()) return null
 
-        val headingMatch = Regex("<h[1-3][^>]*>(.*?)</h[1-3]>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(noHead)
-        val extractedHeading = headingMatch?.groupValues?.getOrNull(1)?.let(::stripHtmlAndDecode)?.trim()
+        val extractedHeading = blocks.firstOrNull { it.kind == BlockKind.HEADING }
+            ?.text?.replace('\n', ' ')
         val resolvedTitle = preferredTitle?.takeIf { it.isNotBlank() }
             ?: extractedHeading?.takeIf { it.isNotBlank() && it.length <= 120 }
             ?: fallbackTitle
 
-        val blockMarked = noHead
-            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-            .replace(Regex("</?(?:p|div|h[1-6]|li|blockquote|section|article|tr)[^>]*>", RegexOption.IGNORE_CASE), "\n\n")
-
-        val plain = stripHtmlAndDecode(blockMarked)
-        val paragraphs = plain
-            .split(Regex("\n\\s*\n"))
-            .map { it.replace(Regex("\\s+"), " ").trim() }
-            .filter { it.isNotEmpty() }
-
-        if (paragraphs.isEmpty()) return null
+        val kinds = HashMap<Int, BlockKind>()
+        val emphasis = HashMap<Int, List<TextEmphasis>>()
+        val breaks = HashSet<Int>()
+        blocks.forEachIndexed { i, block ->
+            val echoesTitle = i == 0 && block.kind == BlockKind.HEADING &&
+                block.text.replace('\n', ' ').equals(resolvedTitle.trim(), ignoreCase = true)
+            val kind = if (echoesTitle) BlockKind.TITLE_ECHO else block.kind
+            if (kind != BlockKind.BODY) kinds[i] = kind
+            if (block.emphasis.isNotEmpty()) emphasis[i] = block.emphasis
+            if (block.sceneBreakBefore) breaks += i
+        }
         return BookChapter(
             index = index,
             title = resolvedTitle,
-            bodyParagraphs = paragraphs
+            bodyParagraphs = blocks.map { it.text },
+            kinds = kinds,
+            emphasis = emphasis,
+            sceneBreaks = breaks
         )
     }
 
-    private fun stripHtmlAndDecode(input: String): String {
-        val noTags = input.replace(Regex("<[^>]+>"), " ")
-        return decodeHtmlEntities(noTags)
+    private fun parseNavTitles(html: String, navDir: String): Map<String, String> {
+        val tocOnly = Regex(
+            """<nav\b[^>]*type\s*=\s*["']toc["'][^>]*>(.*?)</nav>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        ).find(html)?.groupValues?.get(1) ?: html
+        val link = Regex(
+            """<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val result = HashMap<String, String>()
+        link.findAll(tocOnly).forEach { match ->
+            val target = decodeHref(match.groupValues[1]).substringBefore('#')
+            val label = decodeHtmlEntities(match.groupValues[2].replace(Regex("<[^>]+>"), ""))
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (target.isNotBlank() && label.isNotBlank()) {
+                result.putIfAbsent(normalizeZipPath(resolveRelativePath(navDir, target)), label)
+            }
+        }
+        return result
     }
 
     internal fun decodeHtmlEntities(text: String): String {
+        if ('&' !in text) return text
         val named = text
             .replace("&nbsp;", " ")
             .replace("&mdash;", "—")

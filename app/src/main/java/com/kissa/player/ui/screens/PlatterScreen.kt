@@ -167,7 +167,7 @@ fun PlatterScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = track?.catalogNumber ?: "SABEKI · NO. 04",
+                    text = track?.catalogNumber ?: "SHABEKI · NO. 04",
                     style = typo.monoMicro,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -331,7 +331,7 @@ fun PlatterScreen(
                         text = when {
                             track?.sourceType == SourceType.YTM && isCachedOffline -> "OFFLINE CACHE"
                             track?.isLiveStream == true -> "LIVE"
-                            else -> track?.sourceType?.badge ?: "SABEKI MASTER"
+                            else -> track?.sourceType?.badge ?: "SHABEKI MASTER"
                         },
                         style = typo.monoBold,
                         color = colors.primary,
@@ -467,7 +467,7 @@ fun PlatterScreen(
         Text(
             text = if (track != null) {
                 listOf(track.artist, track.album).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-            } else "Sabeki Quartet · Scenery",
+            } else "Shabeki Quartet · Scenery",
             style = typo.body,
             color = colors.secondary,
             textAlign = TextAlign.Center,
@@ -816,7 +816,7 @@ private fun MicroHardwarePill(
 private val previewTrack = Track(
     id = "preview_1",
     title = "Sample Track",
-    artist = "Sabeki Player",
+    artist = "Shabeki Player",
     album = "Preview Album",
     catalogNumber = "CAT. S-001",
     sideCode = "A1",

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer. -->
+<data-extraction-rules>
+    <!-- Cloud backup stops working altogether above 25 MB, so downloaded files are left out. -->
+    <cloud-backup>
+        <exclude domain="file" path="sabeki_ytm_cache" />
+        <exclude domain="file" path="sabeki_books_cache" />
+    </cloud-backup>
+    <!-- Moving to a new phone has no size limit, so books (including imported ones) come along. -->
+    <device-transfer>
+        <exclude domain="file" path="sabeki_ytm_cache" />
+    </device-transfer>
+</data-extraction-rules>

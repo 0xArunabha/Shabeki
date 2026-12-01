@@ -58,7 +58,7 @@ class LyricsRepository(
 
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "SabekiPlayer/1.0.0")
+                .header("User-Agent", "ShabekiPlayer/1.0.0")
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->

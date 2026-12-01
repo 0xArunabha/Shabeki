@@ -128,6 +128,8 @@ data class SavedBookEntity(
     val sourceFormat: String,
     val downloadUrl: String?,
     val localFilePath: String?,
+    val externalUrl: String? = null,
+    val availabilityNote: String = "",
     val chapterCount: Int,
     val chaptersJson: String,
     val totalDurationMs: Long,
@@ -493,6 +495,13 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE saved_books ADD COLUMN externalUrl TEXT")
+        db.execSQL("ALTER TABLE saved_books ADD COLUMN availabilityNote TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Database(
     entities = [
         ListeningLogEntity::class,
@@ -506,7 +515,7 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
         BookProgressEntity::class,
         BookBookmarkEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class KissaDatabase : RoomDatabase() {
@@ -520,7 +529,7 @@ abstract class KissaDatabase : RoomDatabase() {
     abstract fun bookProgressDao(): BookProgressDao
 
     companion object {
-        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         @Volatile
         private var instance: KissaDatabase? = null

@@ -136,7 +136,7 @@ class ArchiveOrgProvider(
     )
 
     companion object {
-        private const val USER_AGENT = "SabekiPlayer/1.0.0"
+        private const val USER_AGENT = "ShabekiPlayer/1.0.0"
         private const val FEATURED_CACHE_KEY = "__featured_hires__"
 
         fun parseSearchDocs(root: JSONObject): List<ArchiveSearchDoc> {

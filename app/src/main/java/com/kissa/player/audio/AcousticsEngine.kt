@@ -75,7 +75,7 @@ class AcousticsEngine(private val context: Context) {
         val sinkCaps = formatSinkCapabilities(am, activeSinkForCaps)
         var bitPerfectSupported = false
         var bitPerfectActive = false
-        var mixerLabel = if (_state.value.eqEnabled) "SYSTEM MIXER · EQ" else "DIRECT BYPASS"
+        var mixerLabel = if (_state.value.eqEnabled) "SYSTEM MIXER · EQ" else "SYSTEM MIXER · EQ OFF"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && usbDevice != null) {
             val supportedAttrs = runCatching { am.getSupportedMixerAttributes(usbDevice) }.getOrDefault(emptyList())
@@ -94,11 +94,23 @@ class AcousticsEngine(private val context: Context) {
                         am.setPreferredMixerAttributes(musicAudioAttributes, usbDevice, chosen)
                     }.getOrDefault(false)
                     if (applied) {
-                        bitPerfectActive = true
                         val fmt = chosen.format
                         val srK = formatKhz(fmt.sampleRate)
                         val bits = pcmEncodingBits(fmt.encoding) ?: 24
-                        mixerLabel = "USB BIT-PERFECT · ${bits}-BIT / $srK"
+                        val sourceRate = currentSourceSampleRateHz
+                        val sourceBits = currentSourceBitDepth
+                        // The DAC may have no mode matching the track: say so rather than claim it.
+                        when {
+                            sourceRate <= 0 -> mixerLabel = "BIT-PERFECT SET · ${bits}-BIT / $srK"
+                            sourceRate != fmt.sampleRate ->
+                                mixerLabel = "NOT BIT-PERFECT · NO ${formatKhz(sourceRate)} MODE"
+                            sourceBits != null && bits < sourceBits ->
+                                mixerLabel = "NOT BIT-PERFECT · DAC IS ${bits}-BIT"
+                            else -> {
+                                bitPerfectActive = true
+                                mixerLabel = "USB BIT-PERFECT · ${bits}-BIT / $srK"
+                            }
+                        }
                     }
                 }
             } else if (!_state.value.usbBitPerfectRequested && bitPerfectSupported) {
@@ -209,7 +221,7 @@ class AcousticsEngine(private val context: Context) {
                 mixerBehaviorLabel = when {
                     it.usbBitPerfectActive && !enabled -> it.mixerBehaviorLabel
                     enabled -> "SYSTEM MIXER · EQ"
-                    else -> "DIRECT BYPASS"
+                    else -> "SYSTEM MIXER · EQ OFF"
                 }
             )
         }

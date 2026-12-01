@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      # gradlew is stored without its executable bit, so run it through bash.
+      - name: Build the debug APK
+        run: bash ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Run the unit tests
+        run: bash ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Keep the APK
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shabeki-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore

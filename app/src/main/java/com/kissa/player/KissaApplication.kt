@@ -14,6 +14,7 @@ import com.kissa.player.data.source.BookCacheManager
 import com.kissa.player.data.source.LocalAudioCoverFetcher
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.ModernBooksProvider
 import com.kissa.player.data.source.YouTubeMusicProvider
 import com.kissa.player.data.source.YtmCacheManager
 import okhttp3.Dispatcher
@@ -54,6 +55,7 @@ class AppContainer(app: Application) {
     val ytmProvider = YouTubeMusicProvider(httpClient)
     val archiveOrgProvider = ArchiveOrgProvider(httpClient)
     val archiveBooksProvider = ArchiveBooksProvider(httpClient)
+    val modernBooksProvider = ModernBooksProvider(httpClient)
     val radioProvider = LosslessRadioProvider(httpClient)
     val database = KissaDatabase.get(app)
     val ytmCacheManager = YtmCacheManager(app, ytmProvider, httpClient, database.cachedYtmAudioDao())
