@@ -10,7 +10,7 @@ import com.kissa.player.data.db.SavedYtmTrackEntity
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class SabekiBackupPayload(
+data class ShabekiBackupPayload(
     val playlists: List<PlaylistEntity>,
     val playlistTracks: List<PlaylistTrackEntity>,
     val favorites: List<FavoriteTrackEntity>,
@@ -33,11 +33,11 @@ data class BackupRestoreSummary(
  * Versioned JSON encoder/decoder for exporting and restoring Shabeki playlists, favorites,
  * saved YT Music crate entries, studio listening logs, and book highlights/notes across installs.
  */
-object SabekiBackupCodec {
+object ShabekiBackupCodec {
 
     private const val FORMAT_VERSION = 2
 
-    fun encode(payload: SabekiBackupPayload, nowMs: Long = System.currentTimeMillis()): String {
+    fun encode(payload: ShabekiBackupPayload, nowMs: Long = System.currentTimeMillis()): String {
         val tracksByPlaylist = payload.playlistTracks.groupBy { it.playlistId }
         val playlistsArr = JSONArray().apply {
             payload.playlists.forEach { pl ->
@@ -172,7 +172,7 @@ object SabekiBackupCodec {
         }.toString(2)
     }
 
-    fun decode(rawJson: String): SabekiBackupPayload {
+    fun decode(rawJson: String): ShabekiBackupPayload {
         val root = JSONObject(rawJson)
         val version = root.optInt("version", 0)
         require(version in 1..FORMAT_VERSION) { "Unsupported backup version: $version" }
@@ -315,7 +315,7 @@ object SabekiBackupCodec {
             )
         }
 
-        return SabekiBackupPayload(
+        return ShabekiBackupPayload(
             playlists = playlists,
             playlistTracks = playlistTracks,
             favorites = favorites,

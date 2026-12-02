@@ -38,15 +38,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
 
-private fun SabekiRoom.displayTitle(): String = when (this) {
-    SabekiRoom.MUSIC -> "Music"
-    SabekiRoom.DOSTOY -> "Books"
+private fun ShabekiRoom.displayTitle(): String = when (this) {
+    ShabekiRoom.MUSIC -> "Music"
+    ShabekiRoom.DOSTOY -> "Books"
 }
 
 /**
@@ -54,11 +54,11 @@ private fun SabekiRoom.displayTitle(): String = when (this) {
  * left audio/brand status indicator, centered room switcher, and one Settings gear.
  */
 @Composable
-fun SabekiMasthead(
-    activeRoom: SabekiRoom,
+fun ShabekiMasthead(
+    activeRoom: ShabekiRoom,
     isAudioPlaying: Boolean,
     activeAudioLabel: String?,
-    onSelectRoom: (SabekiRoom) -> Unit,
+    onSelectRoom: (ShabekiRoom) -> Unit,
     onJumpToMusic: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -93,7 +93,7 @@ fun SabekiMasthead(
                             .clip(CircleShape)
                             .background(if (isAudioPlaying) colors.primary else colors.outlineVariant)
                     )
-                    if (activeRoom == SabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
+                    if (activeRoom == ShabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -133,7 +133,7 @@ fun SabekiMasthead(
                 }
             }
 
-            SabekiRoomSwitch(
+            ShabekiRoomSwitch(
                 activeRoom = activeRoom,
                 onSelectRoom = onSelectRoom
             )
@@ -153,9 +153,9 @@ fun SabekiMasthead(
 }
 
 @Composable
-fun SabekiRoomSwitch(
-    activeRoom: SabekiRoom,
-    onSelectRoom: (SabekiRoom) -> Unit,
+fun ShabekiRoomSwitch(
+    activeRoom: ShabekiRoom,
+    onSelectRoom: (ShabekiRoom) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -170,7 +170,7 @@ fun SabekiRoomSwitch(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SabekiRoom.entries.forEach { room ->
+        ShabekiRoom.entries.forEach { room ->
             val selected = room == activeRoom
             val label = room.displayTitle()
             val pillBg by animateColorAsState(
@@ -200,7 +200,7 @@ fun SabekiRoomSwitch(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
-                    imageVector = if (room == SabekiRoom.MUSIC) Icons.Rounded.Album else Icons.AutoMirrored.Rounded.MenuBook,
+                    imageVector = if (room == ShabekiRoom.MUSIC) Icons.Rounded.Album else Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = null,
                     tint = pillFg,
                     modifier = Modifier.size(14.dp)

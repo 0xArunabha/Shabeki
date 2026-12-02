@@ -1,7 +1,7 @@
 package com.kissa.player
 
-import com.kissa.player.data.SabekiBackupCodec
-import com.kissa.player.data.SabekiBackupPayload
+import com.kissa.player.data.ShabekiBackupCodec
+import com.kissa.player.data.ShabekiBackupPayload
 import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.db.FavoriteTrackEntity
 import com.kissa.player.data.db.ListeningLogEntity
@@ -58,7 +58,7 @@ class BackupAndSidecarLyricsTest {
 
     @Test
     fun backupCodecRoundTripsPlaylistsFavoritesSavedTracksAndLogs() {
-        val original = SabekiBackupPayload(
+        val original = ShabekiBackupPayload(
             playlists = listOf(
                 PlaylistEntity(
                     id = "pl_1234",
@@ -141,8 +141,8 @@ class BackupAndSidecarLyricsTest {
             )
         )
 
-        val encoded = SabekiBackupCodec.encode(original, nowMs = 9_999L)
-        val decoded = SabekiBackupCodec.decode(encoded)
+        val encoded = ShabekiBackupCodec.encode(original, nowMs = 9_999L)
+        val decoded = ShabekiBackupCodec.decode(encoded)
 
         assertEquals(1, decoded.playlists.size)
         assertEquals("Late Night Crates", decoded.playlists.first().name)

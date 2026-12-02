@@ -1,0 +1,98 @@
+package com.kissa.player.ui
+
+import androidx.compose.ui.graphics.Color
+import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.BookChapter
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.CacheSummary
+import com.kissa.player.data.model.CachedTrackInfo
+import com.kissa.player.data.model.CrateFilter
+import com.kissa.player.data.model.CrateSort
+import com.kissa.player.data.model.CrateViewMode
+import com.kissa.player.data.model.DostoyCatalogFilter
+import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.PlatterDeckMode
+import com.kissa.player.data.model.ShabekiRoom
+import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SettingsSection
+import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.DictionaryResult
+
+data class KissaUiState(
+    val activeRoom: ShabekiRoom = ShabekiRoom.MUSIC,
+    val currentTab: MainDestination = MainDestination.LOUNGE,
+    val dostoyTab: DostoyDestination = DostoyDestination.DESK,
+    val isPlatterExpanded: Boolean = false,
+    val isSettingsOpen: Boolean = false,
+    val settingsSection: SettingsSection = SettingsSection.OVERVIEW,
+    val deckMode: PlatterDeckMode = PlatterDeckMode.SLEEVE,
+    val crates: List<AlbumCrate> = emptyList(),
+    val allTracks: List<Track> = emptyList(),
+    val localTrackCount: Int = 0,
+    val ytmTrackCount: Int = 0,
+    val hiResTrackCount: Int = 0,
+    val selectedCrateId: String = "",
+    val crateFilter: CrateFilter = CrateFilter.ALL,
+    val crateViewMode: CrateViewMode = CrateViewMode.SONGS,
+    val crateSort: CrateSort = CrateSort.FILED,
+    val librarySearchQuery: String = "",
+    val discoverQuery: String = "",
+    val searchSourceTab: SearchCatalogSource = SearchCatalogSource.ALL,
+    val ytmResults: List<Track> = emptyList(),
+    val archiveOrgResults: List<Track> = emptyList(),
+    val radioStations: List<Track> = emptyList(),
+    val featuredHiResTracks: List<Track> = emptyList(),
+    val isLoadingFeaturedHiRes: Boolean = false,
+    val isSearchingYtm: Boolean = false,
+    val isSearchingArchiveOrg: Boolean = false,
+    val hasAudioPermission: Boolean = false,
+    val lyrics: List<LyricLine> = emptyList(),
+    val isLoadingLyrics: Boolean = false,
+    val lyricOffsetMs: Long = 0L,
+    val showLinerNotesSheet: Boolean = false,
+    val linerNotesTab: Int = 0,
+    val albumSeedColor: Color? = null,
+    val statusBanner: String? = null,
+    val favoriteIds: Set<String> = emptySet(),
+    val playlists: List<KissaPlaylist> = emptyList(),
+    val cachedVideoIds: Set<String> = emptySet(),
+    val downloadingVideoIds: Set<String> = emptySet(),
+    val cachedTracks: List<CachedTrackInfo> = emptyList(),
+    val playlistSyncProgress: Map<String, Pair<Int, Int>> = emptyMap(),
+    val cacheSummary: CacheSummary = CacheSummary(),
+    val crossfadeSeconds: Int = 0,
+    val playlistPickerTrack: Track? = null,
+    // Dostoy Reading Room (Audiobooks + E-Books)
+    val modernEssentialBooks: List<BookItem> = emptyList(),
+    val featuredAudiobooks: List<BookItem> = emptyList(),
+    val featuredEbooks: List<BookItem> = emptyList(),
+    val isLoadingFeaturedBooks: Boolean = false,
+    val bookSearchQuery: String = "",
+    val bookSearchFilter: DostoyCatalogFilter = DostoyCatalogFilter.ALL,
+    val bookSearchResults: List<BookItem> = emptyList(),
+    val modernSearchResults: List<BookItem> = emptyList(),
+    val isSearchingBooks: Boolean = false,
+    val selectedBookForDetail: BookItem? = null,
+    val isLoadingBookForDetail: Boolean = false,
+    val cachedBooksBytes: Long = 0L,
+    // E-Book Reader Overlay
+    val activeReadingBook: BookItem? = null,
+    val activeReaderChapters: List<BookChapter> = emptyList(),
+    val activeReaderTotalWords: Int = 0,
+    val activeReaderChapterIndex: Int = 0,
+    val activeReaderScrollOffset: Int = 0,
+    val activeReaderCharOffset: Int = 0,
+    val showCoverTitlePage: Boolean = false,
+    val isLoadingBookContent: Boolean = false,
+    val readerError: String? = null,
+    // In-Reader Dictionary Lookup
+    val dictionaryWord: String? = null,
+    val dictionaryResult: DictionaryResult? = null,
+    val isLoadingDictionary: Boolean = false,
+    // Audiobook Fullscreen Deck
+    val activeAudiobook: BookItem? = null,
+    val isAudiobookDeckExpanded: Boolean = false
+)

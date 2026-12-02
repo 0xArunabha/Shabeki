@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.DostoyDestination
 import com.kissa.player.data.model.MainDestination
-import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
@@ -54,7 +54,7 @@ fun KissaBottomBar(
     selectedTab: MainDestination,
     onSelectTab: (MainDestination) -> Unit,
     modifier: Modifier = Modifier,
-    activeRoom: SabekiRoom = SabekiRoom.MUSIC,
+    activeRoom: ShabekiRoom = ShabekiRoom.MUSIC,
     selectedDostoyTab: DostoyDestination = DostoyDestination.DESK,
     onSelectDostoyTab: (DostoyDestination) -> Unit = {}
 ) {
@@ -78,7 +78,7 @@ fun KissaBottomBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (activeRoom == SabekiRoom.MUSIC) {
+            if (activeRoom == ShabekiRoom.MUSIC) {
                 MainDestination.entries.forEach { dest ->
                     val active = dest == selectedTab
                     val icon = when (dest) {

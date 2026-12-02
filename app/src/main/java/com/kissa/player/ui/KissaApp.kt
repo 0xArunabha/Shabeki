@@ -83,7 +83,7 @@ import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
-import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SourceType
@@ -91,7 +91,7 @@ import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.KissaBottomBar
 import com.kissa.player.ui.components.LinerNotesSheet
 import com.kissa.player.ui.components.MiniPlatterStrip
-import com.kissa.player.ui.components.SabekiMasthead
+import com.kissa.player.ui.components.ShabekiMasthead
 import com.kissa.player.ui.screens.AudiobookDeckSheet
 import com.kissa.player.ui.screens.BookEditionSheet
 import com.kissa.player.ui.screens.BookReaderScreen
@@ -344,13 +344,13 @@ fun KissaApp(
                 uiState.isPlatterExpanded ||
                 uiState.activeReadingBook != null ||
                 uiState.isAudiobookDeckExpanded
-            // Dual-room Sabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
+            // Dual-room Shabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (hasFullScreenOverlay) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
-                SabekiMasthead(
+                ShabekiMasthead(
                     activeRoom = uiState.activeRoom,
                     isAudioPlaying = playback.isPlaying,
                     activeAudioLabel = playback.currentTrack?.title,
@@ -369,9 +369,9 @@ fun KissaApp(
                         transitionSpec = {
                             fadeIn(tween(220)) togetherWith fadeOut(tween(180))
                         },
-                        label = "sabekiRoomTransition"
+                        label = "shabekiRoomTransition"
                     ) { room ->
-                        if (room == SabekiRoom.DOSTOY) {
+                        if (room == ShabekiRoom.DOSTOY) {
                             DostoyRoomShell(
                                 destination = uiState.dostoyTab,
                                 modernBooks = uiState.modernEssentialBooks,
@@ -594,7 +594,7 @@ fun KissaApp(
                 )
             }
 
-            // Full-screen Editorial E-Book Reader (Sabeki music stays playing undisturbed!)
+            // Full-screen Editorial E-Book Reader (Shabeki music stays playing undisturbed!)
             AnimatedVisibility(
                 visible = uiState.activeReadingBook != null,
                 enter = slideInVertically { it / 3 } + fadeIn(),

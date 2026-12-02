@@ -14,7 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SurfaceMode
 
 val KissaShapes = Shapes(
@@ -38,7 +38,7 @@ private fun animateThemeColor(target: Color): Color {
 @Composable
 fun KissaTheme(
     surfaceMode: SurfaceMode,
-    activeRoom: SabekiRoom = SabekiRoom.MUSIC,
+    activeRoom: ShabekiRoom = ShabekiRoom.MUSIC,
     albumSeedColor: Color? = null,
     content: @Composable () -> Unit
 ) {
@@ -49,8 +49,8 @@ fun KissaTheme(
     }
 
     val rawColors = when (activeRoom) {
-        SabekiRoom.MUSIC -> (if (isDark) KilnCharcoalColors else DaylightStoneColors).withAlbumTint(albumSeedColor)
-        SabekiRoom.DOSTOY -> if (isDark) MidnightDostoyColors else DaylightDostoyColors
+        ShabekiRoom.MUSIC -> (if (isDark) KilnCharcoalColors else DaylightStoneColors).withAlbumTint(albumSeedColor)
+        ShabekiRoom.DOSTOY -> if (isDark) MidnightDostoyColors else DaylightDostoyColors
     }
 
     val animatedColors = KissaColors(

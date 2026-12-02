@@ -820,7 +820,7 @@ class KissaRepository(
     fun resolveCoverResId(name: String?): Int = 0
 
     suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
-        val payload = SabekiBackupPayload(
+        val payload = ShabekiBackupPayload(
             playlists = db.playlistDao().getPlaylistsOnce(),
             playlistTracks = db.playlistDao().getAllPlaylistTracksOnce(),
             favorites = db.favoriteTrackDao().getAllFavoritesOnce(),
@@ -829,11 +829,11 @@ class KissaRepository(
             savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce(),
             bookHighlights = db.bookHighlightDao().getAllHighlightsOnce()
         )
-        SabekiBackupCodec.encode(payload)
+        ShabekiBackupCodec.encode(payload)
     }
 
     suspend fun importBackupJson(rawJson: String): BackupRestoreSummary = withContext(Dispatchers.IO) {
-        val payload = SabekiBackupCodec.decode(rawJson)
+        val payload = ShabekiBackupCodec.decode(rawJson)
         var newLogsInserted = 0
         var newHighlightsInserted = 0
         db.withTransaction {

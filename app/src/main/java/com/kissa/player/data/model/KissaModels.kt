@@ -208,7 +208,7 @@ data class PlaybackSnapshot(
     val playbackError: String? = null
 )
 
-enum class SabekiRoom(val label: String) {
+enum class ShabekiRoom(val label: String) {
     MUSIC("SHABEKI"),
     DOSTOY("DOSTOY")
 }

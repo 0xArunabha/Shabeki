@@ -9,9 +9,9 @@ object LibraryOrganization {
     val crateExtraSourceFilters: List<CrateFilter>
         get() = CrateFilter.entries.filterNot { it.isPrimaryPill }
 
-    fun navigationLabelsForRoom(room: SabekiRoom): List<String> = when (room) {
-        SabekiRoom.MUSIC -> MainDestination.entries.map { it.label }
-        SabekiRoom.DOSTOY -> DostoyDestination.entries.map { it.label }
+    fun navigationLabelsForRoom(room: ShabekiRoom): List<String> = when (room) {
+        ShabekiRoom.MUSIC -> MainDestination.entries.map { it.label }
+        ShabekiRoom.DOSTOY -> DostoyDestination.entries.map { it.label }
     }
 
     fun filterAndSortTracks(

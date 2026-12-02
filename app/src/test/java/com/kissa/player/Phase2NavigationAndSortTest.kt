@@ -9,7 +9,7 @@ import com.kissa.player.data.model.BookShelfSort
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.LibraryOrganization
-import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.ShelfFilter
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
@@ -53,11 +53,11 @@ class Phase2NavigationAndSortTest {
     fun bothRoomsExposeSharedHomeSearchLibraryTabsAndFourCratePills() {
         assertEquals(
             listOf("Home", "Search", "Library"),
-            LibraryOrganization.navigationLabelsForRoom(SabekiRoom.MUSIC)
+            LibraryOrganization.navigationLabelsForRoom(ShabekiRoom.MUSIC)
         )
         assertEquals(
             listOf("Home", "Search", "Library"),
-            LibraryOrganization.navigationLabelsForRoom(SabekiRoom.DOSTOY)
+            LibraryOrganization.navigationLabelsForRoom(ShabekiRoom.DOSTOY)
         )
         assertEquals(
             listOf(CrateFilter.ALL, CrateFilter.LOCAL, CrateFilter.FAVORITES, CrateFilter.PLAYLISTS),
