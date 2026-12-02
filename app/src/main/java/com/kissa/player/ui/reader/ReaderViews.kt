@@ -1,10 +1,14 @@
 package com.kissa.player.ui.reader
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,35 +53,54 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.model.BookChapter
+import com.kissa.player.data.model.BookImage
 import com.kissa.player.data.model.PageTurnStyle
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.ui.components.PaperGrainOverlay
+import com.kissa.player.ui.theme.HindSiliguriFamily
 import com.kissa.player.ui.theme.IbmPlexSansFamily
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlin.math.roundToInt
 
 /** What the reader's toolbars need to know about, and ask of, the visible text. */
 @Stable
@@ -83,17 +108,57 @@ internal class ReaderViewState {
     var pageCount by mutableIntStateOf(0)
     var page by mutableIntStateOf(0)
     var anchorItem by mutableIntStateOf(0)
+    var anchorCharOffset by mutableIntStateOf(0)
     var visibleItems by mutableStateOf(0..0)
     var requestedPage by mutableStateOf<Int?>(null)
+    var requestedTurnDelta by mutableIntStateOf(0)
 }
 
 private class Typeset(
     val layouts: List<TextLayoutResult?>,
+    val imageSizes: Map<Int, IntSize>,
     val pages: List<BookPage>
 )
 
+private val readerBitmapCache = LruCache<String, ImageBitmap>(10)
+
+internal fun decodeSampledBookBitmap(path: String, reqWidthPx: Int, reqHeightPx: Int): ImageBitmap? {
+    val safeW = reqWidthPx.coerceIn(64, 1280)
+    val safeH = reqHeightPx.coerceIn(64, 1600)
+    val key = "$path|${safeW}x$safeH"
+    readerBitmapCache.get(key)?.let { return it }
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sample = 1
+    while ((bounds.outWidth / (sample * 2)) >= safeW && (bounds.outHeight / (sample * 2)) >= safeH) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bmp = runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull() ?: return null
+    val img = bmp.asImageBitmap()
+    readerBitmapCache.put(key, img)
+    return img
+}
+
+internal fun fitBookImageSize(image: BookImage, pageWidthPx: Int, maxHeightPx: Int): IntSize {
+    if (pageWidthPx <= 0 || maxHeightPx <= 0) return IntSize.Zero
+    val srcW = image.width.takeIf { it > 0 } ?: pageWidthPx
+    val srcH = image.height.takeIf { it > 0 } ?: (pageWidthPx * 2 / 3)
+    // Scale proportionally to fill page width, unless a very tall image exceeds max page height.
+    val scale = minOf(pageWidthPx.toFloat() / srcW.toFloat(), maxHeightPx.toFloat() / srcH.toFloat())
+    val w = (srcW * scale).roundToInt().coerceIn(32, pageWidthPx)
+    val h = (srcH * scale).roundToInt().coerceIn(32, maxHeightPx)
+    return IntSize(w, h)
+}
+
 private val RUNNING_LINE_HEIGHT = 36.dp
 private val RUNNING_STYLE = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 12.sp)
+
+private fun runningStyleFor(text: String): TextStyle =
+    if (containsBengaliScript(text)) RUNNING_STYLE.copy(fontFamily = HindSiliguriFamily) else RUNNING_STYLE
 
 @Composable
 internal fun PagedChapter(
@@ -104,6 +169,14 @@ internal fun PagedChapter(
     fontSizeSp: Int,
     palette: ReaderPalette,
     state: ReaderViewState,
+    highlights: List<BookHighlightEntity> = emptyList(),
+    activeSelection: ReaderSelection? = null,
+    speechHighlight: ReaderSelection? = null,
+    wordsPerMinute: Int = 220,
+    leftHandedTapZones: Boolean = false,
+    onUpdateSelection: (ReaderSelection?) -> Unit = {},
+    onTapHighlight: (BookHighlightEntity) -> Unit = {},
+    onRecordReadingPace: (Int) -> Unit = {},
     onPositionChange: (ReadingPosition) -> Unit,
     onChangeChapter: (ReadingPosition) -> Unit,
     onToggleControls: () -> Unit,
@@ -117,6 +190,8 @@ internal fun PagedChapter(
     var area by remember { mutableStateOf(IntSize.Zero) }
     val margin = prefs.margin.horizontalDp.dp
 
+    val chapterBengali = remember(chapter) { isBengaliChapter(chapter) }
+    val textMetrics = remember(prefs, chapterBengali) { computeReaderTextMetrics(prefs, chapterBengali) }
     val blocks = remember(chapter, chapterIndex, prefs, fontSizeSp) {
         buildReaderBlocks(chapter, prefs, fontSizeSp)
     }
@@ -124,31 +199,62 @@ internal fun PagedChapter(
 
     LaunchedEffect(blocks, area, density) {
         if (area.width <= 0 || area.height <= 0) return@LaunchedEffect
-        val lineHeightPx = with(density) { (fontSizeSp * prefs.spacing.multiplier).sp.toPx() }
+        val lineHeightPx = with(density) { (fontSizeSp * textMetrics.spacingMultiplier).sp.toPx() }
+        val captionGapPx = with(density) { 8.dp.toPx() }
         val layouts = ArrayList<TextLayoutResult?>(blocks.size)
+        val imageSizes = HashMap<Int, IntSize>()
         val measured = ArrayList<MeasuredBlock>(blocks.size)
         blocks.forEachIndexed { index, block ->
-            val layout = if (block.text.isEmpty()) null else measurer.measure(
-                text = block.text,
-                style = block.style,
-                constraints = Constraints(minWidth = area.width, maxWidth = area.width)
-            )
-            layouts.add(layout)
-            val lines = layout?.lineCount ?: 0
-            measured.add(
-                MeasuredBlock(
-                    lineTops = FloatArray(lines) { layout!!.getLineTop(it) },
-                    lineBottoms = FloatArray(lines) { layout!!.getLineBottom(it) },
-                    lineStarts = IntArray(lines) { layout!!.getLineStart(it) },
-                    textLength = block.text.length,
-                    spaceBefore = block.spaceBefore * lineHeightPx,
-                    keepWithNext = block.keepWithNext
+            val img = block.image
+            if (img != null) {
+                val captionLayout = if (block.text.isEmpty()) null else measurer.measure(
+                    text = block.text,
+                    style = block.style,
+                    constraints = Constraints(minWidth = area.width, maxWidth = area.width)
                 )
-            )
+                layouts.add(captionLayout)
+                val captionH = captionLayout?.size?.height?.toFloat() ?: 0f
+                val maxImgH = (area.height - captionH - if (captionH > 0f) captionGapPx else 0f)
+                    .coerceAtLeast(area.height * 0.45f)
+                    .toInt()
+                val imgSize = fitBookImageSize(img, area.width, maxImgH)
+                imageSizes[index] = imgSize
+                val blockHeight = imgSize.height.toFloat() + if (captionH > 0f) captionGapPx + captionH else 0f
+                val isTall = imgSize.height.toFloat() >= area.height * 0.52f
+                measured.add(
+                    MeasuredBlock(
+                        lineTops = floatArrayOf(0f),
+                        lineBottoms = floatArrayOf(blockHeight),
+                        lineStarts = intArrayOf(0),
+                        textLength = block.text.length,
+                        spaceBefore = if (isTall) 0f else lineHeightPx * block.spaceBefore,
+                        keepWithNext = false,
+                        soloPage = isTall
+                    )
+                )
+            } else {
+                val layout = if (block.text.isEmpty()) null else measurer.measure(
+                    text = block.text,
+                    style = block.style,
+                    constraints = Constraints(minWidth = area.width, maxWidth = area.width)
+                )
+                layouts.add(layout)
+                val lines = layout?.lineCount ?: 0
+                measured.add(
+                    MeasuredBlock(
+                        lineTops = FloatArray(lines) { layout!!.getLineTop(it) },
+                        lineBottoms = FloatArray(lines) { layout!!.getLineBottom(it) },
+                        lineStarts = IntArray(lines) { layout!!.getLineStart(it) },
+                        textLength = block.text.length,
+                        spaceBefore = block.spaceBefore * lineHeightPx,
+                        keepWithNext = block.keepWithNext
+                    )
+                )
+            }
             // Long chapters are typeset in batches so the screen stays responsive.
             if (index % 12 == 11) yield()
         }
-        typeset = Typeset(layouts, paginate(measured, area.height.toFloat()))
+        typeset = Typeset(layouts, imageSizes, paginate(measured, area.height.toFloat()))
     }
 
     Box(modifier = modifier.fillMaxSize().background(palette.pageBg)) {
@@ -177,6 +283,14 @@ internal fun PagedChapter(
                     prefs = prefs,
                     palette = palette,
                     state = state,
+                    highlights = highlights,
+                    activeSelection = activeSelection,
+                    speechHighlight = speechHighlight,
+                    wordsPerMinute = wordsPerMinute,
+                    leftHandedTapZones = leftHandedTapZones,
+                    onUpdateSelection = onUpdateSelection,
+                    onTapHighlight = onTapHighlight,
+                    onRecordReadingPace = onRecordReadingPace,
                     onPositionChange = onPositionChange,
                     onChangeChapter = onChangeChapter,
                     onToggleControls = onToggleControls,
@@ -197,6 +311,14 @@ private fun TurningPages(
     prefs: ReaderPrefs,
     palette: ReaderPalette,
     state: ReaderViewState,
+    highlights: List<BookHighlightEntity>,
+    activeSelection: ReaderSelection?,
+    speechHighlight: ReaderSelection?,
+    wordsPerMinute: Int,
+    leftHandedTapZones: Boolean,
+    onUpdateSelection: (ReaderSelection?) -> Unit,
+    onTapHighlight: (BookHighlightEntity) -> Unit,
+    onRecordReadingPace: (Int) -> Unit,
     onPositionChange: (ReadingPosition) -> Unit,
     onChangeChapter: (ReadingPosition) -> Unit,
     onToggleControls: () -> Unit,
@@ -205,6 +327,9 @@ private fun TurningPages(
     val chapterIndex = position.chapter
     val chapter = chapters[chapterIndex]
     val pages = typeset.pages
+    val chapterHighlights = remember(highlights, chapterIndex) {
+        highlights.filter { it.chapterIndex == chapterIndex }
+    }
     // One extra page at either end stands for the neighbouring chapter.
     val lead = if (chapterIndex > 0) 1 else 0
     val trail = if (chapterIndex < chapters.lastIndex) 1 else 0
@@ -217,6 +342,7 @@ private fun TurningPages(
     val latestChapterChange by rememberUpdatedState(onChangeChapter)
     val latestToggle by rememberUpdatedState(onToggleControls)
     val latestReadingStarted by rememberUpdatedState(onReadingStarted)
+    val latestRecordPace by rememberUpdatedState(onRecordReadingPace)
 
     // Swiping a page puts the toolbars away.
     val dragged by pagerState.interactionSource.collectIsDraggedAsState()
@@ -225,9 +351,11 @@ private fun TurningPages(
     fun publish(pagerPage: Int) {
         val index = (pagerPage - lead).coerceIn(0, pages.lastIndex)
         val slices = pages[index].slices
+        val (anchorItem, anchorChar) = pageAnchor(pages[index])
         state.pageCount = pages.size
         state.page = index
-        state.anchorItem = pageAnchor(pages[index]).first
+        state.anchorItem = anchorItem
+        state.anchorCharOffset = anchorChar
         state.visibleItems = slices.first().block..slices.last().block
     }
 
@@ -237,6 +365,8 @@ private fun TurningPages(
     }
 
     LaunchedEffect(Unit) {
+        var pageEnteredAtMs = System.currentTimeMillis()
+        var previousPageIdx = (initialPage - lead).coerceIn(0, pages.lastIndex)
         publish(initialPage)
         // "Open at the end" requests are turned into a real position straight away.
         if (position.charOffset == Int.MAX_VALUE) report(initialPage)
@@ -245,6 +375,19 @@ private fun TurningPages(
             .distinctUntilChanged()
             .drop(1)
             .collect { settled ->
+                onUpdateSelection(null)
+                val now = System.currentTimeMillis()
+                val newPageIdx = settled - lead
+                if (newPageIdx == previousPageIdx + 1 && previousPageIdx in pages.indices) {
+                    val words = pages[previousPageIdx].slices.sumOf { s ->
+                        val b = blocks[s.block]
+                        if (b.image != null) 0 else countWordsInText(b.text.text.substring(s.startChar, s.endChar))
+                    }
+                    computeMeasuredSampleWpm(words, now - pageEnteredAtMs)?.let(latestRecordPace)
+                }
+                pageEnteredAtMs = now
+                if (newPageIdx in pages.indices) previousPageIdx = newPageIdx
+
                 when {
                     settled < lead -> latestChapterChange(
                         ReadingPosition(chapterIndex - 1, Int.MAX_VALUE, Int.MAX_VALUE)
@@ -263,63 +406,129 @@ private fun TurningPages(
         val target = lead + pageIndexFor(pages, position.item, position.charOffset)
         if (!pagerState.isScrollInProgress && target != pagerState.currentPage) {
             pagerState.scrollToPage(target)
+            publish(target)
         }
     }
 
     LaunchedEffect(state.requestedPage) {
         val requested = state.requestedPage ?: return@LaunchedEffect
-        pagerState.scrollToPage(lead + requested.coerceIn(0, pages.lastIndex))
+        val target = lead + requested.coerceIn(0, pages.lastIndex)
+        pagerState.scrollToPage(target)
+        publish(target)
         state.requestedPage = null
     }
 
+    // Turn pages automatically while Read Aloud follows along across sentences.
+    LaunchedEffect(speechHighlight) {
+        val speech = speechHighlight ?: return@LaunchedEffect
+        if (speech.chapterIndex == chapterIndex) {
+            val target = lead + pageIndexFor(pages, speech.startItem, speech.startChar)
+            if (!pagerState.isScrollInProgress && target != pagerState.currentPage) {
+                pagerState.animateScrollToPage(target, animationSpec = tween(380, easing = FastOutSlowInEasing))
+                publish(target)
+            }
+        }
+    }
+
     fun turn(step: Int) {
+        if (activeSelection != null) onUpdateSelection(null)
         latestReadingStarted()
         val target = (pagerState.currentPage + step).coerceIn(0, total - 1)
         scope.launch {
-            pagerState.animateScrollToPage(target, animationSpec = tween(450, easing = FastOutSlowInEasing))
+            pagerState.animateScrollToPage(target, animationSpec = tween(420, easing = FastOutSlowInEasing))
+        }
+    }
+
+    LaunchedEffect(state.requestedTurnDelta) {
+        val delta = state.requestedTurnDelta
+        if (delta != 0) {
+            state.requestedTurnDelta = 0
+            turn(delta)
         }
     }
 
     HorizontalPager(
         state = pagerState,
+        userScrollEnabled = activeSelection == null,
         beyondViewportPageCount = 1,
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(pagerState) {
-                detectTapGestures { tap ->
-                    when {
-                        tap.x < size.width * 0.3f -> turn(-1)
-                        tap.x > size.width * 0.7f -> turn(1)
-                        else -> latestToggle()
-                    }
-                }
-            }
+        modifier = Modifier.fillMaxSize()
     ) { pagerPage ->
-        val flip = prefs.turnStyle == PageTurnStyle.FLIP
+        val turnStyle = prefs.turnStyle
+        val stacked = turnStyle == PageTurnStyle.FLIP || turnStyle == PageTurnStyle.CURL
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(if (flip) -pagerPage.toFloat() else 0f)
+                .zIndex(if (stacked) -pagerPage.toFloat() else 0f)
                 .graphicsLayer {
-                    if (!flip) return@graphicsLayer
+                    if (!stacked) return@graphicsLayer
                     // Positive while this page is being turned over to the left.
                     val turned = (pagerState.currentPage - pagerPage) + pagerState.currentPageOffsetFraction
                     // Hold every page still, so that they lie stacked like a book.
                     translationX = turned.coerceIn(-1f, 1f) * size.width
                     if (turned >= 1f || turned < -1f) {
                         alpha = 0f
-                    } else if (turned > 0f) {
+                    } else if (turnStyle == PageTurnStyle.FLIP && turned > 0f) {
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         rotationY = -90f * turned
                         cameraDistance = 20f * density
                     }
                 }
                 .drawWithContent {
-                    drawContent()
-                    if (!flip) return@drawWithContent
-                    // The page darkens a little as it lifts.
                     val turned = (pagerState.currentPage - pagerPage) + pagerState.currentPageOffsetFraction
-                    if (turned > 0f && turned < 1f) drawRect(Color.Black, alpha = 0.22f * turned)
+                    when (turnStyle) {
+                        PageTurnStyle.SLIDE -> drawContent()
+                        PageTurnStyle.FLIP -> {
+                            drawContent()
+                            if (turned > 0f && turned < 1f) {
+                                drawRect(Color.Black, alpha = 0.22f * turned)
+                            }
+                        }
+                        PageTurnStyle.CURL -> {
+                            if (turned > 0f && turned < 1f) {
+                                val visibleRight = (size.width * (1f - turned)).coerceIn(0f, size.width)
+                                clipRect(left = 0f, top = 0f, right = visibleRight, bottom = size.height) {
+                                    this@drawWithContent.drawContent()
+                                }
+                                // Rolled paper curl crest at the lifted trailing edge (pure 2D gradients for 60fps).
+                                val archFactor = kotlin.math.sin(turned * Math.PI).toFloat()
+                                val curlW = (52.dp.toPx() * (0.25f + 0.75f * archFactor)).coerceAtMost(visibleRight)
+                                if (curlW > 1f) {
+                                    val curlLeft = (visibleRight - curlW).coerceAtLeast(0f)
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.08f),
+                                                palette.barBg.copy(alpha = 0.92f),
+                                                Color.White.copy(alpha = 0.22f),
+                                                Color.Black.copy(alpha = 0.14f)
+                                            ),
+                                            startX = curlLeft,
+                                            endX = visibleRight
+                                        ),
+                                        topLeft = Offset(curlLeft, 0f),
+                                        size = androidx.compose.ui.geometry.Size(visibleRight - curlLeft, size.height)
+                                    )
+                                }
+                            } else {
+                                drawContent()
+                                // Cast shadow onto the next page as it is uncovered beneath the curl.
+                                if (turned < 0f && turned > -1f) {
+                                    val seamX = (-turned * size.width).coerceIn(0f, size.width)
+                                    val shadowW = 28.dp.toPx()
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent),
+                                            startX = seamX,
+                                            endX = seamX + shadowW
+                                        ),
+                                        topLeft = Offset(seamX, 0f),
+                                        size = androidx.compose.ui.geometry.Size(shadowW, size.height)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 .background(palette.pageBg)
         ) {
@@ -333,18 +542,43 @@ private fun TurningPages(
             )
             val index = pagerPage - lead
             when {
-                index < 0 -> NeighbourPage("Previous chapter", chapters[chapterIndex - 1].title, palette)
-                index >= pages.size -> NeighbourPage("Next chapter", chapters[chapterIndex + 1].title, palette)
+                index < 0 -> NeighbourPage(
+                    label = "Previous chapter",
+                    title = chapters[chapterIndex - 1].title,
+                    palette = palette,
+                    leftHandedTapZones = leftHandedTapZones,
+                    onTurn = ::turn,
+                    onToggleControls = latestToggle
+                )
+                index >= pages.size -> NeighbourPage(
+                    label = "Next chapter",
+                    title = chapters[chapterIndex + 1].title,
+                    palette = palette,
+                    leftHandedTapZones = leftHandedTapZones,
+                    onTurn = ::turn,
+                    onToggleControls = latestToggle
+                )
                 else -> TextPage(
                     heading = if (index % 2 == 0) bookTitle else chapter.title,
+                    chapterIndex = chapterIndex,
                     page = pages[index],
                     pageNumber = index + 1,
                     pageCount = pages.size,
                     chapter = chapter,
                     blocks = blocks,
                     layouts = typeset.layouts,
+                    imageSizes = typeset.imageSizes,
                     margin = prefs.margin.horizontalDp,
-                    palette = palette
+                    palette = palette,
+                    chapterHighlights = chapterHighlights,
+                    activeSelection = activeSelection,
+                    speechHighlight = speechHighlight,
+                    wordsPerMinute = wordsPerMinute,
+                    leftHandedTapZones = leftHandedTapZones,
+                    onUpdateSelection = onUpdateSelection,
+                    onTapHighlight = onTapHighlight,
+                    onTurn = ::turn,
+                    onToggleControls = latestToggle
                 )
             }
         }
@@ -352,60 +586,355 @@ private fun TurningPages(
 }
 
 @Composable
-private fun NeighbourPage(label: String, title: String, palette: ReaderPalette) {
+private fun NeighbourPage(
+    label: String,
+    title: String,
+    palette: ReaderPalette,
+    leftHandedTapZones: Boolean,
+    onTurn: (Int) -> Unit,
+    onToggleControls: () -> Unit
+) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(40.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(leftHandedTapZones) {
+                detectTapGestures { tap ->
+                    when {
+                        tap.x < size.width * 0.3f -> onTurn(if (leftHandedTapZones) 1 else -1)
+                        tap.x > size.width * 0.7f -> onTurn(if (leftHandedTapZones) -1 else 1)
+                        else -> onToggleControls()
+                    }
+                }
+            }
+            .padding(40.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(label.uppercase(), style = RUNNING_STYLE, color = palette.inkMuted)
         Spacer(Modifier.height(12.dp))
-        Text(title, style = RUNNING_STYLE.copy(fontSize = 20.sp), color = palette.inkPrimary, textAlign = TextAlign.Center)
+        Text(title, style = runningStyleFor(title).copy(fontSize = 20.sp), color = palette.inkPrimary, textAlign = TextAlign.Center)
+    }
+}
+
+private fun highlightTintColor(colorId: String, isDark: Boolean): Color = when (HighlightColor.fromId(colorId)) {
+    HighlightColor.YELLOW -> Color(0xFFF3C644).copy(alpha = if (isDark) 0.28f else 0.38f)
+    HighlightColor.SAGE -> Color(0xFF6FA975).copy(alpha = if (isDark) 0.28f else 0.34f)
+    HighlightColor.ROSE -> Color(0xFFD86747).copy(alpha = if (isDark) 0.28f else 0.28f)
+    HighlightColor.SKY -> Color(0xFF5D92BA).copy(alpha = if (isDark) 0.28f else 0.30f)
+}
+
+private fun hitTestPageSliceChar(
+    pos: Offset,
+    page: BookPage,
+    blocks: List<ReaderBlock>,
+    layouts: List<TextLayoutResult?>
+): Pair<Int, Int>? {
+    var bestBlock = -1
+    var bestLayout: TextLayoutResult? = null
+    var bestSlice: PageSlice? = null
+    var bestDist = Float.MAX_VALUE
+
+    for (slice in page.slices) {
+        if (blocks[slice.block].image != null) continue
+        val layout = layouts[slice.block] ?: continue
+        val origin = layout.getLineTop(slice.firstLine)
+        val height = layout.getLineBottom(slice.endLine - 1) - origin
+        val top = slice.top
+        val bottom = top + height
+        val dist = when {
+            pos.y < top -> top - pos.y
+            pos.y > bottom -> pos.y - bottom
+            else -> 0f
+        }
+        if (dist < bestDist) {
+            bestDist = dist
+            bestBlock = slice.block
+            bestLayout = layout
+            bestSlice = slice
+        }
+        if (dist == 0f) break
+    }
+
+    if (bestBlock < 0 || bestLayout == null || bestSlice == null || bestDist > 64f) return null
+    val origin = bestLayout.getLineTop(bestSlice.firstLine)
+    val maxLineBottom = bestLayout.getLineBottom(bestSlice.endLine - 1)
+    val localY = (pos.y - (bestSlice.top - origin)).coerceIn(origin, (maxLineBottom - 1f).coerceAtLeast(origin))
+    val offset = bestLayout.getOffsetForPosition(Offset(pos.x.coerceAtLeast(0f), localY))
+        .coerceIn(bestSlice.startChar, bestSlice.endChar.coerceAtLeast(bestSlice.startChar))
+    return bestBlock to offset
+}
+
+private fun buildSelectionFromEndpoints(
+    chapterIndex: Int,
+    aItem: Int,
+    aStart: Int,
+    aEnd: Int,
+    bItem: Int,
+    bChar: Int,
+    blocks: List<ReaderBlock>
+): ReaderSelection? {
+    if (aItem !in blocks.indices || bItem !in blocks.indices) return null
+    val bWord = wordBoundsAt(blocks[bItem].text.text, bChar)
+    val forward = bItem > aItem || (bItem == aItem && bWord.last + 1 >= aEnd)
+    val startItem = if (forward) aItem else bItem
+    val startChar = if (forward) aStart else bWord.first
+    val endItem = if (forward) bItem else aItem
+    val endChar = if (forward) (bWord.last + 1) else aEnd
+
+    val text = if (startItem == endItem) {
+        val raw = blocks[startItem].text.text
+        val s = startChar.coerceIn(0, raw.length)
+        val e = endChar.coerceIn(s, raw.length)
+        raw.substring(s, e)
+    } else {
+        (startItem..endItem).mapNotNull { idx ->
+            if (blocks[idx].image != null) return@mapNotNull null
+            val raw = blocks[idx].text.text
+            when (idx) {
+                startItem -> raw.substring(startChar.coerceIn(0, raw.length))
+                endItem -> raw.substring(0, endChar.coerceIn(0, raw.length))
+                else -> raw
+            }.takeIf { it.isNotBlank() }
+        }.joinToString("\n\n")
+    }.trim()
+
+    if (text.isEmpty()) return null
+    return ReaderSelection(chapterIndex, startItem, startChar, endItem, endChar, text)
+}
+
+private fun rangeForSelectionInItem(
+    selection: ReaderSelection?,
+    chapterIndex: Int,
+    itemIndex: Int,
+    itemLength: Int
+): IntRange? {
+    if (selection == null || selection.chapterIndex != chapterIndex || itemLength <= 0) return null
+    if (itemIndex !in selection.startItem..selection.endItem) return null
+    return when {
+        selection.startItem == selection.endItem -> {
+            val s = selection.startChar.coerceIn(0, itemLength)
+            val e = selection.endChar.coerceIn(s, itemLength)
+            if (e > s) s until e else null
+        }
+        itemIndex == selection.startItem -> {
+            val s = selection.startChar.coerceIn(0, itemLength)
+            if (itemLength > s) s until itemLength else null
+        }
+        itemIndex == selection.endItem -> {
+            val e = selection.endChar.coerceIn(0, itemLength)
+            if (e > 0) 0 until e else null
+        }
+        else -> 0 until itemLength
     }
 }
 
 @Composable
 private fun TextPage(
     heading: String,
+    chapterIndex: Int,
     page: BookPage,
     pageNumber: Int,
     pageCount: Int,
     chapter: BookChapter,
     blocks: List<ReaderBlock>,
     layouts: List<TextLayoutResult?>,
+    imageSizes: Map<Int, IntSize>,
     margin: Int,
-    palette: ReaderPalette
+    palette: ReaderPalette,
+    chapterHighlights: List<BookHighlightEntity>,
+    activeSelection: ReaderSelection?,
+    speechHighlight: ReaderSelection?,
+    wordsPerMinute: Int,
+    leftHandedTapZones: Boolean,
+    onUpdateSelection: (ReaderSelection?) -> Unit,
+    onTapHighlight: (BookHighlightEntity) -> Unit,
+    onTurn: (Int) -> Unit,
+    onToggleControls: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val isDark = palette.pageBg.luminance() < 0.35f
+    var canvasOffset by remember { mutableStateOf(Offset.Zero) }
+
     val pageText = remember(page) {
-        page.slices.joinToString("\n") { blocks[it.block].text.text.substring(it.startChar, it.endChar) }
+        page.slices.joinToString("\n") {
+            val block = blocks[it.block]
+            if (block.image != null && block.text.isEmpty()) "Illustration"
+            else block.text.text.substring(it.startChar, it.endChar)
+        }
     }
     val first = page.slices.first()
-    val minutes = remember(page) { minutesLeft(chapter, first.block - 1, first.startChar) }
+    val minutes = remember(page, wordsPerMinute) {
+        minutesLeft(chapter, first.block - 1, first.startChar, wordsPerMinute)
+    }
+    val pageImages by produceState<Map<Int, ImageBitmap>>(emptyMap(), page, imageSizes) {
+        val requests = page.slices.mapNotNull { s ->
+            val img = blocks[s.block].image ?: return@mapNotNull null
+            val targetSize = imageSizes[s.block] ?: return@mapNotNull null
+            Triple(s.block, img.path, targetSize)
+        }
+        value = if (requests.isEmpty()) emptyMap() else withContext(Dispatchers.IO) {
+            buildMap {
+                requests.forEach { (blockIdx, path, sz) ->
+                    decodeSampledBookBitmap(path, sz.width, sz.height)?.let { put(blockIdx, it) }
+                }
+            }
+        }
+    }
+    val captionGapPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val latestSelection by rememberUpdatedState(activeSelection)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(page, chapterHighlights, leftHandedTapZones) {
+                detectTapGestures { tap ->
+                    if (latestSelection != null) {
+                        onUpdateSelection(null)
+                        return@detectTapGestures
+                    }
+                    val canvasPos = tap - canvasOffset
+                    if (canvasPos.y >= 0f && canvasPos.x >= 0f) {
+                        val hit = hitTestPageSliceChar(canvasPos, page, blocks, layouts)
+                        if (hit != null) {
+                            val (itemIdx, charIdx) = hit
+                            val itemLen = blocks[itemIdx].text.length
+                            val touchedHl = chapterHighlights.firstOrNull { hl ->
+                                val r = highlightRangeForItem(hl, itemIdx, itemLen) ?: return@firstOrNull false
+                                charIdx in r
+                            }
+                            if (touchedHl != null) {
+                                onTapHighlight(touchedHl)
+                                return@detectTapGestures
+                            }
+                        }
+                    }
+                    when {
+                        tap.x < size.width * 0.3f -> onTurn(if (leftHandedTapZones) 1 else -1)
+                        tap.x > size.width * 0.7f -> onTurn(if (leftHandedTapZones) -1 else 1)
+                        else -> onToggleControls()
+                    }
+                }
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = margin.dp)
     ) {
         Box(Modifier.fillMaxWidth().height(RUNNING_LINE_HEIGHT), contentAlignment = Alignment.Center) {
-            Text(heading, style = RUNNING_STYLE, color = palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(heading, style = runningStyleFor(heading), color = palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .onGloballyPositioned { canvasOffset = it.positionInParent() }
+                .pointerInput(page, blocks, layouts) {
+                    var anchorItem = -1
+                    var anchorStart = 0
+                    var anchorEnd = 0
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { startPos ->
+                            val hit = hitTestPageSliceChar(startPos, page, blocks, layouts) ?: return@detectDragGesturesAfterLongPress
+                            val (itemIdx, charIdx) = hit
+                            val raw = blocks[itemIdx].text.text
+                            val word = wordBoundsAt(raw, charIdx)
+                            anchorItem = itemIdx
+                            anchorStart = word.first
+                            anchorEnd = (word.last + 1).coerceAtLeast(word.first + 1).coerceAtMost(raw.length)
+                            if (anchorEnd > anchorStart) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onUpdateSelection(
+                                    ReaderSelection(
+                                        chapterIndex = chapterIndex,
+                                        startItem = itemIdx,
+                                        startChar = anchorStart,
+                                        endItem = itemIdx,
+                                        endChar = anchorEnd,
+                                        selectedText = raw.substring(anchorStart, anchorEnd)
+                                    )
+                                )
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            if (anchorItem < 0) return@detectDragGesturesAfterLongPress
+                            change.consume()
+                            val hit = hitTestPageSliceChar(change.position, page, blocks, layouts) ?: return@detectDragGesturesAfterLongPress
+                            val sel = buildSelectionFromEndpoints(
+                                chapterIndex = chapterIndex,
+                                aItem = anchorItem,
+                                aStart = anchorStart,
+                                aEnd = anchorEnd,
+                                bItem = hit.first,
+                                bChar = hit.second,
+                                blocks = blocks
+                            )
+                            if (sel != null) onUpdateSelection(sel)
+                        },
+                        onDragEnd = { anchorItem = -1 },
+                        onDragCancel = { anchorItem = -1 }
+                    )
+                }
                 .semantics { contentDescription = pageText }
         ) {
+            val soloPicture = page.slices.size == 1 && blocks[page.slices[0].block].image != null
             page.slices.forEach { slice ->
+                val block = blocks[slice.block]
+                if (block.image != null) {
+                    val imgSize = imageSizes[slice.block] ?: IntSize.Zero
+                    val captionLayout = layouts[slice.block]
+                    val totalSliceH = imgSize.height + if (captionLayout != null) captionGapPx + captionLayout.size.height else 0f
+                    val drawTop = if (soloPicture) ((size.height - totalSliceH) / 2f).coerceAtLeast(0f) else slice.top
+                    val bmp = pageImages[slice.block]
+                    if (bmp != null && imgSize.width > 0 && imgSize.height > 0) {
+                        val drawLeft = ((size.width - imgSize.width) / 2f).roundToInt().coerceAtLeast(0)
+                        drawImage(
+                            image = bmp,
+                            dstOffset = IntOffset(drawLeft, drawTop.roundToInt()),
+                            dstSize = imgSize
+                        )
+                    }
+                    if (captionLayout != null) {
+                        drawText(
+                            captionLayout,
+                            color = palette.inkMuted,
+                            topLeft = Offset(0f, drawTop + imgSize.height + captionGapPx)
+                        )
+                    }
+                    return@forEach
+                }
                 val layout = layouts[slice.block] ?: return@forEach
-                // Draw the whole measured paragraph, clipped to the lines that belong on this page.
                 val origin = layout.getLineTop(slice.firstLine)
                 val height = layout.getLineBottom(slice.endLine - 1) - origin
                 val slack = 6.dp.toPx()
+                val yOffset = slice.top - origin
+                val itemLen = block.text.length
+
                 clipRect(left = -slack, top = slice.top, right = size.width + slack, bottom = slice.top + height) {
-                    drawText(layout, color = palette.inkPrimary, topLeft = Offset(0f, slice.top - origin))
+                    translate(top = yOffset) {
+                        chapterHighlights.forEach { hl ->
+                            val r = highlightRangeForItem(hl, slice.block, itemLen) ?: return@forEach
+                            val s = maxOf(r.first, slice.startChar)
+                            val e = minOf(r.last + 1, slice.endChar)
+                            if (e > s) {
+                                val path = layout.getPathForRange(s, e)
+                                drawPath(path, color = highlightTintColor(hl.colorId, isDark))
+                            }
+                        }
+                        rangeForSelectionInItem(speechHighlight, chapterIndex, slice.block, itemLen)?.let { r ->
+                            val s = maxOf(r.first, slice.startChar)
+                            val e = minOf(r.last + 1, slice.endChar)
+                            if (e > s) {
+                                drawPath(layout.getPathForRange(s, e), color = palette.accent.copy(alpha = 0.22f))
+                            }
+                        }
+                        rangeForSelectionInItem(activeSelection, chapterIndex, slice.block, itemLen)?.let { r ->
+                            val s = maxOf(r.first, slice.startChar)
+                            val e = minOf(r.last + 1, slice.endChar)
+                            if (e > s) {
+                                drawPath(layout.getPathForRange(s, e), color = palette.accent.copy(alpha = 0.34f))
+                            }
+                        }
+                    }
+                    drawText(layout, color = palette.inkPrimary, topLeft = Offset(0f, yOffset))
                 }
             }
         }
@@ -434,6 +963,11 @@ internal fun ScrollingChapter(
     palette: ReaderPalette,
     state: ReaderViewState,
     bottomPadding: Int,
+    highlights: List<BookHighlightEntity> = emptyList(),
+    activeSelection: ReaderSelection? = null,
+    speechHighlight: ReaderSelection? = null,
+    onUpdateSelection: (ReaderSelection?) -> Unit = {},
+    onTapHighlight: (BookHighlightEntity) -> Unit = {},
     onPositionChange: (ReadingPosition) -> Unit,
     onChangeChapter: (ReadingPosition) -> Unit,
     onToggleControls: () -> Unit,
@@ -442,10 +976,18 @@ internal fun ScrollingChapter(
 ) {
     val chapterIndex = position.chapter
     val chapter = chapters[chapterIndex]
+    val chapterHighlights = remember(highlights, chapterIndex) {
+        highlights.filter { it.chapterIndex == chapterIndex }
+    }
+    val haptic = LocalHapticFeedback.current
+    val isDark = palette.pageBg.luminance() < 0.35f
+    val latestSelection by rememberUpdatedState(activeSelection)
+    val chapterBengali = remember(chapter) { isBengaliChapter(chapter) }
+    val textMetrics = remember(prefs, chapterBengali) { computeReaderTextMetrics(prefs, chapterBengali) }
     val blocks = remember(chapter, chapterIndex, prefs, fontSizeSp) {
         buildReaderBlocks(chapter, prefs, fontSizeSp)
     }
-    val lineHeight = with(LocalDensity.current) { (fontSizeSp * prefs.spacing.multiplier).sp.toDp() }
+    val lineHeight = with(LocalDensity.current) { (fontSizeSp * textMetrics.spacingMultiplier).sp.toDp() }
     val latestPositionChange by rememberUpdatedState(onPositionChange)
     val latestToggle by rememberUpdatedState(onToggleControls)
     val latestReadingStarted by rememberUpdatedState(onReadingStarted)
@@ -490,17 +1032,134 @@ internal fun ScrollingChapter(
                 bottom = bottomPadding.dp
             )
         ) {
-            itemsIndexed(blocks) { _, block ->
-                if (block.text.isEmpty()) {
+            itemsIndexed(blocks) { itemIdx, block ->
+                if (block.image != null) {
+                    val img = block.image
+                    val scrollBmp by produceState<ImageBitmap?>(null, img.path) {
+                        value = withContext(Dispatchers.IO) { decodeSampledBookBitmap(img.path, 960, 1280) }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = lineHeight * block.spaceBefore),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        scrollBmp?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = block.text.text.ifBlank { "Book illustration" },
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 520.dp)
+                            )
+                        }
+                        if (block.text.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = block.text,
+                                style = block.style,
+                                color = palette.inkMuted,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                } else if (block.text.isEmpty()) {
                     Spacer(Modifier.height(1.dp))
                 } else {
+                    val decorated = remember(block.text, chapterHighlights, activeSelection, speechHighlight, isDark) {
+                        val len = block.text.length
+                        buildAnnotatedString {
+                            append(block.text)
+                            chapterHighlights.forEach { hl ->
+                                val r = highlightRangeForItem(hl, itemIdx, len) ?: return@forEach
+                                addStyle(
+                                    SpanStyle(
+                                        background = highlightTintColor(hl.colorId, isDark),
+                                        textDecoration = if (hl.note.isNotBlank()) TextDecoration.Underline else null
+                                    ),
+                                    r.first,
+                                    r.last + 1
+                                )
+                            }
+                            rangeForSelectionInItem(speechHighlight, chapterIndex, itemIdx, len)?.let { r ->
+                                addStyle(SpanStyle(background = palette.accent.copy(alpha = 0.22f)), r.first, r.last + 1)
+                            }
+                            rangeForSelectionInItem(activeSelection, chapterIndex, itemIdx, len)?.let { r ->
+                                addStyle(SpanStyle(background = palette.accent.copy(alpha = 0.34f)), r.first, r.last + 1)
+                            }
+                        }
+                    }
+                    var layoutRes by remember { mutableStateOf<TextLayoutResult?>(null) }
                     Text(
-                        text = block.text,
+                        text = decorated,
                         style = block.style,
                         color = palette.inkPrimary,
+                        onTextLayout = { layoutRes = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = lineHeight * block.spaceBefore)
+                            .pointerInput(itemIdx, block.text, chapterHighlights) {
+                                detectTapGestures { pos ->
+                                    if (latestSelection != null) {
+                                        onUpdateSelection(null)
+                                        return@detectTapGestures
+                                    }
+                                    val lr = layoutRes
+                                    if (lr != null) {
+                                        val off = lr.getOffsetForPosition(pos).coerceIn(0, block.text.length)
+                                        val hl = chapterHighlights.firstOrNull {
+                                            val r = highlightRangeForItem(it, itemIdx, block.text.length)
+                                            r != null && off in r
+                                        }
+                                        if (hl != null) {
+                                            onTapHighlight(hl)
+                                            return@detectTapGestures
+                                        }
+                                    }
+                                    latestToggle()
+                                }
+                            }
+                            .pointerInput(itemIdx, block.text) {
+                                var anchorStart = 0
+                                var anchorEnd = 0
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { startPos ->
+                                        val lr = layoutRes ?: return@detectDragGesturesAfterLongPress
+                                        val off = lr.getOffsetForPosition(startPos).coerceIn(0, (block.text.length - 1).coerceAtLeast(0))
+                                        val raw = block.text.text
+                                        val word = wordBoundsAt(raw, off)
+                                        anchorStart = word.first
+                                        anchorEnd = (word.last + 1).coerceIn(anchorStart, raw.length)
+                                        if (anchorEnd > anchorStart) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onUpdateSelection(
+                                                ReaderSelection(
+                                                    chapterIndex, itemIdx, anchorStart, itemIdx, anchorEnd,
+                                                    raw.substring(anchorStart, anchorEnd)
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onDrag = { change, _ ->
+                                        val lr = layoutRes ?: return@detectDragGesturesAfterLongPress
+                                        change.consume()
+                                        val raw = block.text.text
+                                        val curOff = lr.getOffsetForPosition(change.position).coerceIn(0, (raw.length - 1).coerceAtLeast(0))
+                                        val word = wordBoundsAt(raw, curOff)
+                                        val s = minOf(anchorStart, word.first).coerceIn(0, raw.length)
+                                        val e = maxOf(anchorEnd, word.last + 1).coerceIn(s, raw.length)
+                                        if (e > s) {
+                                            onUpdateSelection(
+                                                ReaderSelection(
+                                                    chapterIndex, itemIdx, s, itemIdx, e,
+                                                    raw.substring(s, e)
+                                                )
+                                            )
+                                        }
+                                    }
+                                )
+                            }
                     )
                 }
             }

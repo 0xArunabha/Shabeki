@@ -249,8 +249,19 @@ enum class BlockKind {
     /** An ornamental break such as "* * *". */
     SEPARATOR,
     /** A heading that only repeats the chapter title. Kept so paragraph indices stay stable. */
-    TITLE_ECHO
+    TITLE_ECHO,
+    /** An inline picture extracted from the book file. */
+    IMAGE
 }
+
+/** Picture metadata for an inline image or cover page. Dimensions may be 0 when unknown (e.g. JVM tests). */
+@Immutable
+data class BookImage(
+    val path: String,
+    val altText: String = "",
+    val width: Int = 0,
+    val height: Int = 0
+)
 
 /** A styled run inside one paragraph. [end] is exclusive. */
 @Immutable
@@ -270,7 +281,9 @@ data class BookChapter(
     val kinds: Map<Int, BlockKind> = emptyMap(),
     val emphasis: Map<Int, List<TextEmphasis>> = emptyMap(),
     /** Paragraph indices that start a new scene. */
-    val sceneBreaks: Set<Int> = emptySet()
+    val sceneBreaks: Set<Int> = emptySet(),
+    /** Paragraph index -> picture metadata for [BlockKind.IMAGE] blocks. */
+    val images: Map<Int, BookImage> = emptyMap()
 )
 
 enum class ReaderFont(val label: String) {
@@ -297,6 +310,7 @@ enum class ReaderLayout(val label: String) {
 
 enum class PageTurnStyle(val label: String) {
     FLIP("Book flip"),
+    CURL("Page curl"),
     SLIDE("Slide")
 }
 
@@ -308,7 +322,13 @@ data class ReaderPrefs(
     val layout: ReaderLayout = ReaderLayout.PAGES,
     val turnStyle: PageTurnStyle = PageTurnStyle.FLIP,
     val justify: Boolean = true,
-    val keepScreenOn: Boolean = true
+    val keepScreenOn: Boolean = true,
+    /** -1f uses system brightness; 0.05f..1.0f overrides window screen brightness inside reader. */
+    val brightness: Float = -1f,
+    /** 0f..1f warm amber night tone filter overlay. */
+    val warmth: Float = 0f,
+    val volumeKeysTurnPages: Boolean = true,
+    val leftHandedTapZones: Boolean = false
 )
 
 /**
@@ -371,5 +391,15 @@ data class BookProgress(
     val scrollOffset: Int = 0,
     val positionMs: Long = 0L,
     val progressFraction: Float = 0f,
+    val isFinished: Boolean = false,
+    val totalWords: Int = 0,
+    val updatedAtMs: Long = 0L
+)
+
+@Immutable
+data class DailyReadingStat(
+    val dateIso: String,
+    val readingSeconds: Long,
+    val wordsRead: Long = 0L,
     val updatedAtMs: Long = 0L
 )

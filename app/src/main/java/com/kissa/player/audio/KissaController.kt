@@ -58,6 +58,8 @@ class KissaController(
     val crossfadeSeconds: StateFlow<Int> = _crossfadeSeconds.asStateFlow()
 
     var onTrackStarted: ((Track) -> Unit)? = null
+    var onSleepTimerExpired: (() -> Unit)? = null
+    var onPlaybackResumed: (() -> Unit)? = null
 
     /** A play request made before the player was ready; run as soon as it connects. */
     private var pendingPlay: ((MediaController) -> Unit)? = null
@@ -329,6 +331,7 @@ class KissaController(
                         controller.pause()
                         controller.volume = 1f
                     }
+                    onSleepTimerExpired?.invoke()
                     _sleepTimerOption.value = SleepTimerOption.OFF
                     _sleepRemainingSec.value = null
                 }
@@ -351,6 +354,7 @@ class KissaController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) onPlaybackResumed?.invoke()
             mediaController?.let(::syncFromPlayer)
             if (isPlaying) startTicker() else stopTicker()
         }

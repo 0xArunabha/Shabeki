@@ -6,7 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kissa.player.KissaApplication
 import com.kissa.player.data.db.BookBookmarkEntity
+import com.kissa.player.data.db.BookHighlightEntity
+import com.kissa.player.data.source.DictionaryResult
 import com.kissa.player.data.source.ModernBooksProvider
+import com.kissa.player.ui.reader.ReaderSelection
+import com.kissa.player.ui.reader.normalizeWordForLookup
 import com.kissa.player.data.model.AcousticsState
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.BookChapter
@@ -18,6 +22,7 @@ import com.kissa.player.data.model.CachedTrackInfo
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
+import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
 import com.kissa.player.data.model.KissaPlaylist
@@ -114,11 +119,16 @@ data class KissaUiState(
     // Stage 4: E-Book Reader
     val activeReadingBook: BookItem? = null,
     val activeReaderChapters: List<BookChapter> = emptyList(),
+    val activeReaderTotalWords: Int = 0,
     val activeReaderChapterIndex: Int = 0,
     val activeReaderScrollOffset: Int = 0,
     val activeReaderCharOffset: Int = 0,
+    val showCoverTitlePage: Boolean = false,
     val isLoadingBookContent: Boolean = false,
     val readerError: String? = null,
+    val dictionaryWord: String? = null,
+    val dictionaryResult: DictionaryResult? = null,
+    val isLoadingDictionary: Boolean = false,
     // Stage 5: Audiobook Player
     val activeAudiobook: BookItem? = null,
     val isAudiobookDeckExpanded: Boolean = false
@@ -134,7 +144,9 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val ytmCacheManager = container.ytmCacheManager
     private val archiveBooksProvider = container.archiveBooksProvider
     private val modernBooksProvider = container.modernBooksProvider
+    private val dictionaryProvider = container.dictionaryProvider
     private val bookCacheManager = container.bookCacheManager
+    private val readAloudEngine = container.readAloudEngine
 
     private val _uiState = MutableStateFlow(KissaUiState())
     val uiState: StateFlow<KissaUiState> = _uiState.asStateFlow()
@@ -143,6 +155,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     val playbackPositionMs: StateFlow<Long> = controller.positionMs
     val sleepTimerOption: StateFlow<SleepTimerOption> = controller.sleepTimerOption
     val sleepRemainingSec: StateFlow<Int?> = controller.sleepRemainingSec
+    val readAloudState: StateFlow<com.kissa.player.audio.ReadAloudState> = readAloudEngine.state
     val acoustics: StateFlow<AcousticsState> = acousticsEngine.state
     val surfaceMode: StateFlow<SurfaceMode> = repository.surfaceModeFlow.stateIn(
         viewModelScope,
@@ -177,6 +190,16 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             else repository.observeBookmarksForBook(bookId)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeBookHighlights: StateFlow<List<BookHighlightEntity>> = _uiState
+        .map { it.activeReadingBook?.id }
+        .distinctUntilChangedBy { it }
+        .flatMapLatest { bookId ->
+            if (bookId.isNullOrBlank()) flowOf(emptyList())
+            else repository.observeHighlightsForBook(bookId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val readerTheme: StateFlow<ReaderSurfaceTheme> = repository.readerThemeFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -197,6 +220,16 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         SharingStarted.WhileSubscribed(5000),
         1.0f
     )
+    val measuredWpm: StateFlow<Int> = repository.measuredWpmFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        220
+    )
+    val dailyReadingStats: StateFlow<List<DailyReadingStat>> = repository.dailyReadingStatsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
 
     private val rescanTrigger = MutableStateFlow(0)
     private var lastLoggedTrackId: String? = null
@@ -204,6 +237,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private var bookSearchJob: Job? = null
     private var bookDetailJob: Job? = null
     private var openReaderJob: Job? = null
+    private var dictionaryJob: Job? = null
     private var lastSavedAudioProgressMs: Long = 0L
     private var lastSavedAudioChapterIdx: Int = -1
 
@@ -213,6 +247,17 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
         controller.onTrackStarted = { track ->
             onActiveTrackChanged(track)
+        }
+        readAloudEngine.onPositionUpdated = { bookId, pos ->
+            _uiState.update { state ->
+                if (state.activeReadingBook?.id == bookId) {
+                    state.copy(
+                        activeReaderChapterIndex = pos.chapter.coerceIn(0, (state.activeReaderChapters.size - 1).coerceAtLeast(0)),
+                        activeReaderScrollOffset = pos.item,
+                        activeReaderCharOffset = pos.charOffset
+                    )
+                } else state
+            }
         }
 
         _uiState.update {
@@ -1214,6 +1259,14 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.setReaderPrefs(prefs) }
     }
 
+    fun recordReadingPaceSample(sampleWpm: Int) {
+        viewModelScope.launch { repository.recordMeasuredReadingPace(sampleWpm) }
+    }
+
+    fun resetMeasuredReadingPace() {
+        viewModelScope.launch { repository.resetMeasuredReadingPace() }
+    }
+
     fun setAudiobookSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.8f, 2.2f)
         viewModelScope.launch { repository.setAudiobookSpeed(clamped) }
@@ -1252,19 +1305,43 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importLocalBook(uri: android.net.Uri, displayName: String?) {
+        importLocalBooks(listOf(uri to displayName), openFirstIfSingle = false)
+    }
+
+    fun importLocalBooks(
+        files: List<Pair<android.net.Uri, String?>>,
+        openFirstIfSingle: Boolean = false
+    ) {
+        if (files.isEmpty()) return
         viewModelScope.launch {
-            val imported = bookCacheManager.importLocalBook(uri, displayName)
-            if (imported != null) {
-                repository.upsertSavedBook(imported)
-                _offlineBookIds.update { it + imported.id }
-                _uiState.update {
-                    it.copy(
-                        cachedBooksBytes = bookCacheManager.totalCachedBytes(),
-                        statusBanner = "Imported '${imported.title}'"
-                    )
+            val imported = mutableListOf<BookItem>()
+            var skipped = 0
+            files.forEach { (uri, name) ->
+                val book = bookCacheManager.importLocalBook(uri, name)
+                if (book != null) {
+                    repository.upsertSavedBook(book)
+                    imported += book
+                } else {
+                    skipped++
                 }
-            } else {
-                _uiState.update { it.copy(statusBanner = "Unsupported file — pick .epub or .txt") }
+            }
+            if (imported.isNotEmpty()) {
+                _offlineBookIds.update { it + imported.map { book -> book.id } }
+            }
+            val banner = com.kissa.player.data.source.formatBatchImportSummary(
+                importedTitles = imported.map { it.title },
+                skippedCount = skipped
+            )
+            _uiState.update { state ->
+                state.copy(
+                    activeRoom = if (imported.isNotEmpty()) SabekiRoom.DOSTOY else state.activeRoom,
+                    dostoyTab = if (imported.isNotEmpty()) DostoyDestination.SHELF else state.dostoyTab,
+                    cachedBooksBytes = bookCacheManager.totalCachedBytes(),
+                    statusBanner = banner
+                )
+            }
+            if (openFirstIfSingle && imported.size == 1 && skipped == 0) {
+                openEbookInReader(imported.single())
             }
         }
     }
@@ -1317,6 +1394,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
         openReaderJob?.cancel()
         val savedProg = bookProgressMap.value[hydrated.id]
+        val isFirstOpen = savedProg == null
         val initialChapter = savedProg?.chapterIndex?.coerceAtLeast(0) ?: 0
         val initialScroll = savedProg?.scrollOffset?.coerceAtLeast(0) ?: 0
 
@@ -1329,6 +1407,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 activeReaderChapterIndex = initialChapter,
                 activeReaderScrollOffset = initialScroll,
                 activeReaderCharOffset = 0,
+                showCoverTitlePage = false,
                 isLoadingBookContent = true,
                 readerError = null
             )
@@ -1342,18 +1421,26 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                     book
                 }
                 val parsed = bookCacheManager.parseEbookContent(resolved)
+                val extractedCoverUri = if (resolved.coverUri.isNullOrBlank() && !parsed.coverImagePath.isNullOrBlank()) {
+                    android.net.Uri.fromFile(java.io.File(parsed.coverImagePath)).toString()
+                } else {
+                    resolved.coverUri
+                }
                 val updatedBook = resolved.copy(
+                    coverUri = extractedCoverUri,
                     chapterCount = parsed.chapters.size.coerceAtLeast(1)
                 )
                 repository.upsertSavedBook(updatedBook)
                 refreshOfflineBookSet()
-                updatedBook to parsed.chapters
-            }.onSuccess { (updatedBook, chapters) ->
+                Triple(updatedBook, parsed.chapters, parsed.totalWords)
+            }.onSuccess { (updatedBook, chapters, totalWords) ->
                 if (chapters.isEmpty()) {
                     _uiState.update {
                         it.copy(
                             activeReadingBook = updatedBook,
                             activeReaderChapters = emptyList(),
+                            activeReaderTotalWords = 0,
+                            showCoverTitlePage = false,
                             isLoadingBookContent = false,
                             readerError = "This Archive edition does not contain extractable EPUB or text chapters."
                         )
@@ -1371,9 +1458,11 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             activeReadingBook = updatedBook,
                             activeReaderChapters = chapters,
+                            activeReaderTotalWords = totalWords,
                             activeReaderChapterIndex = safeChIdx,
                             activeReaderScrollOffset = item,
                             activeReaderCharOffset = char,
+                            showCoverTitlePage = isFirstOpen && !updatedBook.coverUri.isNullOrBlank(),
                             isLoadingBookContent = false,
                             readerError = null
                         )
@@ -1383,12 +1472,17 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
+                        showCoverTitlePage = false,
                         isLoadingBookContent = false,
                         readerError = err.message ?: "Failed to load EPUB/TXT edition"
                     )
                 }
             }
         }
+    }
+
+    fun dismissCoverTitlePage() {
+        _uiState.update { it.copy(showCoverTitlePage = false) }
     }
 
     fun closeEbookReader() {
@@ -1407,6 +1501,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeReadingBook = null,
                 activeReaderChapters = emptyList(),
+                activeReaderTotalWords = 0,
+                showCoverTitlePage = false,
                 isLoadingBookContent = false,
                 readerError = null
             )
@@ -1415,15 +1511,18 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Records where the reader is, and moves it there if it is somewhere else. */
     fun saveReaderProgress(position: ReadingPosition) {
-        val book = _uiState.value.activeReadingBook ?: return
-        val chapters = _uiState.value.activeReaderChapters
+        val state = _uiState.value
+        val book = state.activeReadingBook ?: return
+        val chapters = state.activeReaderChapters
         if (chapters.isEmpty()) return
         val safeCh = position.chapter.coerceIn(0, chapters.lastIndex)
         val paraCount = chapters[safeCh].bodyParagraphs.size
         val item = position.item.coerceIn(0, paraCount)
         val char = position.charOffset.coerceAtLeast(0)
-        val withinCh = (item.toFloat() / (paraCount + 1)).coerceIn(0f, 0.99f)
-        val overall = ((safeCh.toFloat() + withinCh) / chapters.size.toFloat()).coerceIn(0.01f, 1f)
+        val atEndOfBook = safeCh == chapters.lastIndex && item >= paraCount
+        val withinCh = if (atEndOfBook) 1f else (item.toFloat() / (paraCount + 1)).coerceIn(0f, 0.99f)
+        val overall = if (atEndOfBook) 1f else ((safeCh.toFloat() + withinCh) / chapters.size.toFloat()).coerceIn(0.01f, 0.99f)
+        val totalWords = state.activeReaderTotalWords
 
         _uiState.update {
             if (it.activeReadingBook?.id == book.id) {
@@ -1442,6 +1541,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                     scrollOffset = item,
                     positionMs = 0L,
                     progressFraction = overall,
+                    isFinished = atEndOfBook,
+                    totalWords = totalWords,
                     updatedAtMs = System.currentTimeMillis()
                 )
             )
@@ -1449,6 +1550,24 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             if (char != Int.MAX_VALUE) {
                 repository.setExactReaderPosition(book.id, ReadingPosition(safeCh, item, char))
             }
+        }
+    }
+
+    fun setBookFinished(book: BookItem, finished: Boolean) {
+        viewModelScope.launch {
+            repository.upsertSavedBook(book)
+            repository.setBookFinished(book, finished)
+            _uiState.update {
+                it.copy(statusBanner = if (finished) "Marked '${book.title}' as finished" else "Marked '${book.title}' as unfinished")
+            }
+        }
+    }
+
+    fun recordActiveReadingSeconds(seconds: Long) {
+        if (seconds <= 0L) return
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        viewModelScope.launch {
+            repository.recordDailyReading(today, deltaSeconds = seconds)
         }
     }
 
@@ -1474,6 +1593,72 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                     statusBanner = if (exists) "Removed bookmark" else "Bookmarked · $chapterTitle"
                 )
             }
+        }
+    }
+
+    fun saveHighlight(
+        selection: ReaderSelection,
+        colorId: String,
+        note: String,
+        chapterTitle: String
+    ) {
+        val book = _uiState.value.activeReadingBook ?: return
+        viewModelScope.launch {
+            repository.addHighlight(
+                bookId = book.id,
+                chapterIndex = selection.chapterIndex,
+                itemIndex = selection.startItem,
+                startChar = selection.startChar,
+                endChar = selection.endChar,
+                endItemIndex = selection.endItem,
+                colorId = colorId,
+                selectedText = selection.selectedText,
+                note = note,
+                chapterTitle = chapterTitle
+            )
+            _uiState.update {
+                it.copy(statusBanner = if (note.isBlank()) "Highlighted passage" else "Saved note")
+            }
+        }
+    }
+
+    fun updateHighlight(highlightId: Long, note: String, colorId: String) {
+        viewModelScope.launch {
+            repository.updateHighlightNote(highlightId, note)
+            repository.updateHighlightColor(highlightId, colorId)
+            _uiState.update { it.copy(statusBanner = "Updated note") }
+        }
+    }
+
+    fun deleteHighlight(highlightId: Long) {
+        viewModelScope.launch {
+            repository.deleteHighlight(highlightId)
+            _uiState.update { it.copy(statusBanner = "Removed highlight") }
+        }
+    }
+
+    fun lookupDictionaryWord(rawSelection: String) {
+        val word = normalizeWordForLookup(rawSelection)
+        dictionaryJob?.cancel()
+        _uiState.update {
+            it.copy(
+                dictionaryWord = word.ifBlank { rawSelection.trim() },
+                dictionaryResult = null,
+                isLoadingDictionary = true
+            )
+        }
+        dictionaryJob = viewModelScope.launch {
+            val res = dictionaryProvider.lookupWord(rawSelection)
+            _uiState.update {
+                it.copy(dictionaryResult = res, isLoadingDictionary = false)
+            }
+        }
+    }
+
+    fun dismissDictionaryLookup() {
+        dictionaryJob?.cancel()
+        _uiState.update {
+            it.copy(dictionaryWord = null, dictionaryResult = null, isLoadingDictionary = false)
         }
     }
 
@@ -1624,6 +1809,38 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSleepTimer(option: SleepTimerOption) {
         controller.setSleepTimer(option)
+    }
+
+    fun startReadAloudFromPage(chapterIndex: Int, itemIndex: Int, charOffset: Int) {
+        val state = _uiState.value
+        val book = state.activeReadingBook ?: return
+        val chapters = state.activeReaderChapters
+        if (chapters.isEmpty()) return
+        readAloudEngine.startFrom(
+            book = book,
+            chapters = chapters,
+            startPosition = ReadingPosition(chapterIndex, itemIndex, charOffset)
+        )
+    }
+
+    fun toggleReadAloudPlayPause() {
+        readAloudEngine.togglePlayPause()
+    }
+
+    fun previousReadAloudSentence() {
+        readAloudEngine.previousSentence()
+    }
+
+    fun nextReadAloudSentence() {
+        readAloudEngine.nextSentence()
+    }
+
+    fun setReadAloudSpeed(speed: Float) {
+        readAloudEngine.setSpeed(speed)
+    }
+
+    fun stopReadAloud() {
+        readAloudEngine.stop()
     }
 
     fun setCrossfadeSeconds(seconds: Int) {

@@ -73,6 +73,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kissa.player.IncomingBookImport
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateViewMode
@@ -112,7 +113,9 @@ import java.util.Locale
 
 @Composable
 fun KissaApp(
-    viewModel: KissaViewModel = viewModel()
+    viewModel: KissaViewModel = viewModel(),
+    incomingBookImport: IncomingBookImport? = null,
+    onConsumeIncomingBookImport: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -131,6 +134,12 @@ fun KissaApp(
     val readerPrefs by viewModel.readerPrefs.collectAsStateWithLifecycle()
     val audiobookSpeed by viewModel.audiobookSpeed.collectAsStateWithLifecycle()
     val activeBookBookmarks by viewModel.activeBookBookmarks.collectAsStateWithLifecycle()
+    val activeBookHighlights by viewModel.activeBookHighlights.collectAsStateWithLifecycle()
+    val measuredWpm by viewModel.measuredWpm.collectAsStateWithLifecycle()
+    val dailyReadingStats by viewModel.dailyReadingStats.collectAsStateWithLifecycle()
+    val readAloudState by viewModel.readAloudState.collectAsStateWithLifecycle()
+    val sleepTimerOption by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
+    val sleepRemainingSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -186,10 +195,18 @@ fun KissaApp(
     var pendingAttachBook by remember { mutableStateOf<BookItem?>(null) }
 
     val importLocalBookLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        viewModel.importLocalBook(uri, resolveUriDisplayName(context, uri))
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val pairs = uris.map { u -> u to resolveUriDisplayName(context, u) }
+        viewModel.importLocalBooks(pairs, openFirstIfSingle = false)
+    }
+
+    LaunchedEffect(incomingBookImport?.token) {
+        val req = incomingBookImport ?: return@LaunchedEffect
+        val pairs = req.uris.map { u -> u to resolveUriDisplayName(context, u) }
+        viewModel.importLocalBooks(pairs, openFirstIfSingle = req.openSingleImmediately)
+        onConsumeIncomingBookImport()
     }
 
     val attachBookEbookLauncher = rememberLauncherForActivityResult(
@@ -210,6 +227,27 @@ fun KissaApp(
         if (uris.isNotEmpty() && target != null) {
             val pairs = uris.map { u -> u to resolveUriDisplayName(context, u) }
             viewModel.attachLocalAudioToBook(target, pairs)
+        }
+    }
+
+    val exportNotesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val book = uiState.activeReadingBook ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = com.kissa.player.ui.reader.formatBookNotesText(book.title, book.author, activeBookHighlights)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to open destination file")
+                }
+            }.onSuccess {
+                viewModel.showStatusMessage("Exported notes for '${book.title}'")
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Export failed: ${err.message ?: "Write error"}")
+            }
         }
     }
 
@@ -333,6 +371,8 @@ fun KissaApp(
                                 sleepTimerOption = sleepTimerOpt,
                                 sleepRemainingSec = sleepRemSec,
                                 cachedBooksBytes = uiState.cachedBooksBytes,
+                                measuredWpm = measuredWpm,
+                                dailyReadingStats = dailyReadingStats,
                                 onSelectDestination = viewModel::selectDostoyTab,
                                 onQueryChange = viewModel::updateBookSearchQuery,
                                 onSelectCatalogFilter = viewModel::setBookSearchFilter,
@@ -342,6 +382,7 @@ fun KissaApp(
                                     importLocalBookLauncher.launch(
                                         arrayOf(
                                             "application/epub+zip",
+                                            "application/x-epub+zip",
                                             "text/plain",
                                             "application/octet-stream"
                                         )
@@ -615,8 +656,21 @@ fun KissaApp(
                         readerTheme = readerTheme,
                         fontSizeSp = readerFontSizeSp,
                         bookmarks = activeBookBookmarks,
+                        highlights = activeBookHighlights,
+                        measuredWpm = measuredWpm,
+                        isBookFinished = bookProgressMap[readingBook.id]?.isFinished == true,
+                        dictionaryWord = uiState.dictionaryWord,
+                        dictionaryResult = uiState.dictionaryResult,
+                        isLoadingDictionary = uiState.isLoadingDictionary,
+                        readAloudState = readAloudState,
+                        sleepTimerOption = sleepTimerOption,
+                        sleepRemainingSec = sleepRemainingSec,
                         ambientMusicTrack = ambientTrack,
                         isAmbientMusicPlaying = playback.isPlaying && ambientTrack != null,
+                        showCoverTitlePage = uiState.showCoverTitlePage,
+                        onDismissCoverTitlePage = viewModel::dismissCoverTitlePage,
+                        onToggleBookFinished = { finished -> viewModel.setBookFinished(readingBook, finished) },
+                        onRecordReadingSeconds = viewModel::recordActiveReadingSeconds,
                         prefs = readerPrefs,
                         onChangePosition = viewModel::saveReaderProgress,
                         onChangePrefs = viewModel::setReaderPrefs,
@@ -630,6 +684,28 @@ fun KissaApp(
                                 exists = exists
                             )
                         },
+                        onSaveHighlight = viewModel::saveHighlight,
+                        onUpdateHighlight = viewModel::updateHighlight,
+                        onDeleteHighlight = viewModel::deleteHighlight,
+                        onExportNotes = {
+                            val slug = readingBook.title
+                                .replace(Regex("[^a-zA-Z0-9_-]+"), "_")
+                                .trim('_')
+                                .ifBlank { "book" }
+                            exportNotesLauncher.launch("${slug}-notes.txt")
+                        },
+                        onLookupWord = viewModel::lookupDictionaryWord,
+                        onDismissDictionary = viewModel::dismissDictionaryLookup,
+                        onStartReadAloud = viewModel::startReadAloudFromPage,
+                        onToggleReadAloud = viewModel::toggleReadAloudPlayPause,
+                        onPrevSentence = viewModel::previousReadAloudSentence,
+                        onNextSentence = viewModel::nextReadAloudSentence,
+                        onChangeReadAloudSpeed = viewModel::setReadAloudSpeed,
+                        onStopReadAloud = viewModel::stopReadAloud,
+                        onSelectSleepTimer = viewModel::setSleepTimer,
+                        onRecordReadingPace = viewModel::recordReadingPaceSample,
+                        onResetReadingPace = viewModel::resetMeasuredReadingPace,
+                        onCopyMessage = viewModel::showStatusMessage,
                         onSelectReaderTheme = viewModel::setReaderTheme,
                         onChangeFontSize = viewModel::changeReaderFontSize,
                         onRetryLoad = { viewModel.openEbookInReader(readingBook) },
@@ -773,6 +849,7 @@ fun KissaApp(
                     isOffline = detailBook.id in offlineBookIds,
                     isDownloading = detailBook.id in downloadingBookIds,
                     isLoadingBook = uiState.isLoadingBookForDetail,
+                    measuredWpm = measuredWpm,
                     onReadEbook = { book ->
                         viewModel.openEbookInReader(book)
                     },
@@ -807,6 +884,7 @@ fun KissaApp(
                     },
                     onToggleSave = viewModel::toggleSaveBook,
                     onToggleOffline = viewModel::toggleOfflineBook,
+                    onToggleFinished = viewModel::setBookFinished,
                     onDismiss = viewModel::dismissBookDetail
                 )
             }

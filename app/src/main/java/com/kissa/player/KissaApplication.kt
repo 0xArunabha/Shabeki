@@ -5,12 +5,14 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
+import com.kissa.player.audio.ReadAloudEngine
 import com.kissa.player.data.KissaRepository
 import com.kissa.player.data.db.KissaDatabase
 import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.BookCacheManager
+import com.kissa.player.data.source.DictionaryProvider
 import com.kissa.player.data.source.LocalAudioCoverFetcher
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
@@ -56,6 +58,7 @@ class AppContainer(app: Application) {
     val archiveOrgProvider = ArchiveOrgProvider(httpClient)
     val archiveBooksProvider = ArchiveBooksProvider(httpClient)
     val modernBooksProvider = ModernBooksProvider(httpClient)
+    val dictionaryProvider = DictionaryProvider(httpClient)
     val radioProvider = LosslessRadioProvider(httpClient)
     val database = KissaDatabase.get(app)
     val ytmCacheManager = YtmCacheManager(app, ytmProvider, httpClient, database.cachedYtmAudioDao())
@@ -72,4 +75,8 @@ class AppContainer(app: Application) {
     val lyricsRepository = LyricsRepository(httpClient)
     val acousticsEngine = AcousticsEngine(app)
     val controller = KissaController(app, acousticsEngine, radioProvider)
+    val readAloudEngine = ReadAloudEngine(app, repository, controller).also { engine ->
+        controller.onSleepTimerExpired = { engine.pause() }
+        controller.onPlaybackResumed = { engine.pause() }
+    }
 }

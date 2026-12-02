@@ -142,7 +142,7 @@ private fun BookSpineFallback(
                 )
                 Text(
                     text = book.author,
-                    style = typo.body.copy(fontSize = 11.sp),
+                    style = typo.body.copy(fontSize = 12.sp),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -152,16 +152,49 @@ private fun BookSpineFallback(
     }
 }
 
+fun estimateBookTimeLeftLabel(
+    book: BookItem,
+    progress: BookProgress?,
+    measuredWpm: Int = 220
+): String? {
+    if (progress?.isFinished == true) return "FINISHED"
+    if (book.mediaType == BookMediaType.AUDIOBOOK) {
+        val totalMs = book.totalDurationMs.takeIf { it > 0L } ?: return null
+        val frac = (progress?.progressFraction ?: 0f).coerceIn(0f, 1f)
+        val remMs = (totalMs * (1f - frac)).toLong()
+        if (remMs < 60_000L && frac > 0.98f) return "FINISHED"
+        return "${formatHoursMinutes(remMs)} left"
+    }
+    val words = progress?.totalWords ?: 0
+    if (words <= 0) return null
+    val mins = com.kissa.player.ui.reader.minutesLeftInBook(
+        totalWords = words,
+        progressFraction = progress?.progressFraction ?: 0f,
+        wordsPerMinute = measuredWpm
+    )
+    return if (mins <= 0) "About 1m left" else "${formatMinutesHours(mins)} left"
+}
+
+private fun formatMinutesHours(totalMinutes: Int): String {
+    val safe = totalMinutes.coerceAtLeast(1)
+    val hrs = safe / 60
+    val mins = safe % 60
+    return if (hrs > 0) "~${hrs}h ${mins}m" else "~${mins}m"
+}
+
 /** Vertical paperback sleeve card used in horizontal Dostoy Desk shelves. */
 @Composable
 fun DostoyBookCard(
     book: BookItem,
     progress: BookProgress?,
     isOffline: Boolean,
+    measuredWpm: Int = 220,
     onClick: () -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val isFinished = progress?.isFinished == true
+    val timeLeftLabel = estimateBookTimeLeftLabel(book, progress, measuredWpm)
 
     Column(
         modifier = Modifier
@@ -182,6 +215,7 @@ fun DostoyBookCard(
                 modifier = Modifier.fillMaxSize()
             )
             val pillLabel = when {
+                isFinished -> "DONE"
                 isOffline -> "OFFLINE"
                 book.isPreviewOnly -> "PREVIEW"
                 book.mediaType == BookMediaType.AUDIOBOOK ->
@@ -193,13 +227,13 @@ fun DostoyBookCard(
                     .align(Alignment.BottomEnd)
                     .padding(5.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(colors.inverseSurface.copy(alpha = 0.82f))
+                    .background(if (isFinished) colors.primary else colors.inverseSurface.copy(alpha = 0.82f))
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = pillLabel,
-                    style = typo.monoMicro,
-                    color = colors.surfaceContainerLowest
+                    style = typo.monoMicro.copy(fontSize = 12.sp),
+                    color = if (isFinished) colors.onPrimary else colors.surfaceContainerLowest
                 )
             }
             if (progress != null && progress.progressFraction > 0.01f) {
@@ -212,7 +246,7 @@ fun DostoyBookCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress.progressFraction.coerceIn(0.02f, 1f))
+                            .fillMaxWidth(if (isFinished) 1f else progress.progressFraction.coerceIn(0.02f, 1f))
                             .height(3.dp)
                             .background(colors.primary)
                     )
@@ -222,18 +256,46 @@ fun DostoyBookCard(
         Spacer(Modifier.height(6.dp))
         Text(
             text = book.title,
-            style = typo.ledgerTitle.copy(fontSize = 13.5.sp),
+            style = if (com.kissa.player.ui.reader.containsBengaliScript(book.title)) {
+                typo.ledgerTitle.copy(
+                    fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp
+                )
+            } else {
+                typo.ledgerTitle.copy(fontSize = 13.5.sp)
+            },
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             text = book.author,
-            style = typo.body.copy(fontSize = 11.5.sp),
+            style = if (com.kissa.player.ui.reader.containsBengaliScript(book.author)) {
+                typo.body.copy(fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily, fontSize = 12.sp)
+            } else {
+                typo.body.copy(fontSize = 12.sp)
+            },
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (timeLeftLabel != null) {
+            val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
+            val statusLine = when {
+                isFinished -> "Finished"
+                pct > 0 -> "$pct% · $timeLeftLabel"
+                else -> timeLeftLabel
+            }
+            Text(
+                text = statusLine,
+                style = typo.body.copy(fontSize = 12.sp),
+                color = colors.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -245,12 +307,15 @@ fun DostoyBookLedgerRow(
     isSaved: Boolean,
     isOffline: Boolean,
     isDownloading: Boolean,
+    measuredWpm: Int = 220,
     onOpenDetail: () -> Unit,
     onToggleSave: () -> Unit,
     onToggleOffline: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val isFinished = progress?.isFinished == true
+    val timeLeftLabel = estimateBookTimeLeftLabel(book, progress, measuredWpm)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -279,14 +344,22 @@ fun DostoyBookLedgerRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = book.title,
-                    style = typo.ledgerTitle,
+                    style = if (com.kissa.player.ui.reader.containsBengaliScript(book.title)) {
+                        typo.ledgerTitle.copy(fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily)
+                    } else {
+                        typo.ledgerTitle
+                    },
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = book.author,
-                    style = typo.body.copy(fontSize = 12.sp),
+                    style = if (com.kissa.player.ui.reader.containsBengaliScript(book.author)) {
+                        typo.body.copy(fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily, fontSize = 12.sp)
+                    } else {
+                        typo.body.copy(fontSize = 12.sp)
+                    },
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -300,16 +373,21 @@ fun DostoyBookLedgerRow(
                         if (book.sourceFormat.isNotBlank()) append(" · ${book.sourceFormat}")
                         if (book.yearLabel.isNotBlank() && book.yearLabel != "ARCHIVE") append(" · ${book.yearLabel}")
                     }
-                    if (progress != null && progress.progressFraction > 0.01f) {
-                        val pct = (progress.progressFraction * 100f).roundToInt().coerceIn(1, 100)
-                        append(" · $pct%")
+                    when {
+                        isFinished -> append(" · FINISHED ✓")
+                        progress != null && progress.progressFraction > 0.01f -> {
+                            val pct = (progress.progressFraction * 100f).roundToInt().coerceIn(1, 100)
+                            append(" · $pct%")
+                            if (timeLeftLabel != null) append(" · $timeLeftLabel")
+                        }
+                        timeLeftLabel != null -> append(" · $timeLeftLabel")
                     }
                     if (isOffline) append(" · OFFLINE")
                 }
                 Text(
                     text = metaText,
-                    style = typo.monoMicro,
-                    color = if (isOffline || (progress != null && progress.progressFraction > 0.01f)) colors.primary else colors.outline,
+                    style = typo.monoMicro.copy(fontSize = 12.sp),
+                    color = if (isFinished || isOffline || (progress != null && progress.progressFraction > 0.01f)) colors.primary else colors.outline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -353,6 +431,7 @@ fun BookEditionSheet(
     isOffline: Boolean,
     isDownloading: Boolean,
     isLoadingBook: Boolean,
+    measuredWpm: Int = 220,
     onReadEbook: (BookItem) -> Unit,
     onListenAudiobook: (BookItem, Int, Long) -> Unit,
     onOpenExternalSample: (BookItem) -> Unit,
@@ -360,6 +439,7 @@ fun BookEditionSheet(
     onAttachLocalAudio: (BookItem) -> Unit,
     onToggleSave: (BookItem) -> Unit,
     onToggleOffline: (BookItem) -> Unit,
+    onToggleFinished: (BookItem, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val colors = LocalKissaColors.current
@@ -436,8 +516,23 @@ fun BookEditionSheet(
                         if (book.mediaType == BookMediaType.AUDIOBOOK && book.totalDurationMs > 0L) {
                             Text(
                                 text = "${book.chapters.size.coerceAtLeast(book.chapterCount)} chapters · ${formatHoursMinutes(book.totalDurationMs)}",
-                                style = typo.monoMicro,
+                                style = typo.monoMicro.copy(fontSize = 12.sp),
                                 color = colors.outline
+                            )
+                        }
+                        val detailTimeLeft = estimateBookTimeLeftLabel(book, progress, measuredWpm)
+                        if (detailTimeLeft != null || progress?.isFinished == true) {
+                            val isDone = progress?.isFinished == true
+                            val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
+                            val wpmNote = if (book.mediaType == BookMediaType.EBOOK) " ($measuredWpm wpm)" else ""
+                            Text(
+                                text = when {
+                                    isDone -> "Completed ✓"
+                                    pct > 0 -> "$pct% read · $detailTimeLeft$wpmNote"
+                                    else -> "${detailTimeLeft.orEmpty()}$wpmNote"
+                                },
+                                style = typo.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                color = colors.primary
                             )
                         }
                     }
@@ -680,6 +775,22 @@ fun BookEditionSheet(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+                        val isFinished = progress?.isFinished == true
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isFinished) colors.primary else colors.surfaceContainer)
+                                .clickable { onToggleFinished(book, !isFinished) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = if (isFinished) "Mark as unfinished" else "Mark as finished",
+                                tint = if (isFinished) colors.onPrimary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }

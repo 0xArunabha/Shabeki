@@ -15,11 +15,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BlockKind
 import com.kissa.player.data.model.BookChapter
+import com.kissa.player.data.model.BookImage
 import com.kissa.player.data.model.ReaderFont
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.ui.theme.IbmPlexSansFamily
 import com.kissa.player.ui.theme.NewsreaderFamily
+import com.kissa.player.ui.theme.NotoSerifBengaliFamily
 
 internal data class ReaderPalette(
     val pageBg: Color,
@@ -71,7 +73,8 @@ internal class ReaderBlock(
     val style: TextStyle,
     /** Space above the block, in lines of body text. */
     val spaceBefore: Float = 0f,
-    val keepWithNext: Boolean = false
+    val keepWithNext: Boolean = false,
+    val image: BookImage? = null
 )
 
 internal fun buildReaderBlocks(
@@ -79,18 +82,22 @@ internal fun buildReaderBlocks(
     prefs: ReaderPrefs,
     fontSizeSp: Int
 ): List<ReaderBlock> {
-    val family = if (prefs.font == ReaderFont.SERIF) NewsreaderFamily else IbmPlexSansFamily
-    val lineHeight = (fontSizeSp * prefs.spacing.multiplier).sp
+    val chapterBengali = isBengaliChapter(chapter)
+    val chapterMetrics = computeReaderTextMetrics(prefs, chapterBengali)
+    val latinFamily = if (prefs.font == ReaderFont.SERIF) NewsreaderFamily else IbmPlexSansFamily
+    val family = if (chapterBengali) NotoSerifBengaliFamily else latinFamily
+    val lineHeight = (fontSizeSp * chapterMetrics.spacingMultiplier).sp
     val indent = (fontSizeSp * 1.4f).sp
     val body = TextStyle(
         fontFamily = family,
         fontSize = fontSizeSp.sp,
         lineHeight = lineHeight,
         textAlign = if (prefs.justify) TextAlign.Justify else TextAlign.Start,
-        hyphens = Hyphens.Auto,
+        hyphens = if (chapterMetrics.enableHyphens) Hyphens.Auto else Hyphens.None,
         lineBreak = LineBreak.Paragraph
     )
 
+    val titleIsBengali = containsBengaliScript(chapter.title)
     val titleSize = (fontSizeSp + 9).coerceAtLeast(24)
     val title = ReaderBlock(
         text = buildAnnotatedString {
@@ -101,10 +108,11 @@ internal fun buildReaderBlocks(
             withStyle(SpanStyle(fontStyle = FontStyle.Normal, fontSize = 14.sp)) { append("— ❦ —") }
         },
         style = TextStyle(
-            fontFamily = NewsreaderFamily,
-            fontStyle = FontStyle.Italic,
+            fontFamily = if (titleIsBengali || chapterBengali) NotoSerifBengaliFamily else NewsreaderFamily,
+            fontStyle = if (titleIsBengali || chapterBengali) FontStyle.Normal else FontStyle.Italic,
             fontSize = titleSize.sp,
-            lineHeight = (titleSize * 1.45f).sp,
+            lineHeight = (titleSize * if (titleIsBengali || chapterBengali) 1.65f else 1.45f).sp,
+            hyphens = if (titleIsBengali || chapterBengali) Hyphens.None else Hyphens.Auto,
             textAlign = TextAlign.Center
         ),
         keepWithNext = true
@@ -118,6 +126,17 @@ internal fun buildReaderBlocks(
         if (kind == BlockKind.TITLE_ECHO) {
             return@mapIndexed ReaderBlock(AnnotatedString(""), body)
         }
+        val paraBengali = chapterBengali || containsBengaliScript(paragraph)
+        val paraBody = if (paraBengali && !chapterBengali) {
+            val metrics = computeReaderTextMetrics(prefs, true)
+            body.copy(
+                fontFamily = NotoSerifBengaliFamily,
+                lineHeight = (fontSizeSp * metrics.spacingMultiplier).sp,
+                hyphens = Hyphens.None
+            )
+        } else {
+            body
+        }
         val text = buildAnnotatedString {
             append(paragraph)
             chapter.emphasis[index]?.forEach { run ->
@@ -125,7 +144,7 @@ internal fun buildReaderBlocks(
                 val end = run.end.coerceIn(start, paragraph.length)
                 addStyle(
                     SpanStyle(
-                        fontStyle = if (run.italic) FontStyle.Italic else null,
+                        fontStyle = if (run.italic && !paraBengali) FontStyle.Italic else null,
                         fontWeight = if (run.bold) FontWeight.Bold else null
                     ),
                     start,
@@ -136,9 +155,21 @@ internal fun buildReaderBlocks(
         val isFirst = index == 0 || (index == 1 && chapter.kinds[0] == BlockKind.TITLE_ECHO)
         val opening = if (isFirst) 1f else 0f
         val block = when (kind) {
+            BlockKind.IMAGE -> ReaderBlock(
+                text = text,
+                style = paraBody.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontStyle = if (paraBengali) FontStyle.Normal else FontStyle.Italic,
+                    textAlign = TextAlign.Center,
+                    hyphens = Hyphens.None
+                ),
+                spaceBefore = 0.7f,
+                image = chapter.images[index]
+            )
             BlockKind.HEADING -> ReaderBlock(
                 text,
-                body.copy(
+                paraBody.copy(
                     fontSize = (fontSizeSp + 3).sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
@@ -147,11 +178,11 @@ internal fun buildReaderBlocks(
                 spaceBefore = 1f,
                 keepWithNext = true
             )
-            BlockKind.SEPARATOR -> ReaderBlock(text, body.copy(textAlign = TextAlign.Center), spaceBefore = 0.8f)
+            BlockKind.SEPARATOR -> ReaderBlock(text, paraBody.copy(textAlign = TextAlign.Center), spaceBefore = 0.8f)
             BlockKind.QUOTE -> ReaderBlock(
                 text,
-                body.copy(
-                    fontStyle = FontStyle.Italic,
+                paraBody.copy(
+                    fontStyle = if (paraBengali) FontStyle.Normal else FontStyle.Italic,
                     textAlign = TextAlign.Start,
                     textIndent = TextIndent(firstLine = indent, restLine = indent)
                 ),
@@ -159,12 +190,12 @@ internal fun buildReaderBlocks(
             )
             BlockKind.VERSE -> ReaderBlock(
                 text,
-                body.copy(textAlign = TextAlign.Start, textIndent = TextIndent(firstLine = indent, restLine = indent)),
+                paraBody.copy(textAlign = TextAlign.Start, textIndent = TextIndent(firstLine = indent, restLine = indent)),
                 spaceBefore = maxOf(0.5f, opening)
             )
             else -> ReaderBlock(
                 text,
-                if (afterBreak || sceneBreak) body else body.copy(textIndent = TextIndent(firstLine = indent)),
+                if (afterBreak || sceneBreak) paraBody else paraBody.copy(textIndent = TextIndent(firstLine = indent)),
                 spaceBefore = when {
                     sceneBreak -> 1.2f
                     isFirst -> 1f

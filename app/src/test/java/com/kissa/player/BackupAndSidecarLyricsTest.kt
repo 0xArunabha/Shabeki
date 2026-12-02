@@ -2,6 +2,7 @@ package com.kissa.player
 
 import com.kissa.player.data.SabekiBackupCodec
 import com.kissa.player.data.SabekiBackupPayload
+import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.db.FavoriteTrackEntity
 import com.kissa.player.data.db.ListeningLogEntity
 import com.kissa.player.data.db.PlaylistEntity
@@ -120,6 +121,23 @@ class BackupAndSidecarLyricsTest {
                     durationPlayedMs = 245_000L,
                     note = "Clean dynamic range"
                 )
+            ),
+            bookHighlights = listOf(
+                BookHighlightEntity(
+                    id = 7L,
+                    bookId = "ia_karamazov",
+                    chapterIndex = 2,
+                    itemIndex = 4,
+                    startChar = 10,
+                    endChar = 28,
+                    endItemIndex = 4,
+                    colorId = "SAGE",
+                    selectedText = "Man is a mystery.",
+                    note = "Key theme",
+                    chapterTitle = "Part One",
+                    createdAtMs = 3_000L,
+                    updatedAtMs = 3_100L
+                )
             )
         )
 
@@ -135,6 +153,9 @@ class BackupAndSidecarLyricsTest {
         assertEquals(1, decoded.savedYtmTracks.size)
         assertEquals(1, decoded.listeningLogs.size)
         assertEquals("Clean dynamic range", decoded.listeningLogs.first().note)
+        assertEquals(1, decoded.bookHighlights.size)
+        assertEquals("Key theme", decoded.bookHighlights.first().note)
+        assertEquals("SAGE", decoded.bookHighlights.first().colorId)
         assertTrue(encoded.contains("\"Shabeki\""))
     }
 }

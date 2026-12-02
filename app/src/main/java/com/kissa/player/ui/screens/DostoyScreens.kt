@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
+import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
 import com.kissa.player.data.model.ReaderSurfaceTheme
@@ -65,6 +68,7 @@ import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.ui.components.KissaHeaderIconButton
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -114,6 +118,8 @@ fun DostoyRoomShell(
     sleepTimerOption: SleepTimerOption,
     sleepRemainingSec: Int?,
     cachedBooksBytes: Long,
+    measuredWpm: Int = 220,
+    dailyReadingStats: List<DailyReadingStat> = emptyList(),
     onSelectDestination: (DostoyDestination) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectCatalogFilter: (DostoyCatalogFilter) -> Unit,
@@ -142,6 +148,7 @@ fun DostoyRoomShell(
             savedBooks = savedBooks,
             bookProgressMap = bookProgressMap,
             offlineBookIds = offlineBookIds,
+            measuredWpm = measuredWpm,
             onOpenCatalog = { filter ->
                 onSelectCatalogFilter(filter)
                 onSelectDestination(DostoyDestination.CATALOG)
@@ -167,6 +174,7 @@ fun DostoyRoomShell(
             bookProgressMap = bookProgressMap,
             offlineBookIds = offlineBookIds,
             downloadingBookIds = downloadingBookIds,
+            measuredWpm = measuredWpm,
             onQueryChange = onQueryChange,
             onSelectFilter = onSelectCatalogFilter,
             onSubmitSearch = onSubmitBookSearch,
@@ -183,6 +191,7 @@ fun DostoyRoomShell(
             bookProgressMap = bookProgressMap,
             offlineBookIds = offlineBookIds,
             downloadingBookIds = downloadingBookIds,
+            measuredWpm = measuredWpm,
             onImportLocalBook = onImportLocalBook,
             onBrowseCatalog = { onSelectDestination(DostoyDestination.CATALOG) },
             onOpenBookDetail = onOpenBookDetail,
@@ -200,6 +209,8 @@ fun DostoyRoomShell(
             sleepRemainingSec = sleepRemainingSec,
             cachedBooksBytes = cachedBooksBytes,
             savedBookCount = savedBooks.size,
+            measuredWpm = measuredWpm,
+            dailyReadingStats = dailyReadingStats,
             onSelectSurfaceMode = onSelectSurfaceMode,
             onSelectReaderTheme = onSelectReaderTheme,
             onChangeReaderFontSize = onChangeReaderFontSize,
@@ -220,6 +231,7 @@ private fun DostoyDeskScreen(
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
+    measuredWpm: Int = 220,
     onOpenCatalog: (DostoyCatalogFilter) -> Unit,
     onOpenQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
@@ -260,7 +272,7 @@ private fun DostoyDeskScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KissaHeaderIconButton(
                         icon = Icons.Outlined.FileOpen,
-                        contentDescription = "Import local EPUB or TXT",
+                        contentDescription = "Import EPUB or TXT books",
                         onClick = onImportLocalBook
                     )
                     KissaHeaderIconButton(
@@ -297,13 +309,22 @@ private fun DostoyDeskScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val stateTag = if (recentResumeBook.mediaType == BookMediaType.AUDIOBOOK) {
-                            "CONTINUE LISTENING · CH. ${(prog?.chapterIndex ?: 0) + 1}"
-                        } else {
-                            val pct = ((prog?.progressFraction ?: 0f) * 100f).roundToInt()
-                            if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK"
+                        val timeLeft = estimateBookTimeLeftLabel(recentResumeBook, prog, measuredWpm)
+                        val stateTag = when {
+                            prog?.isFinished == true -> "FINISHED ✓"
+                            recentResumeBook.mediaType == BookMediaType.AUDIOBOOK -> buildString {
+                                append("CONTINUE LISTENING · CH. ${(prog?.chapterIndex ?: 0) + 1}")
+                                if (timeLeft != null) append(" · $timeLeft")
+                            }
+                            else -> {
+                                val pct = ((prog?.progressFraction ?: 0f) * 100f).roundToInt()
+                                buildString {
+                                    append(if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK")
+                                    if (timeLeft != null) append(" · $timeLeft")
+                                }
+                            }
                         }
-                        Text(stateTag, style = typo.monoMicro, color = colors.primary)
+                        Text(stateTag, style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.primary)
                         Text(
                             text = recentResumeBook.title,
                             style = typo.ledgerTitle,
@@ -398,6 +419,7 @@ private fun DostoyDeskScreen(
                                 book = book,
                                 progress = bookProgressMap[book.id],
                                 isOffline = book.id in offlineBookIds,
+                                measuredWpm = measuredWpm,
                                 onClick = { onOpenBookDetail(book) }
                             )
                         }
@@ -427,6 +449,7 @@ private fun DostoyDeskScreen(
                                 book = book,
                                 progress = bookProgressMap[book.id],
                                 isOffline = book.id in offlineBookIds,
+                                measuredWpm = measuredWpm,
                                 onClick = { onOpenBookDetail(book) }
                             )
                         }
@@ -456,6 +479,7 @@ private fun DostoyDeskScreen(
                                 book = book,
                                 progress = bookProgressMap[book.id],
                                 isOffline = book.id in offlineBookIds,
+                                measuredWpm = measuredWpm,
                                 onClick = { onOpenBookDetail(book) }
                             )
                         }
@@ -478,6 +502,7 @@ private fun DostoyCatalogScreen(
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
+    measuredWpm: Int = 220,
     onQueryChange: (String) -> Unit,
     onSelectFilter: (DostoyCatalogFilter) -> Unit,
     onSubmitSearch: () -> Unit,
@@ -659,6 +684,7 @@ private fun DostoyCatalogScreen(
                             isSaved = book.id in savedBookIds,
                             isOffline = book.id in offlineBookIds,
                             isDownloading = book.id in downloadingBookIds,
+                            measuredWpm = measuredWpm,
                             onOpenDetail = { onOpenBookDetail(book) },
                             onToggleSave = { onToggleSaveBook(book) },
                             onToggleOffline = { onToggleOfflineBook(book) }
@@ -765,6 +791,7 @@ private fun DostoyCatalogScreen(
                             isSaved = book.id in savedBookIds,
                             isOffline = book.id in offlineBookIds,
                             isDownloading = book.id in downloadingBookIds,
+                            measuredWpm = measuredWpm,
                             onOpenDetail = { onOpenBookDetail(book) },
                             onToggleSave = { onToggleSaveBook(book) },
                             onToggleOffline = { onToggleOfflineBook(book) }
@@ -787,6 +814,7 @@ private fun DostoyCatalogScreen(
                             isSaved = book.id in savedBookIds,
                             isOffline = book.id in offlineBookIds,
                             isDownloading = book.id in downloadingBookIds,
+                            measuredWpm = measuredWpm,
                             onOpenDetail = { onOpenBookDetail(book) },
                             onToggleSave = { onToggleSaveBook(book) },
                             onToggleOffline = null
@@ -804,6 +832,7 @@ private fun DostoyShelfScreen(
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
+    measuredWpm: Int = 220,
     onImportLocalBook: () -> Unit,
     onBrowseCatalog: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
@@ -843,7 +872,7 @@ private fun DostoyShelfScreen(
             )
             KissaHeaderIconButton(
                 icon = Icons.Outlined.FileOpen,
-                contentDescription = "Import local EPUB or TXT",
+                contentDescription = "Import EPUB or TXT books",
                 onClick = onImportLocalBook
             )
         }
@@ -940,6 +969,7 @@ private fun DostoyShelfScreen(
                         isSaved = true,
                         isOffline = book.id in offlineBookIds,
                         isDownloading = book.id in downloadingBookIds,
+                        measuredWpm = measuredWpm,
                         onOpenDetail = { onOpenBookDetail(book) },
                         onToggleSave = { onToggleSaveBook(book) },
                         onToggleOffline = { onToggleOfflineBook(book) }
@@ -960,6 +990,8 @@ private fun DostoyStudyScreen(
     sleepRemainingSec: Int?,
     cachedBooksBytes: Long,
     savedBookCount: Int,
+    measuredWpm: Int = 220,
+    dailyReadingStats: List<DailyReadingStat> = emptyList(),
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
     onChangeReaderFontSize: (Int) -> Unit,
@@ -986,6 +1018,95 @@ private fun DostoyStudyScreen(
                     style = typo.monoMicro,
                     color = colors.onSurfaceVariant
                 )
+            }
+        }
+
+        // Daily Reading Log & Measured Pace
+        item {
+            val summary = remember(dailyReadingStats) { summarizeDailyReading(dailyReadingStats) }
+            val maxSec = remember(summary) { (summary.recentDays.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(60L) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("READING LOG", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                    Text("PACE · $measuredWpm WPM", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.primary)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    listOf(
+                        "TODAY" to "${summary.todayMinutes} min",
+                        "LAST 7 DAYS" to "${summary.sevenDayMinutes} min",
+                        "ALL TIME" to "${summary.totalMinutes} min"
+                    ).forEach { (label, value) ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainer)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(label, style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.outline)
+                            Text(value, style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    summary.recentDays.forEach { day ->
+                        val frac = (day.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "${day.dayShort}: ${day.minutes} minutes read"
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(colors.surfaceContainer),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                if (day.seconds > 0L) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height((6f + 28f * frac).dp)
+                                            .background(colors.primary)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = day.dayShort,
+                                style = typo.monoMicro.copy(fontSize = 12.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
 

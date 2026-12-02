@@ -13,18 +13,49 @@ import com.kissa.player.R
 val NewsreaderFamily = FontFamily(
     Font(R.font.newsreader_regular, FontWeight.Normal, FontStyle.Normal),
     Font(R.font.newsreader_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.newsreader_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.noto_serif_bengali_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.noto_serif_bengali_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.noto_serif_bengali_bold, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.noto_serif_bengali_bold, FontWeight.Bold, FontStyle.Normal)
+)
+
+val NotoSerifBengaliFamily = FontFamily(
+    Font(R.font.noto_serif_bengali_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.noto_serif_bengali_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.noto_serif_bengali_bold, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.noto_serif_bengali_bold, FontWeight.Bold, FontStyle.Normal),
+    Font(R.font.newsreader_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.newsreader_medium, FontWeight.Medium, FontStyle.Normal),
     Font(R.font.newsreader_italic, FontWeight.Normal, FontStyle.Italic)
 )
 
-val IbmPlexSansFamily = FontFamily(
+val HindSiliguriFamily = FontFamily(
+    Font(R.font.hind_siliguri_regular, FontWeight.Normal),
+    Font(R.font.hind_siliguri_medium, FontWeight.Medium),
+    Font(R.font.hind_siliguri_semibold, FontWeight.SemiBold),
+    Font(R.font.hind_siliguri_semibold, FontWeight.Bold),
     Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
     Font(R.font.ibm_plex_sans_medium, FontWeight.Medium),
     Font(R.font.ibm_plex_sans_semibold, FontWeight.SemiBold)
 )
 
+val IbmPlexSansFamily = FontFamily(
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_sans_medium, FontWeight.Medium),
+    Font(R.font.ibm_plex_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.ibm_plex_sans_semibold, FontWeight.Bold),
+    Font(R.font.hind_siliguri_regular, FontWeight.Normal),
+    Font(R.font.hind_siliguri_medium, FontWeight.Medium),
+    Font(R.font.hind_siliguri_semibold, FontWeight.SemiBold),
+    Font(R.font.hind_siliguri_semibold, FontWeight.Bold)
+)
+
 val SpaceMonoFamily = FontFamily(
     Font(R.font.space_mono_regular, FontWeight.Normal),
-    Font(R.font.space_mono_bold, FontWeight.Bold)
+    Font(R.font.space_mono_bold, FontWeight.Bold),
+    Font(R.font.hind_siliguri_regular, FontWeight.Normal),
+    Font(R.font.hind_siliguri_semibold, FontWeight.Bold)
 )
 
 @Immutable
