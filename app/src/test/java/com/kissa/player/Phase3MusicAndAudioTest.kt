@@ -246,10 +246,20 @@ class Phase3MusicAndAudioTest {
         assertEquals("nd_song-101", track.id)
         assertEquals(SourceType.NAVIDROME, track.sourceType)
         assertEquals("24-BIT · 96 KHZ FLAC", track.codecLabel)
-        assertTrue(track.mediaUri.contains("/rest/stream.view"))
-        assertTrue(track.mediaUri.contains("id=song-101"))
+        assertEquals("nd://song/song-101", track.mediaUri)
+        assertEquals("nd-art://cov-10", track.artworkUri)
+        assertFalse(track.mediaUri.contains("secret-password"))
+        assertFalse(track.mediaUri.contains("t="))
         assertEquals(-5.4f, track.replayGain?.trackGainDb ?: 0f, 0.01f)
         assertEquals(-4.8f, track.replayGain?.albumGainDb ?: 0f, 0.01f)
+
+        val signingProvider = NavidromeProvider(configProvider = { cfg })
+        val resolvedStream = runBlocking { signingProvider.resolveStreamUri(track) }.orEmpty()
+        assertTrue(resolvedStream.contains("/rest/stream.view"))
+        assertTrue(resolvedStream.contains("id=song-101"))
+        val resolvedArt = signingProvider.resolveCoverArtUrl(track.artworkUri).orEmpty()
+        assertTrue(resolvedArt.contains("/rest/getCoverArt.view"))
+        assertTrue(resolvedArt.contains("id=cov-10"))
 
         val badAuthProvider = NavidromeProvider(
             httpClient = mockHttpClient { req ->

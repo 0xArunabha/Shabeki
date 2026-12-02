@@ -300,4 +300,74 @@ class Phase5ReadinessTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun navidromeAuthSanitizationStripsCredentialsAcrossPlaylistSharesBackupsAndPublicHttp() {
+        val legacyTrack = Track(
+            id = "nd_song-77",
+            title = "Dolphin Dance",
+            artist = "Herbie Hancock",
+            album = "Maiden Voyage",
+            catalogNumber = "ND-ALB77",
+            sideCode = "T01",
+            durationMs = 310_000L,
+            sourceType = SourceType.NAVIDROME,
+            mediaUri = "https://home.example.org:4533/rest/stream.view?u=risho&s=salt99&t=deadbeefhash&v=1.16.1&c=Shabeki&f=json&id=song-77",
+            artworkUri = "https://home.example.org:4533/rest/getCoverArt.view?u=risho&s=salt99&t=deadbeefhash&id=cov-77"
+        )
+        val sharedJson = PlaylistShareCodec.encodePlaylist(
+            KissaPlaylist(id = "pl_nd", name = "Vault Mix", tracks = listOf(legacyTrack)),
+            nowMs = 1000L
+        )
+        assertFalse(sharedJson.contains("risho"))
+        assertFalse(sharedJson.contains("salt99"))
+        assertFalse(sharedJson.contains("deadbeefhash"))
+        assertFalse(sharedJson.contains("home.example.org"))
+
+        assertEquals("nd://song/song-77", NavidromeProvider.sanitizeSubsonicMediaUri(legacyTrack.mediaUri))
+        assertEquals("nd-art://cov-77", NavidromeProvider.sanitizeSubsonicArtUri(legacyTrack.artworkUri))
+
+        val backupJson = ShabekiBackupCodec.encode(
+            ShabekiBackupPayload(
+                playlists = listOf(
+                    com.kissa.player.data.db.PlaylistEntity("pl_nd", "Vault Mix", "", 1000L, 1000L)
+                ),
+                playlistTracks = listOf(
+                    com.kissa.player.data.db.PlaylistTrackEntity(
+                        playlistId = "pl_nd",
+                        trackId = legacyTrack.id,
+                        title = legacyTrack.title,
+                        artist = legacyTrack.artist,
+                        album = legacyTrack.album,
+                        catalogNumber = legacyTrack.catalogNumber,
+                        sideCode = legacyTrack.sideCode,
+                        durationMs = legacyTrack.durationMs,
+                        sourceType = SourceType.NAVIDROME.name,
+                        mediaUri = legacyTrack.mediaUri,
+                        artworkUri = legacyTrack.artworkUri,
+                        localCoverRes = null,
+                        albumId = null,
+                        folderName = "",
+                        codecLabel = "FLAC",
+                        ytmVideoId = null,
+                        positionIndex = 0,
+                        addedAtMs = 1000L
+                    )
+                ),
+                favorites = emptyList(),
+                savedYtmTracks = emptyList(),
+                listeningLogs = emptyList()
+            ),
+            nowMs = 2000L
+        )
+        assertFalse(backupJson.contains("deadbeefhash"))
+        assertFalse(backupJson.contains("home.example.org"))
+        assertTrue(backupJson.contains("nd://song/song-77"))
+        assertTrue(backupJson.contains("nd-art://cov-77"))
+
+        assertTrue(NavidromeProvider.isSafeAuthBaseUrl("https://music.example.org"))
+        assertTrue(NavidromeProvider.isSafeAuthBaseUrl("http://192.168.1.50:4533"))
+        assertTrue(NavidromeProvider.isSafeAuthBaseUrl("http://nas.local:4533"))
+        assertFalse(NavidromeProvider.isSafeAuthBaseUrl("http://music.example.org:4533"))
+    }
 }

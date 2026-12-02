@@ -442,16 +442,17 @@ fun PlatterScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedContent(
-                targetState = track?.id ?: "",
+                targetState = track,
+                contentKey = { it?.id ?: "" },
                 modifier = Modifier.weight(1f),
                 transitionSpec = {
                     (slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(220))) togetherWith
                         (slideOutVertically(tween(150)) { -it / 6 } + fadeOut(tween(150)))
                 },
                 label = "platterMetadataTransition"
-            ) { _ ->
+            ) { renderedTrack ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val trackTitle = track?.title ?: "No Track Loaded"
+                    val trackTitle = renderedTrack?.title ?: "No Track Loaded"
                     Text(
                         text = stylizeScriptText(trackTitle, useSerif = true),
                         style = typo.trackHeadline.forScript(trackTitle, useSerif = true),
@@ -459,15 +460,15 @@ fun PlatterScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val artistLine = if (track != null) {
-                        listOf(track.artist, track.album.takeIf { it.isNotBlank() && it != track.artist })
+                    val artistLine = if (renderedTrack != null) {
+                        listOf(renderedTrack.artist, renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist })
                             .filterNotNull()
                             .filter { it.isNotBlank() }
                             .joinToString(" · ")
                     } else {
                         "Shabeki Quartet"
                     }
-                    val fullArtistLine = artistLine + if (playback.isBuffering && track?.sourceType != SourceType.LOCAL) " · Buffering" else ""
+                    val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) " · Buffering" else ""
                     Text(
                         text = stylizeScriptText(fullArtistLine),
                         style = typo.body.forScript(fullArtistLine),
@@ -475,23 +476,23 @@ fun PlatterScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (track != null) {
-                        val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
+                    if (renderedTrack != null) {
+                        val queueIdx = playback.queue.indexOfFirst { it.id == renderedTrack.id }
                         val trackNumberText = if (playback.queue.size > 1 && queueIdx >= 0) {
                             "NO. ${(queueIdx + 1).toString().padStart(2, '0')}/${playback.queue.size.toString().padStart(2, '0')}"
                         } else {
                             null
                         }
-                        val formatTag = if (track.isLiveStream) {
+                        val formatTag = if (renderedTrack.isLiveStream) {
                             "LIVE FLAC"
                         } else {
-                            track.codecLabel.ifBlank { track.formatShort.ifBlank { "AUDIO" } }
+                            renderedTrack.codecLabel.ifBlank { renderedTrack.formatShort.ifBlank { "AUDIO" } }
                         }
-                        val sideText = track.sideCode.takeIf { it.isNotBlank() }?.let { "SIDE $it" }
+                        val sideText = renderedTrack.sideCode.takeIf { it.isNotBlank() }?.let { "SIDE $it" }
                         PlatterSpecLedger(
                             trackNumberText = trackNumberText,
                             formatTag = formatTag,
-                            isLiveStream = track.isLiveStream,
+                            isLiveStream = renderedTrack.isLiveStream,
                             sideText = sideText
                         )
                     }

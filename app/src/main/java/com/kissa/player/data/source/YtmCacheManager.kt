@@ -40,7 +40,10 @@ class YtmCacheManager(
     private val httpClient: OkHttpClient,
     private val dao: CachedYtmAudioDao,
     private val canDownloadNow: () -> String? = { null },
-    private val onCacheMutated: suspend (String?) -> Unit = {}
+    private val onCacheMutated: suspend (String?) -> Unit = {},
+    private val resolveRemoteStreamUrl: suspend (Track) -> String? = { track ->
+        track.mediaUri.takeIf { it.startsWith("http", true) }
+    }
 ) {
     sealed interface DownloadResult {
         data object Success : DownloadResult
@@ -167,7 +170,8 @@ class YtmCacheManager(
         val partFile = File(cacheDir, "$safeKey.part")
         try {
             if (!isYtm) {
-                val url = track.mediaUri.takeIf { it.startsWith("http", true) }
+                val url = resolveRemoteStreamUrl(track)
+                    ?.takeIf { it.startsWith("http", true) }
                     ?: return@withContext DownloadResult.Failed("Unsupported offline URI")
                 val ext = url.substringAfterLast('.').substringBefore('?').lowercase()
                     .takeIf { it in setOf("flac", "mp3", "m4a", "ogg", "opus", "wav", "aac") }

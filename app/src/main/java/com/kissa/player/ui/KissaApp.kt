@@ -352,23 +352,32 @@ fun KissaApp(
             }
         }
 
-        BackHandler(enabled = uiState.activeReadingBook != null && !uiState.isPlatterExpanded) {
+        BackHandler(
+            enabled = uiState.selectedBookForDetail != null &&
+                uiState.activeReadingBook == null &&
+                !uiState.isSettingsOpen &&
+                !uiState.isPlatterExpanded &&
+                !uiState.isAudiobookDeckExpanded &&
+                !uiState.showWelcomeOnboarding
+        ) {
+            viewModel.dismissBookDetail()
+        }
+
+        BackHandler(
+            enabled = uiState.activeReadingBook != null &&
+                !uiState.isSettingsOpen &&
+                !uiState.isPlatterExpanded &&
+                !uiState.isAudiobookDeckExpanded &&
+                !uiState.showWelcomeOnboarding
+        ) {
             viewModel.closeEbookReader()
-        }
-
-        BackHandler(enabled = uiState.isAudiobookDeckExpanded && uiState.activeAudiobook != null) {
-            viewModel.closeAudiobookDeck()
-        }
-
-        BackHandler(enabled = uiState.isPlatterExpanded) {
-            viewModel.closePlatter()
         }
 
         BackHandler(
             enabled = uiState.isSettingsOpen &&
-                uiState.activeReadingBook == null &&
                 !uiState.isPlatterExpanded &&
-                !uiState.isAudiobookDeckExpanded
+                !uiState.isAudiobookDeckExpanded &&
+                !uiState.showWelcomeOnboarding
         ) {
             if (uiState.settingsSection != SettingsSection.OVERVIEW) {
                 viewModel.setSettingsSection(SettingsSection.OVERVIEW)
@@ -378,13 +387,19 @@ fun KissaApp(
         }
 
         BackHandler(
-            enabled = uiState.selectedBookForDetail != null &&
-                uiState.activeReadingBook == null &&
-                !uiState.isPlatterExpanded &&
-                !uiState.isSettingsOpen &&
-                !uiState.isAudiobookDeckExpanded
+            enabled = uiState.isPlatterExpanded &&
+                !uiState.isAudiobookDeckExpanded &&
+                !uiState.showWelcomeOnboarding
         ) {
-            viewModel.dismissBookDetail()
+            viewModel.closePlatter()
+        }
+
+        BackHandler(
+            enabled = uiState.isAudiobookDeckExpanded &&
+                uiState.activeAudiobook != null &&
+                !uiState.showWelcomeOnboarding
+        ) {
+            viewModel.closeAudiobookDeck()
         }
 
         Box(
@@ -396,7 +411,8 @@ fun KissaApp(
                 uiState.isPlatterExpanded ||
                 uiState.activeReadingBook != null ||
                 uiState.isAudiobookDeckExpanded ||
-                uiState.selectedBookForDetail != null
+                uiState.selectedBookForDetail != null ||
+                uiState.showWelcomeOnboarding
             val shellScale by animateFloatAsState(
                 targetValue = if (hasFullScreenOverlay) 0.945f else 1f,
                 animationSpec = spring(
@@ -748,6 +764,63 @@ fun KissaApp(
                 )
             }
 
+            uiState.selectedBookForDetail?.let { detailBook ->
+                BookDetailPage(
+                    book = detailBook,
+                    progress = bookProgressMap[detailBook.id],
+                    isSaved = savedBooks.any { it.id == detailBook.id },
+                    isOffline = detailBook.id in offlineBookIds,
+                    isDownloading = detailBook.id in downloadingBookIds,
+                    isLoadingBook = uiState.isLoadingBookForDetail,
+                    measuredWpm = measuredWpm,
+                    onSelectEdition = { edition ->
+                        viewModel.selectBookEdition(detailBook, edition)
+                    },
+                    onReadEbook = { book ->
+                        viewModel.openEbookInReader(book)
+                    },
+                    onListenAudiobook = { book, chIdx, posMs ->
+                        viewModel.listenToAudiobook(book, chIdx, posMs, openDeckAfter = true)
+                    },
+                    onOpenExternalSample = { book ->
+                        val url = book.externalUrl
+                        if (url.isNullOrBlank()) {
+                            viewModel.showStatusMessage("No preview link available for '${book.title}'")
+                        } else {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }.onFailure {
+                                viewModel.showStatusMessage("Unable to open browser for preview")
+                            }
+                        }
+                    },
+                    onAttachLocalEbook = { book ->
+                        pendingAttachBook = book
+                        attachBookEbookLauncher.launch(
+                            arrayOf(
+                                "application/epub+zip",
+                                "text/plain",
+                                "application/octet-stream"
+                            )
+                        )
+                    },
+                    onAttachLocalAudio = { book ->
+                        pendingAttachBook = book
+                        attachBookAudioLauncher.launch(arrayOf("audio/*"))
+                    },
+                    playlists = uiState.playlists,
+                    pairedPlaylistId = uiState.bookMusicPairings[detailBook.id],
+                    onToggleSave = viewModel::toggleSaveBook,
+                    onToggleOffline = viewModel::toggleOfflineBook,
+                    onToggleFinished = viewModel::setBookFinished,
+                    onPairPlaylist = { plId -> viewModel.setBookPlaylistPairing(detailBook.id, plId) },
+                    onShareBookCard = {
+                        viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
+                    },
+                    onBack = viewModel::dismissBookDetail
+                )
+            }
+
             // Full-screen Editorial E-Book Reader (Shabeki music stays playing undisturbed!)
             AnimatedVisibility(
                 visible = uiState.activeReadingBook != null,
@@ -1084,63 +1157,6 @@ fun KissaApp(
                     onSelectPlaylist = { plId -> viewModel.addTrackToPlaylist(plId, pickerTrack) },
                     onCreateAndAdd = { name -> viewModel.createPlaylist(name, "", pickerTrack) },
                     onDismiss = viewModel::dismissPlaylistPicker
-                )
-            }
-
-            uiState.selectedBookForDetail?.let { detailBook ->
-                BookDetailPage(
-                    book = detailBook,
-                    progress = bookProgressMap[detailBook.id],
-                    isSaved = savedBooks.any { it.id == detailBook.id },
-                    isOffline = detailBook.id in offlineBookIds,
-                    isDownloading = detailBook.id in downloadingBookIds,
-                    isLoadingBook = uiState.isLoadingBookForDetail,
-                    measuredWpm = measuredWpm,
-                    onSelectEdition = { edition ->
-                        viewModel.selectBookEdition(detailBook, edition)
-                    },
-                    onReadEbook = { book ->
-                        viewModel.openEbookInReader(book)
-                    },
-                    onListenAudiobook = { book, chIdx, posMs ->
-                        viewModel.listenToAudiobook(book, chIdx, posMs, openDeckAfter = true)
-                    },
-                    onOpenExternalSample = { book ->
-                        val url = book.externalUrl
-                        if (url.isNullOrBlank()) {
-                            viewModel.showStatusMessage("No preview link available for '${book.title}'")
-                        } else {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }.onFailure {
-                                viewModel.showStatusMessage("Unable to open browser for preview")
-                            }
-                        }
-                    },
-                    onAttachLocalEbook = { book ->
-                        pendingAttachBook = book
-                        attachBookEbookLauncher.launch(
-                            arrayOf(
-                                "application/epub+zip",
-                                "text/plain",
-                                "application/octet-stream"
-                            )
-                        )
-                    },
-                    onAttachLocalAudio = { book ->
-                        pendingAttachBook = book
-                        attachBookAudioLauncher.launch(arrayOf("audio/*"))
-                    },
-                    playlists = uiState.playlists,
-                    pairedPlaylistId = uiState.bookMusicPairings[detailBook.id],
-                    onToggleSave = viewModel::toggleSaveBook,
-                    onToggleOffline = viewModel::toggleOfflineBook,
-                    onToggleFinished = viewModel::setBookFinished,
-                    onPairPlaylist = { plId -> viewModel.setBookPlaylistPairing(detailBook.id, plId) },
-                    onShareBookCard = {
-                        viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
-                    },
-                    onBack = viewModel::dismissBookDetail
                 )
             }
 

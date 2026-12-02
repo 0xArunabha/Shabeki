@@ -204,3 +204,56 @@ class LocalAudioCoverFetcher(
         ): Fetcher = LocalAudioCoverFetcher(context, data)
     }
 }
+
+/**
+ * Resolves symbolic `nd-art://<coverId>` URIs dynamically via [NavidromeProvider]
+ * so signed Subsonic auth URLs are never stored inside `Track` rows or exports.
+ */
+class NavidromeCoverFetcher(
+    private val context: Context,
+    private val httpClient: okhttp3.OkHttpClient,
+    private val navidromeProvider: NavidromeProvider,
+    private val rawUri: String
+) : Fetcher {
+
+    override suspend fun fetch(): FetchResult? {
+        val resolvedUrl = navidromeProvider.resolveCoverArtUrl(rawUri) ?: return null
+        val req = okhttp3.Request.Builder()
+            .url(resolvedUrl)
+            .header("User-Agent", SHABEKI_USER_AGENT)
+            .build()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val bytes = resp.body?.bytes() ?: return@withContext null
+                if (bytes.isEmpty()) return@withContext null
+                val buffer = okio.Buffer().write(bytes)
+                coil.fetch.SourceResult(
+                    source = coil.decode.ImageSource(buffer, context = context),
+                    mimeType = resp.header("Content-Type"),
+                    dataSource = DataSource.NETWORK
+                )
+            }
+        }
+    }
+
+    class UriFactory(
+        private val httpClient: okhttp3.OkHttpClient,
+        private val navidromeProvider: NavidromeProvider
+    ) : Fetcher.Factory<Uri> {
+        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (data.scheme != NavidromeProvider.SYMBOLIC_ART_SCHEME) return null
+            return NavidromeCoverFetcher(options.context, httpClient, navidromeProvider, data.toString())
+        }
+    }
+
+    class StringFactory(
+        private val httpClient: okhttp3.OkHttpClient,
+        private val navidromeProvider: NavidromeProvider
+    ) : Fetcher.Factory<String> {
+        override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (!data.startsWith("${NavidromeProvider.SYMBOLIC_ART_SCHEME}://")) return null
+            return NavidromeCoverFetcher(options.context, httpClient, navidromeProvider, data)
+        }
+    }
+}

@@ -80,6 +80,7 @@ internal class KissaBooksCoordinator(
     private var bookSearchJob: Job? = null
     private var bookDetailJob: Job? = null
     private var openReaderJob: Job? = null
+    private var audiobookLoadJob: Job? = null
     private var dictionaryJob: Job? = null
     private var lastSavedAudioProgressMs: Long = 0L
     private var lastSavedAudioChapterIdx: Int = -1
@@ -1068,7 +1069,8 @@ internal class KissaBooksCoordinator(
             )
         }
 
-        scope.launch {
+        audiobookLoadJob?.cancel()
+        audiobookLoadJob = scope.launch {
             val detailResult = if (book.chapters.isEmpty()) {
                 resolveBookDetailsWithFallback(book)
             } else {
@@ -1154,7 +1156,7 @@ internal class KissaBooksCoordinator(
         listenToAudiobook(book = book, chapterIndex = chapterIndex, positionMs = 0L, openDeckAfter = true)
     }
 
-    fun tryRecoverAudiobookPlayback(failedTrack: Track): Boolean {
+    fun tryRecoverAudiobookPlayback(failedTrack: Track, originalError: String): Boolean {
         if (failedTrack.sourceType != SourceType.AUDIOBOOK) return false
         val book = uiState.value.activeAudiobook ?: return false
         if (failedTrack.catalogNumber != book.id) return false
@@ -1191,6 +1193,8 @@ internal class KissaBooksCoordinator(
                     positionMs = playbackPositionMs.value,
                     openDeckAfter = uiState.value.isAudiobookDeckExpanded
                 )
+            } else {
+                uiState.update { it.copy(statusBanner = originalError) }
             }
         }
         return true

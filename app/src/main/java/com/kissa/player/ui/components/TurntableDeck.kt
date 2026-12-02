@@ -323,7 +323,8 @@ fun TurntableDeck(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
-                        targetState = track?.id ?: "",
+                        targetState = track,
+                        contentKey = { it?.id ?: "" },
                         transitionSpec = {
                             (scaleIn(
                                 initialScale = 0.88f,
@@ -332,15 +333,15 @@ fun TurntableDeck(
                                 (scaleOut(targetScale = 0.92f, animationSpec = tween(180)) + fadeOut(tween(160)))
                         },
                         label = "turntableLabelSwap"
-                    ) { _ ->
+                    ) { renderedTrack ->
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
                             TrackCoverImage(
-                                track = track,
+                                track = renderedTrack,
                                 resolveCoverResId = resolveCoverResId,
-                                contentDescription = track?.album ?: "Record label",
+                                contentDescription = renderedTrack?.album ?: "Record label",
                                 targetSizePx = 420
                             )
 
@@ -367,7 +368,7 @@ fun TurntableDeck(
                                 )
                                 Spacer(modifier = Modifier.weight(1f))
                                 Text(
-                                    text = track?.sideCode?.let { "$it · 33⅓" } ?: "33⅓",
+                                    text = renderedTrack?.sideCode?.let { "$it · 33⅓" } ?: "33⅓",
                                     style = typo.monoMicro.copy(letterSpacing = 0.4.sp),
                                     color = Color(0xFFFEF9F0).copy(alpha = 0.85f),
                                     maxLines = 1,

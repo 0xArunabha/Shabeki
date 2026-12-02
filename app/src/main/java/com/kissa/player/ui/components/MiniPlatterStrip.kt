@@ -203,15 +203,16 @@ fun MiniPlatterStrip(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedContent(
-                targetState = track.id,
+                targetState = track,
+                contentKey = { it.id },
                 transitionSpec = {
                     (scaleIn(initialScale = 0.86f, animationSpec = tween(200)) + fadeIn(tween(200))) togetherWith
                         (scaleOut(targetScale = 0.86f, animationSpec = tween(140)) + fadeOut(tween(140)))
                 },
                 label = "miniDiscSwap"
-            ) { _ ->
+            ) { renderedTrack ->
                 SpinningMiniDisc(
-                    track = track,
+                    track = renderedTrack,
                     isPlaying = isPlaying,
                     resolveCoverResId = resolveCoverResId
                 )
@@ -220,18 +221,20 @@ fun MiniPlatterStrip(
             Spacer(modifier = Modifier.width(10.dp))
 
             AnimatedContent(
-                targetState = track.id,
+                targetState = track,
+                contentKey = { it.id },
                 modifier = Modifier.weight(1f),
                 transitionSpec = {
                     (slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200))) togetherWith
                         (slideOutHorizontally(tween(140)) { -it / 8 } + fadeOut(tween(140)))
                 },
                 label = "miniTrackInfoSwap"
-            ) { _ ->
+            ) { renderedTrack ->
+                val renderedDur = durationMs.coerceAtLeast(renderedTrack.durationMs).coerceAtLeast(1L)
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = stylizeScriptText(track.title),
-                        style = typo.ledgerTitle.forScript(track.title),
+                        text = stylizeScriptText(renderedTrack.title),
+                        style = typo.ledgerTitle.forScript(renderedTrack.title),
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -248,8 +251,8 @@ fun MiniPlatterStrip(
                             )
                         }
                         Text(
-                            text = stylizeScriptText(track.artist),
-                            style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
+                            text = stylizeScriptText(renderedTrack.artist),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(renderedTrack.artist),
                             color = colors.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -257,8 +260,8 @@ fun MiniPlatterStrip(
                         )
                         MiniTimecodeText(
                             positionMsFlow = positionMsFlow,
-                            durationMs = safeDur,
-                            isLiveStream = track.isLiveStream
+                            durationMs = renderedDur,
+                            isLiveStream = renderedTrack.isLiveStream
                         )
                     }
                 }

@@ -233,9 +233,6 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         controller.connect()
         acousticsEngine.refreshOutputDevice()
 
-        controller.onTrackStarted = { track ->
-            musicCoordinator.onActiveTrackChanged(track)
-        }
         readAloudEngine.onPositionUpdated = { bookId, pos ->
             booksCoordinator.handleReadAloudPosition(bookId, pos)
         }
@@ -283,12 +280,25 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             playback
+                .map { snap -> snap.currentTrack?.takeIf { snap.isPlaying } }
+                .distinctUntilChangedBy { it?.id }
+                .collect { playingTrack ->
+                    if (playingTrack != null) {
+                        musicCoordinator.logTrackPlayIfNeeded(playingTrack)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            playback
                 .distinctUntilChangedBy { it.playbackError }
                 .collect { snap ->
                     val err = snap.playbackError
                     if (!err.isNullOrBlank()) {
                         val failedTrack = snap.currentTrack
-                        val recovering = failedTrack?.let { booksCoordinator.tryRecoverAudiobookPlayback(it) } == true
+                        val recovering = failedTrack?.let {
+                            booksCoordinator.tryRecoverAudiobookPlayback(it, err)
+                        } == true
                         if (!recovering) {
                             _uiState.update { it.copy(statusBanner = err) }
                         }

@@ -50,7 +50,8 @@ internal class KissaSettingsCoordinator(
                 currentTab = tab,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
-                isAudiobookDeckExpanded = false
+                isAudiobookDeckExpanded = false,
+                selectedBookForDetail = null
             )
         }
     }
@@ -61,7 +62,8 @@ internal class KissaSettingsCoordinator(
                 activeRoom = room,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
-                isAudiobookDeckExpanded = false
+                isAudiobookDeckExpanded = false,
+                selectedBookForDetail = null
             )
         }
         if (room == ShabekiRoom.DOSTOY &&
@@ -81,7 +83,8 @@ internal class KissaSettingsCoordinator(
                 dostoyTab = tab,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
-                isAudiobookDeckExpanded = false
+                isAudiobookDeckExpanded = false,
+                selectedBookForDetail = null
             )
         }
     }

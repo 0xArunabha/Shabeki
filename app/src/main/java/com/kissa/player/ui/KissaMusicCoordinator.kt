@@ -53,6 +53,7 @@ internal class KissaMusicCoordinator(
     private var lastLoggedTrackId: String? = null
     private var lastScrobbledTrackId: String? = null
     private var ytmSearchJob: Job? = null
+    private var activeTrackJob: Job? = null
 
     @Volatile
     var hasCustomSessionLoaded: Boolean = false
@@ -619,8 +620,10 @@ internal class KissaMusicCoordinator(
             }
         }
 
-        scope.launch {
+        activeTrackJob?.cancel()
+        activeTrackJob = scope.launch {
             val seed = repository.extractAlbumSeedColor(track)
+            if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
                 it.copy(
                     albumSeedColor = seed,
@@ -630,6 +633,7 @@ internal class KissaMusicCoordinator(
             }
 
             repository.readTechnicalTelemetry(track)?.let { tech ->
+                if (playback.value.currentTrack?.id != track.id) return@launch
                 controller.updateCurrentTrackCodec(tech)
                 val parsedSr = Regex("""(\d+(?:\.\d+)?)\s*KHZ""", RegexOption.IGNORE_CASE)
                     .find(tech)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { (it * 1000).toInt() }
@@ -640,6 +644,7 @@ internal class KissaMusicCoordinator(
             }
 
             val loadedLyrics = lyricsRepository.getLyricsResultForTrack(track)
+            if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
                 it.copy(
                     lyrics = loadedLyrics.lines,
@@ -649,8 +654,10 @@ internal class KissaMusicCoordinator(
                 )
             }
         }
+    }
 
-        if (playback.value.isPlaying && lastLoggedTrackId != track.id) {
+    fun logTrackPlayIfNeeded(track: Track) {
+        if (lastLoggedTrackId != track.id) {
             lastLoggedTrackId = track.id
             scope.launch {
                 repository.logListeningSession(track, track.durationMs)

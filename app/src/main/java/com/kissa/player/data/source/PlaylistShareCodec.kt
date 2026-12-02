@@ -196,8 +196,10 @@ object PlaylistShareCodec {
     }
 
     private fun isShareableRemoteUri(raw: String): Boolean {
-        val lower = raw.trim().lowercase(Locale.ROOT)
-        return lower.startsWith("https://") || lower.startsWith("http://")
+        val clean = raw.trim()
+        val lower = clean.lowercase(Locale.ROOT)
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return false
+        return !NavidromeProvider.containsSubsonicAuthParams(clean)
     }
 
     private fun normalizeMatchKey(title: String, artist: String): String =

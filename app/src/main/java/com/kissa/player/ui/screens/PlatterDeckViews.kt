@@ -494,7 +494,8 @@ internal fun MonolithSleeveDeck(
 
             // Heavyweight Cardstock Sleeve with Japanese Obi Strip (animated track change + swipe follow)
             AnimatedContent(
-                targetState = track?.id ?: "",
+                targetState = track,
+                contentKey = { it?.id ?: "" },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
@@ -509,7 +510,7 @@ internal fun MonolithSleeveDeck(
                         (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
                 },
                 label = "sleeveArtworkSwap"
-            ) { _ ->
+            ) { renderedTrack ->
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -519,9 +520,9 @@ internal fun MonolithSleeveDeck(
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                 ) {
                     TrackCoverImage(
-                        track = track,
+                        track = renderedTrack,
                         resolveCoverResId = resolveCoverResId,
-                        contentDescription = track?.album ?: "Album Sleeve"
+                        contentDescription = renderedTrack?.album ?: "Album Sleeve"
                     )
                     Box(
                         modifier = Modifier
@@ -544,7 +545,7 @@ internal fun MonolithSleeveDeck(
                             color = colors.onPrimary
                         )
                         Text(
-                            text = track?.sideCode ?: "A1",
+                            text = renderedTrack?.sideCode ?: "A1",
                             style = typo.monoMicro,
                             color = colors.onPrimary
                         )

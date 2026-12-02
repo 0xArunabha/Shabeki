@@ -30,6 +30,7 @@ import com.kissa.player.data.source.LocalAudioCoverFetcher
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.ModernBooksProvider
+import com.kissa.player.data.source.NavidromeCoverFetcher
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.RadioBrowserProvider
@@ -66,6 +67,8 @@ class KissaApplication : Application(), ImageLoaderFactory {
             .okHttpClient(container.httpClient)
             .components {
                 add(LocalAudioCoverFetcher.Factory(this@KissaApplication))
+                add(NavidromeCoverFetcher.UriFactory(container.httpClient, container.navidromeProvider))
+                add(NavidromeCoverFetcher.StringFactory(container.httpClient, container.navidromeProvider))
             }
             .crossfade(true)
             .build()
@@ -127,6 +130,15 @@ class AppContainer(private val app: Application) {
         canDownloadNow = downloadGate,
         onCacheMutated = { protectedKey ->
             enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
+        },
+        resolveRemoteStreamUrl = { track ->
+            if (track.sourceType == com.kissa.player.data.model.SourceType.NAVIDROME ||
+                track.mediaUri.startsWith("${NavidromeProvider.SYMBOLIC_STREAM_SCHEME}://")
+            ) {
+                navidromeProvider.resolveStreamUri(track)
+            } else {
+                track.mediaUri.takeIf { it.startsWith("http", true) }
+            }
         }
     )
     val bookCacheManager: BookCacheManager = BookCacheManager(
