@@ -285,8 +285,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             playback
                 .distinctUntilChangedBy { it.playbackError }
                 .collect { snap ->
-                    if (!snap.playbackError.isNullOrBlank()) {
-                        _uiState.update { it.copy(statusBanner = snap.playbackError) }
+                    val err = snap.playbackError
+                    if (!err.isNullOrBlank()) {
+                        val failedTrack = snap.currentTrack
+                        val recovering = failedTrack?.let { booksCoordinator.tryRecoverAudiobookPlayback(it) } == true
+                        if (!recovering) {
+                            _uiState.update { it.copy(statusBanner = err) }
+                        }
                     }
                 }
         }

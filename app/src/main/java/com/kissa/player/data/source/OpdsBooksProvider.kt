@@ -111,9 +111,13 @@ class OpdsBooksProvider(
         if (page > 1) {
             val nextTarget = nextMap[feed.id]
                 ?: return BookSearchPage(sourceId, feedLabel, emptyList(), hasMore = false)
-            val bodyRes = executePoliteHttpGet(httpClient, nextTarget, feedLabel)
+            val bodyRes = executePoliteHttpGet(httpClient, nextTarget, feedLabel, callTimeoutSec = 10L)
             val body = bodyRes.getOrNull()
-                ?: return BookSearchPage(sourceId, feedLabel, errorMessage = bodyRes.exceptionOrNull()?.message)
+                ?: return BookSearchPage(
+                    sourceId = sourceId,
+                    sourceName = feedLabel,
+                    errorMessage = formatFeedError(feed, feedLabel, bodyRes.exceptionOrNull(), query.isNotBlank())
+                )
             val parsed = parseFeedResponse(body, nextTarget, feedLabel)
                 ?: return BookSearchPage(sourceId, feedLabel, errorMessage = "Invalid OPDS feed format from $feedLabel")
             if (!parsed.nextUrl.isNullOrBlank()) {
@@ -137,15 +141,19 @@ class OpdsBooksProvider(
             }
         }
 
-        val rootRes = executePoliteHttpGet(httpClient, feed.url, feedLabel)
+        val rootRes = executePoliteHttpGet(httpClient, feed.url, feedLabel, callTimeoutSec = 10L)
         val rootBody = rootRes.getOrNull()
-            ?: return BookSearchPage(sourceId, feedLabel, errorMessage = rootRes.exceptionOrNull()?.message)
+            ?: return BookSearchPage(
+                sourceId = sourceId,
+                sourceName = feedLabel,
+                errorMessage = formatFeedError(feed, feedLabel, rootRes.exceptionOrNull(), query.isNotBlank())
+            )
         val rootParsed = parseFeedResponse(rootBody, feed.url, feedLabel)
             ?: return BookSearchPage(sourceId, feedLabel, errorMessage = "Unrecognized OPDS XML/JSON response from $feedLabel")
 
         var resolvedTemplate = rootParsed.searchTemplateUrl
         if (resolvedTemplate == null && !rootParsed.opdsSearchDescUrl.isNullOrBlank()) {
-            val osBody = executePoliteHttpGet(httpClient, rootParsed.opdsSearchDescUrl, feedLabel).getOrNull()
+            val osBody = executePoliteHttpGet(httpClient, rootParsed.opdsSearchDescUrl, feedLabel, callTimeoutSec = 10L).getOrNull()
             if (osBody != null) {
                 resolvedTemplate = parseOpenSearchTemplate(osBody, rootParsed.opdsSearchDescUrl)
             }
@@ -195,9 +203,13 @@ class OpdsBooksProvider(
         pageCacheKey: String,
         page: Int
     ): BookSearchPage {
-        val bodyRes = executePoliteHttpGet(httpClient, targetUrl, feedLabel)
+        val bodyRes = executePoliteHttpGet(httpClient, targetUrl, feedLabel, callTimeoutSec = 10L)
         val body = bodyRes.getOrNull()
-            ?: return BookSearchPage(sourceId, feedLabel, errorMessage = bodyRes.exceptionOrNull()?.message)
+            ?: return BookSearchPage(
+                sourceId = sourceId,
+                sourceName = feedLabel,
+                errorMessage = formatFeedError(feed, feedLabel, bodyRes.exceptionOrNull(), query.isNotBlank())
+            )
         val parsed = parseFeedResponse(body, targetUrl, feedLabel)
             ?: return BookSearchPage(sourceId, feedLabel, errorMessage = "Invalid OPDS response from $feedLabel")
         val items = if (query.isBlank() || parsed.entries.size >= 3) {
@@ -224,6 +236,19 @@ class OpdsBooksProvider(
         val current = pageNextUrls[key].orEmpty().toMutableMap()
         current[feedId] = nextUrl
         pageNextUrls[key] = current
+    }
+
+    private fun formatFeedError(
+        feed: OpdsFeedConfig,
+        feedLabel: String,
+        err: Throwable?,
+        suppressPresetAuthNoise: Boolean
+    ): String? {
+        if (err is HttpStatusException && (err.code == 401 || err.code == 403)) {
+            if (feed.isPreset && suppressPresetAuthNoise) return null
+            return "$feedLabel OPDS now requires authentication (HTTP ${err.code})."
+        }
+        return err?.message
     }
 
     companion object {
@@ -369,6 +394,7 @@ class OpdsBooksProvider(
             val stableHash = (rawId.ifBlank { "$title|$authors|${primary.url}" }).hashCode().toUInt()
             val id = "opds_$stableHash"
 
+            val finalDesc = description.ifBlank { "$feedLabel OPDS catalog edition (${primary.format})." }
             val editions = sortedAcq.distinctBy { it.format }.map { link ->
                 BookEdition(
                     id = "${id}_${link.format}",
@@ -378,7 +404,11 @@ class OpdsBooksProvider(
                     format = link.format,
                     downloadUrl = link.url,
                     externalUrl = alternateUrl,
-                    language = language
+                    language = language,
+                    bookId = id,
+                    description = finalDesc,
+                    coverUri = coverUri,
+                    yearLabel = year
                 )
             }
 
@@ -387,7 +417,7 @@ class OpdsBooksProvider(
                 title = title,
                 author = authors,
                 mediaType = BookMediaType.EBOOK,
-                description = description.ifBlank { "$feedLabel OPDS catalog edition (${primary.format})." },
+                description = finalDesc,
                 coverUri = coverUri,
                 yearLabel = year,
                 language = language,
@@ -461,14 +491,16 @@ class OpdsBooksProvider(
 
                     val stableHash = (meta.optString("identifier").ifBlank { "$title|$author|$bestUrl" }).hashCode().toUInt()
                     val id = "opds_$stableHash"
+                    val finalDesc = desc.ifBlank { "$feedLabel OPDS 2.0 edition ($bestFmt)." }
+                    val year = meta.optString("published").take(4).ifBlank { "OPDS" }
                     entries += BookItem(
                         id = id,
                         title = title,
                         author = author,
                         mediaType = BookMediaType.EBOOK,
-                        description = desc.ifBlank { "$feedLabel OPDS 2.0 edition ($bestFmt)." },
+                        description = finalDesc,
                         coverUri = coverUri,
-                        yearLabel = meta.optString("published").take(4).ifBlank { "OPDS" },
+                        yearLabel = year,
                         language = language,
                         sourceFormat = bestFmt,
                         downloadUrl = bestUrl,
@@ -482,7 +514,11 @@ class OpdsBooksProvider(
                                 mediaType = BookMediaType.EBOOK,
                                 format = bestFmt,
                                 downloadUrl = bestUrl,
-                                language = language
+                                language = language,
+                                bookId = id,
+                                description = finalDesc,
+                                coverUri = coverUri,
+                                yearLabel = year
                             )
                         )
                     )

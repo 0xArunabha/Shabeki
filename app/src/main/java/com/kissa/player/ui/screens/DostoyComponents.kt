@@ -360,6 +360,7 @@ fun DostoyBookLedgerRow(
                         if (book.totalDurationMs > 0L) append(" · ${formatHoursMinutes(book.totalDurationMs)}")
                     } else {
                         if (book.sourceFormat.isNotBlank()) append(" · ${book.sourceFormat}")
+                        if (book.editions.any { it.mediaType == BookMediaType.AUDIOBOOK }) append(" · AUDIOBOOK")
                         if (book.editions.size > 1) append(" · +${book.editions.size - 1} ED")
                         else if (book.sourceName.isNotBlank()) append(" · ${book.sourceName}")
                         if (book.yearLabel.isNotBlank() && book.yearLabel != "ARCHIVE") append(" · ${book.yearLabel}")

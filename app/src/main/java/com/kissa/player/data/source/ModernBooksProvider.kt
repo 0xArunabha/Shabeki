@@ -155,7 +155,7 @@ class ModernBooksProvider(
         val langQuery = openLibraryLanguageParam(language)
         val fields = "key,title,author_name,first_publish_year,cover_i,ebook_access,language,first_sentence"
         val url = "https://openlibrary.org/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
-        return executePoliteHttpGet(httpClient, url, sourceName).mapCatching { body ->
+        return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 10L).mapCatching { body ->
             parseOpenLibraryWorksArray(
                 root = JSONObject(body),
                 arrayKey = "docs",
@@ -366,15 +366,17 @@ class ModernBooksProvider(
                 val externalUrl = "https://openlibrary.org/works/$workId"
                 val avail = buildAvailabilityNote(ebookAccess)
                 val cover = openLibraryCoverUrl(coverId)
+                val yearStr = if (year > 0) year.toString() else "MODERN"
+                val bookId = "ol_$workId"
 
                 out += BookItem(
-                    id = "ol_$workId",
+                    id = bookId,
                     title = title,
                     author = authors,
                     mediaType = BookMediaType.EBOOK,
                     description = sentence,
                     coverUri = cover,
-                    yearLabel = if (year > 0) year.toString() else "MODERN",
+                    yearLabel = yearStr,
                     language = languageLabel,
                     sourceFormat = "PREVIEW",
                     externalUrl = externalUrl,
@@ -383,14 +385,18 @@ class ModernBooksProvider(
                     sourceName = SOURCE_NAME,
                     editions = listOf(
                         BookEdition(
-                            id = "ol_$workId",
+                            id = bookId,
                             sourceId = SOURCE_ID,
                             sourceName = SOURCE_NAME,
                             mediaType = BookMediaType.EBOOK,
                             format = "PREVIEW",
                             externalUrl = externalUrl,
                             language = languageLabel,
-                            availabilityNote = avail
+                            availabilityNote = avail,
+                            bookId = bookId,
+                            description = sentence,
+                            coverUri = cover,
+                            yearLabel = yearStr
                         )
                     )
                 )

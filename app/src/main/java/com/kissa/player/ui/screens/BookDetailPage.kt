@@ -352,9 +352,15 @@ fun BookDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             book.editions.forEach { edition ->
-                                val selected = edition.sourceId == book.sourceId &&
-                                    edition.format.equals(book.sourceFormat, ignoreCase = true) &&
-                                    edition.downloadUrl == book.downloadUrl
+                                val selected = if (edition.bookId.isNotBlank()) {
+                                    edition.bookId == book.id &&
+                                        edition.mediaType == book.mediaType &&
+                                        edition.format.equals(book.sourceFormat, ignoreCase = true)
+                                } else {
+                                    edition.sourceId == book.sourceId &&
+                                        edition.format.equals(book.sourceFormat, ignoreCase = true) &&
+                                        edition.downloadUrl == book.downloadUrl
+                                }
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))

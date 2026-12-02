@@ -157,22 +157,70 @@ object BookMergeEngine {
             language = normalizeLanguage(book.language),
             fileSizeBytes = book.fileSizeBytes,
             archiveId = book.archiveId,
-            availabilityNote = book.availabilityNote
+            availabilityNote = book.availabilityNote,
+            bookId = book.id,
+            description = book.description,
+            coverUri = book.coverUri,
+            yearLabel = book.yearLabel,
+            chapterCount = book.chapterCount.coerceAtLeast(book.chapters.size),
+            totalDurationMs = book.totalDurationMs,
+            narrator = book.narrator,
+            chapters = book.chapters
         )
-        return (listOf(primary) + book.editions)
-            .distinctBy { "${it.sourceId}|${it.mediaType}|${it.format}|${it.downloadUrl ?: it.archiveId ?: it.id}" }
+        val normalizedChildren = book.editions.map { ed ->
+            val sameEditionTrack = ed.mediaType == book.mediaType &&
+                (ed.sourceId.isBlank() || ed.sourceId == baseSourceId) &&
+                (ed.archiveId == null || book.archiveId == null || ed.archiveId == book.archiveId)
+            ed.copy(
+                bookId = ed.bookId.ifBlank { book.id },
+                description = ed.description.ifBlank { if (sameEditionTrack) book.description else "" },
+                coverUri = ed.coverUri ?: if (sameEditionTrack) book.coverUri else null,
+                yearLabel = ed.yearLabel.ifBlank { book.yearLabel },
+                chapterCount = if (ed.chapterCount > 1 || ed.chapters.isNotEmpty()) {
+                    ed.chapterCount.coerceAtLeast(ed.chapters.size)
+                } else if (sameEditionTrack) {
+                    book.chapterCount.coerceAtLeast(book.chapters.size)
+                } else {
+                    1
+                },
+                totalDurationMs = if (ed.totalDurationMs > 0L) ed.totalDurationMs else if (sameEditionTrack) book.totalDurationMs else 0L,
+                narrator = ed.narrator.ifBlank { if (sameEditionTrack) book.narrator else "" },
+                chapters = if (ed.chapters.isNotEmpty()) ed.chapters else if (sameEditionTrack) book.chapters else emptyList()
+            )
+        }
+        return (listOf(primary) + normalizedChildren)
+            .sortedWith(
+                compareByDescending<BookEdition> { it.chapters.size }
+                    .thenByDescending { it.fileSizeBytes }
+            )
+            .distinctBy { "${it.sourceId}|${it.mediaType}|${it.format}|${it.archiveId.orEmpty()}|${it.downloadUrl ?: it.bookId.ifBlank { it.id }}" }
     }
 
     fun selectEdition(book: BookItem, edition: BookEdition): BookItem {
+        val nextId = edition.bookId.ifBlank { book.id }
+        val sameIdentity = nextId == book.id && edition.mediaType == book.mediaType
         return book.copy(
+            id = nextId,
             mediaType = edition.mediaType,
             sourceFormat = edition.format,
             downloadUrl = edition.downloadUrl,
+            localFilePath = if (sameIdentity) book.localFilePath else null,
             externalUrl = edition.externalUrl ?: book.externalUrl,
             archiveId = edition.archiveId,
             language = edition.language.ifBlank { book.language },
-            fileSizeBytes = if (edition.fileSizeBytes > 0L) edition.fileSizeBytes else book.fileSizeBytes,
+            fileSizeBytes = if (edition.fileSizeBytes > 0L) edition.fileSizeBytes else 0L,
             availabilityNote = edition.availabilityNote,
+            description = edition.description.ifBlank { book.description },
+            coverUri = edition.coverUri ?: book.coverUri,
+            yearLabel = edition.yearLabel.ifBlank { book.yearLabel },
+            chapterCount = if (edition.mediaType == BookMediaType.AUDIOBOOK) {
+                edition.chapterCount.coerceAtLeast(edition.chapters.size).coerceAtLeast(1)
+            } else {
+                1
+            },
+            totalDurationMs = if (edition.mediaType == BookMediaType.AUDIOBOOK) edition.totalDurationMs else 0L,
+            narrator = if (edition.mediaType == BookMediaType.AUDIOBOOK) edition.narrator else "",
+            chapters = if (edition.mediaType == BookMediaType.AUDIOBOOK) edition.chapters else emptyList(),
             sourceId = edition.sourceId,
             sourceName = edition.sourceName
         )
@@ -207,12 +255,13 @@ object BookMergeEngine {
                         preferAudio = preferAudio
                     )
                 }.thenByDescending { sourcePriorityRank(it.sourceId.ifBlank { inferSourceId(it.id) }) }
+                    .thenByDescending { it.chapters.size }
                     .thenByDescending { it.description.length }
             )
 
             val winner = sortedCandidates.first()
             val allEditions = sortedCandidates.flatMap(::bookToEditions)
-                .distinctBy { "${it.sourceId}|${it.mediaType}|${it.format}|${it.downloadUrl ?: it.archiveId ?: it.id}" }
+                .distinctBy { "${it.sourceId}|${it.mediaType}|${it.format}|${it.archiveId.orEmpty()}|${it.downloadUrl ?: it.bookId.ifBlank { it.id }}" }
                 .sortedWith(
                     compareByDescending<BookEdition> { ed ->
                         formatPriorityRank(
@@ -222,6 +271,7 @@ object BookMergeEngine {
                             preferAudio = preferAudio
                         )
                     }.thenByDescending { sourcePriorityRank(it.sourceId) }
+                        .thenByDescending { it.chapters.size }
                 )
 
             val bestDesc = sortedCandidates
@@ -234,9 +284,6 @@ object BookMergeEngine {
                 it.yearLabel.isNotBlank() && it.yearLabel != "ARCHIVE" && it.yearLabel != "MODERN"
             }?.yearLabel ?: winner.yearLabel
             val bestWords = sortedCandidates.maxOfOrNull { it.wordCountEstimate } ?: 0
-            val bestDuration = sortedCandidates.maxOfOrNull { it.totalDurationMs } ?: 0L
-            val bestNarrator = sortedCandidates.firstOrNull { it.narrator.isNotBlank() }?.narrator.orEmpty()
-            val bestChapters = sortedCandidates.firstOrNull { it.chapters.isNotEmpty() }?.chapters ?: winner.chapters
             val bestExternal = sortedCandidates.firstNotNullOfOrNull { it.externalUrl?.takeIf(String::isNotBlank) }
 
             winner.copy(
@@ -245,9 +292,6 @@ object BookMergeEngine {
                 yearLabel = bestYear,
                 language = normalizeLanguage(winner.language),
                 wordCountEstimate = bestWords,
-                totalDurationMs = if (winner.totalDurationMs > 0L) winner.totalDurationMs else bestDuration,
-                narrator = if (winner.narrator.isNotBlank()) winner.narrator else bestNarrator,
-                chapters = if (winner.chapters.isNotEmpty()) winner.chapters else bestChapters,
                 externalUrl = winner.externalUrl ?: bestExternal,
                 sourceId = winner.sourceId.ifBlank { inferSourceId(winner.id) },
                 sourceName = winner.sourceName.ifBlank { inferSourceName(inferSourceId(winner.id)) },

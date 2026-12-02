@@ -56,7 +56,7 @@ class LibriVoxProvider(
         val titleUrl = "https://librivox.org/api/feed/audiobooks" +
             "?title=$encodedTitle&extended=1&format=json&limit=$pageSize&offset=$offset"
 
-        val titleRes = executePoliteHttpGet(httpClient, titleUrl, sourceName)
+        val titleRes = executePoliteHttpGet(httpClient, titleUrl, sourceName, callTimeoutSec = 10L)
         var items = titleRes.getOrNull()?.let { body ->
             runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
         }.orEmpty()
@@ -68,7 +68,7 @@ class LibriVoxProvider(
             val encodedAuthor = URLEncoder.encode(authorToken, "UTF-8")
             val authorUrl = "https://librivox.org/api/feed/audiobooks" +
                 "?author=$encodedAuthor&extended=1&format=json&limit=$pageSize&offset=0"
-            val authorRes = executePoliteHttpGet(httpClient, authorUrl, sourceName)
+            val authorRes = executePoliteHttpGet(httpClient, authorUrl, sourceName, callTimeoutSec = 10L)
             val authorItems = authorRes.getOrNull()?.let { body ->
                 runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
             }.orEmpty()
@@ -191,13 +191,14 @@ class LibriVoxProvider(
             val external = rssUrl ?: obj.optString("url_librivox").takeIf { it.startsWith("http") }
                 ?: iarchiveUrl.takeIf { it.startsWith("http") }
 
+            val finalDesc = desc.ifBlank { "LibriVox volunteer-recorded public-domain audiobook." }
             return BookItem(
                 id = id,
                 archiveId = archiveId,
                 title = title,
                 author = authors,
                 mediaType = BookMediaType.AUDIOBOOK,
-                description = desc.ifBlank { "LibriVox volunteer-recorded public-domain audiobook." },
+                description = finalDesc,
                 coverUri = coverUri,
                 yearLabel = year,
                 language = lang,
@@ -220,7 +221,15 @@ class LibriVoxProvider(
                         downloadUrl = primaryDownload,
                         externalUrl = external,
                         language = lang,
-                        archiveId = archiveId
+                        archiveId = archiveId,
+                        bookId = id,
+                        description = finalDesc,
+                        coverUri = coverUri,
+                        yearLabel = year,
+                        chapterCount = sectionCount,
+                        totalDurationMs = totalDurationMs,
+                        narrator = narrator,
+                        chapters = chapters
                     )
                 )
             )
