@@ -68,6 +68,8 @@ import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
 
 /** Portrait folio cover art renderer with a calm book-spine fallback when cover is absent. */
@@ -263,28 +265,15 @@ fun DostoyBookCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = book.title,
-            style = if (com.kissa.player.ui.reader.containsBengaliScript(book.title)) {
-                typo.ledgerTitle.copy(
-                    fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp
-                )
-            } else {
-                typo.ledgerTitle.copy(fontSize = 13.5.sp)
-            },
+            text = stylizeScriptText(book.title),
+            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(book.title),
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = book.author,
-            style = if (com.kissa.player.ui.reader.containsBengaliScript(book.author)) {
-                typo.body.copy(fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily, fontSize = 12.sp)
-            } else {
-                typo.body.copy(fontSize = 12.sp)
-            },
+            text = stylizeScriptText(book.author),
+            style = typo.body.copy(fontSize = 12.sp).forScript(book.author),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -351,23 +340,15 @@ fun DostoyBookLedgerRow(
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = book.title,
-                    style = if (com.kissa.player.ui.reader.containsBengaliScript(book.title)) {
-                        typo.ledgerTitle.copy(fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily)
-                    } else {
-                        typo.ledgerTitle
-                    },
+                    text = stylizeScriptText(book.title),
+                    style = typo.ledgerTitle.forScript(book.title),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = book.author,
-                    style = if (com.kissa.player.ui.reader.containsBengaliScript(book.author)) {
-                        typo.body.copy(fontFamily = com.kissa.player.ui.theme.HindSiliguriFamily, fontSize = 12.sp)
-                    } else {
-                        typo.body.copy(fontSize = 12.sp)
-                    },
+                    text = stylizeScriptText(book.author),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(book.author),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -499,23 +480,24 @@ fun BookEditionSheet(
                             color = colors.primary
                         )
                         Text(
-                            text = book.title,
-                            style = typo.trackHeadline.copy(fontSize = 21.sp, lineHeight = 26.sp),
+                            text = stylizeScriptText(book.title, useSerif = true),
+                            style = typo.trackHeadline.forScript(book.title, useSerif = true),
                             color = colors.onSurface,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = book.author,
-                            style = typo.bodyMedium,
+                            text = stylizeScriptText(book.author),
+                            style = typo.bodyMedium.forScript(book.author),
                             color = colors.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (book.narrator.isNotBlank()) {
+                            val readBy = "Read by ${book.narrator}"
                             Text(
-                                text = "Read by ${book.narrator}",
-                                style = typo.body.copy(fontSize = 12.sp, fontStyle = FontStyle.Italic),
+                                text = stylizeScriptText(readBy),
+                                style = typo.body.copy(fontSize = 12.sp, fontStyle = FontStyle.Italic).forScript(readBy),
                                 color = colors.secondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -603,7 +585,7 @@ fun BookEditionSheet(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "READ SAMPLE / BORROW",
-                                    style = typo.monoBold,
+                                    style = typo.uiMicro,
                                     color = if (hasSampleUrl) colors.onPrimary else colors.onSurfaceVariant
                                 )
                             }
@@ -719,7 +701,7 @@ fun BookEditionSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("LOADING EDITION...", style = typo.monoBold, color = colors.onPrimary)
+                                Text("LOADING EDITION...", style = typo.uiMicro, color = colors.onPrimary)
                             } else {
                                 Icon(
                                     imageVector = if (book.mediaType == BookMediaType.EBOOK) {
@@ -739,7 +721,7 @@ fun BookEditionSheet(
                                         hasProgress -> "RESUME CH. ${(progress?.chapterIndex ?: 0) + 1}"
                                         else -> "LISTEN CHAPTER 1"
                                     },
-                                    style = typo.monoBold,
+                                    style = typo.uiMicro,
                                     color = colors.onPrimary
                                 )
                             }
@@ -807,10 +789,10 @@ fun BookEditionSheet(
             if (book.description.isNotBlank()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("EDITION NOTES", style = typo.monoMicro, color = colors.outline)
+                        Text("EDITION NOTES", style = typo.uiMicro, color = colors.outline)
                         Text(
-                            text = book.description,
-                            style = typo.body,
+                            text = stylizeScriptText(book.description),
+                            style = typo.body.forScript(book.description),
                             color = colors.onSurfaceVariant,
                             maxLines = 6,
                             overflow = TextOverflow.Ellipsis
@@ -825,7 +807,7 @@ fun BookEditionSheet(
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "CHAPTERS (${book.chapters.size})",
-                        style = typo.monoBold,
+                        style = typo.uiMicro,
                         color = colors.primary
                     )
                 }
@@ -871,10 +853,10 @@ fun AudiobookChapterRow(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = chapter.title,
+                    text = stylizeScriptText(chapter.title),
                     style = typo.ledgerTitle.copy(
                         fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
-                    ),
+                    ).forScript(chapter.title),
                     color = if (isCurrent) colors.primary else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

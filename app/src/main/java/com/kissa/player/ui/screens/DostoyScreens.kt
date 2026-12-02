@@ -70,6 +70,8 @@ import com.kissa.player.data.model.ShelfFilter
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
 
 private data class LiteraryTopic(
@@ -232,7 +234,7 @@ private fun DostoyDeskScreen(
                     )
                     Text(
                         text = "Continue reading & curated picks",
-                        style = typo.body.copy(fontSize = 13.sp),
+                        style = typo.body,
                         color = colors.onSurfaceVariant
                     )
                 }
@@ -301,17 +303,17 @@ private fun DostoyDeskScreen(
                                 }
                             }
                         }
-                        Text(stateTag, style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.primary)
+                        Text(stateTag, style = typo.uiMicro, color = colors.primary)
                         Text(
-                            text = recentResumeBook.title,
-                            style = typo.ledgerTitle,
+                            text = stylizeScriptText(recentResumeBook.title),
+                            style = typo.ledgerTitle.forScript(recentResumeBook.title),
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = recentResumeBook.author,
-                            style = typo.body.copy(fontSize = 12.sp),
+                            text = stylizeScriptText(recentResumeBook.author),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(recentResumeBook.author),
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -365,7 +367,7 @@ private fun DostoyDeskScreen(
                         )
                         Text(
                             text = topic.title,
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = colors.onSurface,
                             maxLines = 1,
                             softWrap = false
@@ -511,7 +513,7 @@ private fun DostoyCatalogScreen(
             )
             Text(
                 text = "Find e-books, audiobooks & modern titles",
-                style = typo.body.copy(fontSize = 13.sp),
+                style = typo.body,
                 color = colors.onSurfaceVariant
             )
         }
@@ -567,7 +569,7 @@ private fun DostoyCatalogScreen(
                 ) {
                     Text(
                         text = "FIND",
-                        style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                        style = typo.uiMicro,
                         color = colors.onPrimary
                     )
                 }
@@ -610,8 +612,8 @@ private fun DostoyCatalogScreen(
                 ) {
                     Text(
                         text = tab.label.uppercase(),
-                        style = typo.monoMicro.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        style = typo.uiMicro.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
                         color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         maxLines = 1,
@@ -635,7 +637,7 @@ private fun DostoyCatalogScreen(
                     item {
                         Text(
                             text = "MODERN ESSENTIALS (${modernBooks.size})",
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = colors.primary
                         )
                     }
@@ -687,7 +689,7 @@ private fun DostoyCatalogScreen(
                                                 .clip(CircleShape)
                                                 .background(topic.tint)
                                         )
-                                        Text(topic.tag, style = typo.monoMicro, color = colors.onSurfaceVariant, maxLines = 1)
+                                        Text(topic.tag, style = typo.uiMicro, color = colors.onSurfaceVariant, maxLines = 1)
                                     }
                                     KissaLedgerDivider()
                                     Text(
@@ -729,7 +731,7 @@ private fun DostoyCatalogScreen(
                                 .clickable(onClick = onSubmitSearch)
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Text("RETRY SEARCH", style = typo.monoBold, color = colors.onPrimary)
+                            Text("RETRY SEARCH", style = typo.uiMicro, color = colors.onPrimary)
                         }
                     }
                 }
@@ -742,7 +744,7 @@ private fun DostoyCatalogScreen(
                             } else {
                                 "PLAYABLE & READABLE (${results.size})"
                             },
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = colors.primary
                         )
                     }
@@ -765,7 +767,7 @@ private fun DostoyCatalogScreen(
                         Spacer(Modifier.height(if (results.isNotEmpty()) 6.dp else 0.dp))
                         Text(
                             text = "MODERN & LIBRARY CATALOG (${modernResults.size})",
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = colors.outline
                         )
                     }
@@ -838,7 +840,7 @@ private fun DostoyShelfScreen(
                 )
                 Text(
                     text = "Offline books & reading progress",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    style = typo.body,
                     color = colors.onSurfaceVariant
                 )
             }
@@ -938,7 +940,7 @@ private fun DostoyShelfScreen(
                 ) {
                     Text(
                         text = "SORT SHELF BY",
-                        style = typo.monoBold.copy(fontSize = 12.sp),
+                        style = typo.uiMicro,
                         color = colors.outline,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                     )
@@ -948,7 +950,7 @@ private fun DostoyShelfScreen(
                             text = {
                                 Text(
                                     text = sortOpt.label,
-                                    style = typo.body.copy(fontSize = 13.sp),
+                                    style = typo.body,
                                     color = if (active) colors.primary else colors.onSurface
                                 )
                             },
@@ -1003,7 +1005,7 @@ private fun DostoyShelfScreen(
                                     .clickable(onClick = onBrowseCatalog)
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text("OPEN CATALOG", style = typo.monoBold, color = colors.onPrimary)
+                                Text("OPEN CATALOG", style = typo.uiMicro, color = colors.onPrimary)
                             }
                             Box(
                                 modifier = Modifier
@@ -1012,7 +1014,7 @@ private fun DostoyShelfScreen(
                                     .clickable(onClick = onImportLocalBook)
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text("IMPORT FILE", style = typo.monoBold, color = colors.onSurface)
+                                Text("IMPORT FILE", style = typo.uiMicro, color = colors.onSurface)
                             }
                         }
                     }
@@ -1069,10 +1071,10 @@ private fun DostoyShelfHeader(
         verticalAlignment = Alignment.Bottom
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = eyebrow, style = typo.monoMicro, color = colors.outline)
+            Text(text = eyebrow, style = typo.uiMicro, color = colors.outline)
             Text(
-                text = title,
-                style = typo.editorialSubhead.copy(fontSize = 20.sp),
+                text = stylizeScriptText(title, useSerif = true),
+                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(title, useSerif = true),
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1085,7 +1087,7 @@ private fun DostoyShelfHeader(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = actionLabel, style = typo.monoBold, color = colors.primary)
+            Text(text = actionLabel, style = typo.uiMicro, color = colors.primary)
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,

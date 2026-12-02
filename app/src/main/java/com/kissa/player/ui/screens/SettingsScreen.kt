@@ -77,6 +77,8 @@ import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 
 private val AUDIOBOOK_SPEEDS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -339,7 +341,7 @@ private fun SettingsOverviewBody(
                 Text("Settings", style = typo.crateDisplay, color = colors.onSurface)
                 Text(
                     text = "One quiet place for audio, books & backups",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    style = typo.body,
                     color = colors.onSurfaceVariant
                 )
             }
@@ -454,7 +456,7 @@ private fun SettingsOverviewBody(
                         Text("Shared Sleep Timer · $rem", style = typo.body.copy(fontSize = 12.sp), color = colors.primary)
                         Text(
                             text = "TURN OFF",
-                            style = typo.monoBold.copy(fontSize = 12.sp),
+                            style = typo.uiMicro,
                             color = colors.error,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -510,7 +512,7 @@ private fun SettingsHubRow(
             ) {
                 Text(
                     text = badge,
-                    style = typo.monoBold.copy(fontSize = 12.sp),
+                    style = typo.uiMicro,
                     color = colors.primary
                 )
             }
@@ -565,13 +567,13 @@ private fun SettingsReaderBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("READING LOG", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                    Text("READING LOG", style = typo.uiMicro, color = colors.onSurface)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("PACE · $measuredWpm WPM", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.primary)
+                        Text("PACE · $measuredWpm WPM", style = typo.monoMicro, color = colors.primary)
                         if (measuredWpm != 220) {
                             Text(
                                 text = "RESET",
-                                style = typo.monoBold.copy(fontSize = 12.sp),
+                                style = typo.uiMicro,
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -596,8 +598,8 @@ private fun SettingsReaderBody(
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(label, style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.outline)
-                            Text(value, style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                            Text(label, style = typo.uiMicro, color = colors.outline)
+                            Text(value, style = typo.monoBold, color = colors.onSurface)
                         }
                     }
                 }
@@ -660,7 +662,7 @@ private fun SettingsReaderBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("BOOK TYPOGRAPHY", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                    Text("BOOK TYPOGRAPHY", style = typo.uiMicro, color = colors.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             modifier = Modifier
@@ -696,7 +698,7 @@ private fun SettingsReaderBody(
                     lineHeight = (readerFontSizeSp * 1.48f).sp,
                     color = colors.onSurface
                 )
-                Text("READER PAGE FINISH", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.outline)
+                Text("READER PAGE FINISH", style = typo.uiMicro, color = colors.outline)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ReaderSurfaceTheme.entries.forEach { theme ->
                         val selected = theme == readerTheme
@@ -732,8 +734,8 @@ private fun SettingsReaderBody(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("AUDIOBOOK SPEED", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
-                    Text("${audiobookSpeed}×", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.primary)
+                    Text("AUDIOBOOK SPEED", style = typo.uiMicro, color = colors.onSurface)
+                    Text("${audiobookSpeed}×", style = typo.monoBold, color = colors.primary)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AUDIOBOOK_SPEEDS.forEach { sp ->
@@ -755,7 +757,7 @@ private fun SettingsReaderBody(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Outlined.Timer, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                        Text("SLEEP TIMER", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                        Text("SLEEP TIMER", style = typo.uiMicro, color = colors.onSurface)
                     }
                     val remainingLabel = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
                         "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
@@ -820,7 +822,7 @@ private fun SettingsDownloadsBody(
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("LIBRARY INDEX", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                        Text("LIBRARY INDEX", style = typo.uiMicro, color = colors.onSurface)
                         Text(
                             text = "$totalLibraryCount tracks ($localCount local · $hiResCount hi-res · $ytmCount YTM)",
                             style = typo.body.copy(fontSize = 12.sp),
@@ -838,7 +840,7 @@ private fun SettingsDownloadsBody(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                            Text("RESCAN", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.primary)
+                            Text("RESCAN", style = typo.uiMicro, color = colors.primary)
                         }
                     }
                 }
@@ -866,7 +868,7 @@ private fun SettingsDownloadsBody(
                                 cacheExpanded = !cacheExpanded
                             }
                     ) {
-                        Text("YT MUSIC OFFLINE CACHE", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                        Text("YT MUSIC OFFLINE CACHE", style = typo.uiMicro, color = colors.onSurface)
                         Text(
                             text = "${cacheSummary.cachedCount} tracks · ${String.format(java.util.Locale.US, "%.1f", usedMb)} MB / ${limitMb.toInt()} MB",
                             style = typo.body.copy(fontSize = 12.sp),
@@ -900,7 +902,7 @@ private fun SettingsDownloadsBody(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Outlined.DeleteSweep, contentDescription = null, tint = if (cacheSummary.cachedCount > 0) colors.primary else colors.outline, modifier = Modifier.size(16.dp))
-                            Text("CLEAR", style = typo.monoBold.copy(fontSize = 12.sp), color = if (cacheSummary.cachedCount > 0) colors.primary else colors.outline)
+                            Text("CLEAR", style = typo.uiMicro, color = if (cacheSummary.cachedCount > 0) colors.primary else colors.outline)
                         }
                     }
                 }
@@ -917,10 +919,17 @@ private fun SettingsDownloadsBody(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.title, style = typo.ledgerTitle, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        text = "${item.artist} · ${item.codecLabel} · ${String.format(java.util.Locale.US, "%.2f", sizeMb)} MB",
-                                        style = typo.body.copy(fontSize = 12.sp),
+                                        text = stylizeScriptText(item.title),
+                                        style = typo.ledgerTitle.forScript(item.title),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val cachedMeta = "${item.artist} · ${item.codecLabel} · ${String.format(java.util.Locale.US, "%.2f", sizeMb)} MB"
+                                    Text(
+                                        text = stylizeScriptText(cachedMeta),
+                                        style = typo.body.copy(fontSize = 12.sp).forScript(cachedMeta),
                                         color = colors.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -955,7 +964,7 @@ private fun SettingsDownloadsBody(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("OFFLINE BOOKS & CHAPTERS", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                    Text("OFFLINE BOOKS & CHAPTERS", style = typo.uiMicro, color = colors.onSurface)
                     Text(
                         text = String.format(java.util.Locale.US, "%.1f MB cached locally", bookMb),
                         style = typo.body.copy(fontSize = 12.sp),
@@ -972,7 +981,7 @@ private fun SettingsDownloadsBody(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
-                    Text("CLEAR", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.error)
+                    Text("CLEAR", style = typo.uiMicro, color = colors.error)
                 }
             }
         }
@@ -1004,10 +1013,10 @@ private fun SettingsBackupBody(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("SHABEKI JSON BACKUP", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                Text("SHABEKI JSON BACKUP", style = typo.uiMicro, color = colors.onSurface)
                 Text(
                     text = "$playlistCount playlists · $favoriteCount favorites · $logsCount listening logs, plus saved books, reading positions, highlights and notes.",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    style = typo.body,
                     color = colors.onSurfaceVariant
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1024,7 +1033,7 @@ private fun SettingsBackupBody(
                     ) {
                         Icon(Icons.Outlined.FileUpload, contentDescription = null, tint = colors.primary, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("EXPORT JSON", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.primary)
+                        Text("EXPORT JSON", style = typo.uiMicro, color = colors.primary)
                     }
                     Row(
                         modifier = Modifier
@@ -1038,7 +1047,7 @@ private fun SettingsBackupBody(
                     ) {
                         Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("IMPORT JSON", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                        Text("IMPORT JSON", style = typo.uiMicro, color = colors.onSurface)
                     }
                 }
             }
@@ -1052,7 +1061,7 @@ private fun SettingsBackupBody(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("ANDROID PHONE BACKUP", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
+                Text("ANDROID PHONE BACKUP", style = typo.uiMicro, color = colors.onSurface)
                 Text(
                     text = "Android cloud backup keeps playlists, reading progress, highlights, and settings. Large downloaded audio and book files stay excluded because of Google's 25 MB quota, while cable phone-to-phone transfer carries everything.",
                     style = typo.body.copy(fontSize = 12.sp),
@@ -1092,7 +1101,7 @@ private fun SettingsAboutBody() {
                 )
                 Text(
                     text = "Quiet Paper & Ceramic audio player, EPUB/TXT reader, and audiobook desk.",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    style = typo.body,
                     color = colors.onSurfaceVariant
                 )
             }
@@ -1108,7 +1117,7 @@ private fun SettingsAboutBody() {
             ) {
                 Text(
                     text = "FONT LICENCES (SIL OFL 1.1)",
-                    style = typo.monoBold.copy(fontSize = 12.sp),
+                    style = typo.uiMicro,
                     color = colors.outline,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
@@ -1149,7 +1158,7 @@ private fun SettingsAboutBody() {
             },
             confirmButton = {
                 TextButton(onClick = { inspectingLicense = null }) {
-                    Text("CLOSE", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.primary)
+                    Text("CLOSE", style = typo.uiMicro, color = colors.primary)
                 }
             }
         )

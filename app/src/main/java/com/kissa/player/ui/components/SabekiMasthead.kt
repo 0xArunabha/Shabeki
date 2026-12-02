@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.SabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 
 private fun SabekiRoom.displayTitle(): String = when (this) {
     SabekiRoom.MUSIC -> "Music"
@@ -112,8 +114,8 @@ fun SabekiMasthead(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = activeAudioLabel,
-                                style = typo.monoMicro.copy(fontSize = 12.sp),
+                                text = stylizeScriptText(activeAudioLabel),
+                                style = typo.uiMicro.forScript(activeAudioLabel),
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

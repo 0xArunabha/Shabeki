@@ -89,6 +89,8 @@ import com.kissa.player.ui.components.TurntableDeck
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -190,7 +192,7 @@ fun PlatterScreen(
                 )
                 Text(
                     text = "PLATTER · NOW PLAYING",
-                    style = typo.monoBold.copy(fontSize = 12.sp),
+                    style = typo.uiMicro,
                     color = colors.primary,
                     maxLines = 1
                 )
@@ -244,7 +246,7 @@ fun PlatterScreen(
             ) {
                 Text(
                     text = statusBanner.orEmpty(),
-                    style = typo.monoMicro,
+                    style = typo.uiMicro,
                     color = colors.onPrimaryContainer,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -303,9 +305,10 @@ fun PlatterScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val trackTitle = track?.title ?: "No Track Loaded"
                 Text(
-                    text = track?.title ?: "No Track Loaded",
-                    style = typo.trackHeadline,
+                    text = stylizeScriptText(trackTitle, useSerif = true),
+                    style = typo.trackHeadline.forScript(trackTitle, useSerif = true),
                     color = colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -317,9 +320,10 @@ fun PlatterScreen(
                 } else {
                     "Shabeki Quartet · FLAC"
                 }
+                val fullArtistLine = artistLine + if (playback.isBuffering && track?.sourceType != SourceType.LOCAL) " · Buffering" else ""
                 Text(
-                    text = artistLine + if (playback.isBuffering && track?.sourceType != SourceType.LOCAL) " · Buffering" else "",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    text = stylizeScriptText(fullArtistLine),
+                    style = typo.body.forScript(fullArtistLine),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -438,7 +442,7 @@ fun PlatterScreen(
         ) {
             Text(
                 text = "MORE",
-                style = typo.monoBold.copy(fontSize = 12.sp),
+                style = typo.uiMicro,
                 color = colors.outline,
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
@@ -511,7 +515,7 @@ fun PlatterScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Sleep Timer", style = typo.editorialSubhead, color = colors.onSurface)
-                Text("Shared with Read Aloud and audiobooks", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                Text("Shared with Read Aloud and audiobooks", style = typo.body, color = colors.onSurfaceVariant)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -799,13 +803,14 @@ private fun MonolithSleeveDeck(
         ) {
             Text(
                 text = "SLEEVE LYRICS",
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.primary
             )
             Spacer(modifier = Modifier.height(2.dp))
+            val sleeveLine = activeLine?.text ?: (track?.linerNote?.ifBlank { "Pure instrumental pressing" } ?: "Tap to open liner notes")
             Text(
-                text = activeLine?.text ?: (track?.linerNote?.ifBlank { "Pure instrumental pressing" } ?: "Tap to open liner notes"),
-                style = typo.editorialSubhead.copy(fontSize = 14.sp, fontStyle = FontStyle.Italic),
+                text = stylizeScriptText(sleeveLine, useSerif = true),
+                style = typo.editorialSubhead.copy(fontSize = 15.sp, fontStyle = FontStyle.Italic).forScript(sleeveLine, useSerif = true),
                 color = colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

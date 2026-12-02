@@ -54,6 +54,8 @@ import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
 
 private val RADIO_STATION_WASHES = listOf(
@@ -147,7 +149,7 @@ fun LoungeScreen(
                 )
                 Text(
                     text = "Music, live radio & recent plays",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    style = typo.body,
                     color = colors.onSurfaceVariant
                 )
             }
@@ -201,7 +203,7 @@ fun LoungeScreen(
                     ) {
                         Text(
                             text = "ALLOW",
-                            style = typo.monoBold,
+                            style = typo.uiMicro,
                             color = colors.onPrimary
                         )
                     }
@@ -249,19 +251,20 @@ fun LoungeScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "STAGE ON PLATTER",
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = colors.primary
                         )
                         Text(
-                            text = idleStarterTrack.title,
-                            style = typo.ledgerTitle,
+                            text = stylizeScriptText(idleStarterTrack.title),
+                            style = typo.ledgerTitle.forScript(idleStarterTrack.title),
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val starterMeta = "${idleStarterTrack.artist} · ${idleStarterTrack.codecLabel}"
                         Text(
-                            text = "${idleStarterTrack.artist} · ${idleStarterTrack.codecLabel}",
-                            style = typo.body.copy(fontSize = 12.sp),
+                            text = stylizeScriptText(starterMeta),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(starterMeta),
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -514,7 +517,7 @@ private fun RadioStationSleeveCard(
             ) {
                 Text(
                     text = networkLabel,
-                    style = typo.monoMicro,
+                    style = typo.uiMicro,
                     color = Color.White.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -529,8 +532,8 @@ private fun RadioStationSleeveCard(
             }
             Column {
                 Text(
-                    text = shortTitle,
-                    style = typo.editorialSubhead.copy(fontSize = 18.sp),
+                    text = stylizeScriptText(shortTitle, useSerif = true),
+                    style = typo.editorialSubhead.copy(fontSize = 18.sp).forScript(shortTitle, useSerif = true),
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -545,15 +548,15 @@ private fun RadioStationSleeveCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = station.title,
-            style = typo.ledgerTitle.copy(fontSize = 14.sp),
+            text = stylizeScriptText(station.title),
+            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(station.title),
             color = if (isActive) colors.primary else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = station.artist,
-            style = typo.body.copy(fontSize = 12.sp),
+            text = stylizeScriptText(station.artist),
+            style = typo.body.copy(fontSize = 12.sp).forScript(station.artist),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -581,12 +584,12 @@ private fun LoungeShelfHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = eyebrow,
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.outline
             )
             Text(
-                text = title,
-                style = typo.editorialSubhead.copy(fontSize = 20.sp),
+                text = stylizeScriptText(title, useSerif = true),
+                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(title, useSerif = true),
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -601,7 +604,7 @@ private fun LoungeShelfHeader(
         ) {
             Text(
                 text = actionLabel,
-                style = typo.monoBold,
+                style = typo.uiMicro,
                 color = colors.primary
             )
             Icon(
@@ -664,15 +667,15 @@ private fun SquareTrackCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = track.title,
-            style = typo.ledgerTitle.copy(fontSize = 14.sp),
+            text = stylizeScriptText(track.title),
+            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(track.title),
             color = if (isActive) colors.primary else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = track.artist,
-            style = typo.body.copy(fontSize = 12.sp),
+            text = stylizeScriptText(track.artist),
+            style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -724,15 +727,15 @@ private fun SquareCrateCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = crate.title,
-            style = typo.ledgerTitle.copy(fontSize = 14.sp),
+            text = stylizeScriptText(crate.title),
+            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(crate.title),
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = crate.artist,
-            style = typo.body.copy(fontSize = 12.sp),
+            text = stylizeScriptText(crate.artist),
+            style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

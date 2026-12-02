@@ -57,6 +57,8 @@ import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 
 private data class DiscoverCategoryTile(
     val title: String,
@@ -177,7 +179,7 @@ fun SearchScreen(
             )
             Text(
                 text = "Find songs, albums & live lossless radio",
-                style = typo.body.copy(fontSize = 13.sp),
+                style = typo.body,
                 color = colors.onSurfaceVariant
             )
         }
@@ -238,7 +240,7 @@ fun SearchScreen(
                 ) {
                     Text(
                         text = "FIND",
-                        style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                        style = typo.uiMicro,
                         color = colors.onPrimary
                     )
                 }
@@ -282,8 +284,8 @@ fun SearchScreen(
                 ) {
                     Text(
                         text = source.label.uppercase(),
-                        style = typo.monoMicro.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        style = typo.uiMicro.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
                         color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         maxLines = 1,
@@ -306,7 +308,7 @@ fun SearchScreen(
                 item(key = "search_radio_tab_header") {
                     Text(
                         text = "DIRECT HTTPS FLAC RADIO · LIVE CHANNELS (${filteredRadioStations.size})",
-                        style = typo.monoMicro,
+                        style = typo.uiMicro,
                         color = colors.primary
                     )
                 }
@@ -357,9 +359,9 @@ fun SearchScreen(
                                 ) {
                                     Text(
                                         text = artist,
-                                        style = typo.monoMicro.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                        ),
+                                        style = typo.uiMicro.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ).forScript(artist),
                                         color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                                         maxLines = 1,
                                         softWrap = false
@@ -430,7 +432,7 @@ fun SearchScreen(
                         item(key = "search_local_header") {
                             Text(
                                 text = "IN YOUR LIBRARY (${libraryMatches.size})",
-                                style = typo.monoMicro,
+                                style = typo.uiMicro,
                                 color = colors.primary
                             )
                         }
@@ -454,7 +456,7 @@ fun SearchScreen(
                         item(key = "search_hires_header") {
                             Text(
                                 text = "OPEN HI-RES ARCHIVE · 24-BIT & 16-BIT FLAC",
-                                style = typo.monoMicro,
+                                style = typo.uiMicro,
                                 color = colors.primary
                             )
                         }
@@ -504,7 +506,7 @@ fun SearchScreen(
                         item(key = "search_radio_inline_header") {
                             Text(
                                 text = "LOSSLESS FLAC RADIO (${filteredRadioStations.size})",
-                                style = typo.monoMicro,
+                                style = typo.uiMicro,
                                 color = colors.outline
                             )
                         }
@@ -525,7 +527,7 @@ fun SearchScreen(
                         item(key = "search_ytm_header") {
                             Text(
                                 text = "YOUTUBE MUSIC CATALOG",
-                                style = typo.monoMicro,
+                                style = typo.uiMicro,
                                 color = colors.outline
                             )
                         }
@@ -609,7 +611,7 @@ private fun CategoryMosaicCard(
             )
             Text(
                 text = tile.tag,
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -684,15 +686,16 @@ private fun SearchLibraryRow(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
+                    text = stylizeScriptText(track.title),
+                    style = typo.ledgerTitle.forScript(track.title),
                     color = if (isActive) colors.primary else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val artistAlbum = "${track.artist} · ${track.album}"
                 Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
+                    text = stylizeScriptText(artistAlbum),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -761,7 +764,7 @@ private fun SearchPromptCard(
     ) {
         Text(
             text = message,
-            style = typo.body.copy(fontSize = 12.sp),
+            style = typo.body,
             color = colors.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
@@ -775,7 +778,7 @@ private fun SearchPromptCard(
         ) {
             Text(
                 text = actionLabel,
-                style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                style = typo.uiMicro,
                 color = colors.onPrimary
             )
         }
@@ -822,15 +825,16 @@ private fun SearchRadioResultRow(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
+                    text = stylizeScriptText(track.title),
+                    style = typo.ledgerTitle.forScript(track.title),
                     color = if (isActive) colors.primary else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val artistAlbum = "${track.artist} · ${track.album}"
                 Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
+                    text = stylizeScriptText(artistAlbum),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -929,15 +933,16 @@ private fun SearchCatalogResultRow(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
+                    text = stylizeScriptText(track.title),
+                    style = typo.ledgerTitle.forScript(track.title),
                     color = if (isActive) colors.primary else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val artistAlbum = "${track.artist} · ${track.album}"
                 Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
+                    text = stylizeScriptText(artistAlbum),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

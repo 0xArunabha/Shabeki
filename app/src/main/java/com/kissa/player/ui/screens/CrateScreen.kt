@@ -119,6 +119,8 @@ import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -331,7 +333,7 @@ fun CrateScreen(
                 )
                 Text(
                     text = "Saved songs, albums & playlists",
-                    style = typo.body.copy(fontSize = 13.sp),
+                    style = typo.body,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -500,7 +502,7 @@ fun CrateScreen(
                             text = {
                                 Text(
                                     text = sortOpt.label,
-                                    style = typo.body.copy(fontSize = 13.sp),
+                                    style = typo.body,
                                     color = if (sortOpt == crateSort) colors.primary else colors.onSurface
                                 )
                             },
@@ -532,7 +534,7 @@ fun CrateScreen(
                             text = {
                                 Text(
                                     text = mode.label,
-                                    style = typo.body.copy(fontSize = 13.sp),
+                                    style = typo.body,
                                     color = if (activeMode) colors.primary else colors.onSurface
                                 )
                             },
@@ -549,7 +551,7 @@ fun CrateScreen(
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
                     Text(
                         text = "OTHER SOURCES",
-                        style = typo.monoBold.copy(fontSize = 12.sp),
+                        style = typo.uiMicro,
                         color = colors.outline,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                     )
@@ -585,7 +587,7 @@ fun CrateScreen(
                             text = {
                                 Text(
                                     text = "Rescan device audio",
-                                    style = typo.body.copy(fontSize = 13.sp),
+                                    style = typo.body,
                                     color = colors.primary
                                 )
                             },
@@ -683,8 +685,8 @@ fun CrateScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = activeDrill,
-                            style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                            text = stylizeScriptText(activeDrill),
+                            style = typo.uiMicro.forScript(activeDrill),
                             color = colors.onPrimaryContainer,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -699,13 +701,13 @@ fun CrateScreen(
                 } else if (crateViewMode == CrateViewMode.PLAYLISTS) {
                     Text(
                         text = "${playlists.size} CUSTOM PLAYLISTS",
-                        style = typo.monoMicro,
+                        style = typo.uiMicro,
                         color = colors.outline
                     )
                 } else {
                     Text(
                         text = "${filteredTracks.size} SONGS · ${filteredCrates.size} ALBUMS",
-                        style = typo.monoMicro,
+                        style = typo.uiMicro,
                         color = colors.outline
                     )
                 }
@@ -728,7 +730,7 @@ fun CrateScreen(
                         )
                         Text(
                             text = "NEW PLAYLIST",
-                            style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                            style = typo.uiMicro,
                             color = colors.onPrimary,
                             maxLines = 1
                         )
@@ -754,7 +756,7 @@ fun CrateScreen(
                         )
                         Text(
                             text = "SHUFFLE",
-                            style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                            style = typo.uiMicro,
                             color = colors.primary,
                             maxLines = 1
                         )
@@ -784,7 +786,7 @@ fun CrateScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("FAVORITES OFFLINE SYNC", style = typo.monoMicro, color = colors.primary)
+                    Text("FAVORITES OFFLINE SYNC", style = typo.uiMicro, color = colors.primary)
                     Text(
                         text = if (favSyncProgress != null) {
                             "Caching ${favSyncProgress.first}/${favSyncProgress.second} YT Music cuts..."
@@ -1032,9 +1034,8 @@ private fun LibraryChip(
     ) {
         Text(
             text = label,
-            style = typo.monoMicro.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                letterSpacing = 0.3.sp
+            style = typo.uiMicro.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
             color = fg,
             maxLines = 1,
@@ -1246,15 +1247,25 @@ private fun SongsLibraryList(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                azLetters.forEach { ch ->
+                val maxRailLabels = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    (railHeightPx / 16.dp.toPx()).toInt().coerceIn(7, azLetters.size)
+                }
+                val visibleLetters = remember(azLetters, maxRailLabels) {
+                    if (maxRailLabels >= azLetters.size) azLetters
+                    else List(maxRailLabels) { slot ->
+                        val srcIdx = (slot * azLetters.lastIndex) / (maxRailLabels - 1).coerceAtLeast(1)
+                        azLetters[srcIdx]
+                    }
+                }
+                visibleLetters.forEach { ch ->
                     val isSelected = activeLetter == ch
                     val hasItems = letterIndexMap.containsKey(ch)
                     Text(
                         text = ch.toString(),
-                        style = typo.monoMicro.copy(
-                            fontSize = 8.5.sp,
+                        style = typo.uiMicro.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            lineHeight = 9.sp
+                            lineHeight = 14.sp,
+                            letterSpacing = 0.sp
                         ),
                         color = when {
                             isSelected -> colors.primary
@@ -1341,18 +1352,22 @@ private fun PlaylistsLibrarySection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CUSTOM TAPE · ROOM SAVED", style = typo.monoMicro, color = colors.primary)
+                            Text("CUSTOM TAPE · ROOM SAVED", style = typo.uiMicro, color = colors.primary)
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = activePlaylist.name,
-                                style = typo.editorialSubhead.copy(fontSize = 20.sp),
+                                text = stylizeScriptText(activePlaylist.name, useSerif = true),
+                                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(activePlaylist.name, useSerif = true),
                                 color = colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (activePlaylist.note.isNotBlank()) {
                                 Spacer(Modifier.height(2.dp))
-                                Text(activePlaylist.note, style = typo.body, color = colors.onSurfaceVariant)
+                                Text(
+                                    text = stylizeScriptText(activePlaylist.note),
+                                    style = typo.body.forScript(activePlaylist.note),
+                                    color = colors.onSurfaceVariant
+                                )
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1390,7 +1405,7 @@ private fun PlaylistsLibrarySection(
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = "SPIN TAPE (${activePlaylist.tracks.size})",
-                                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                                    style = typo.uiMicro,
                                     color = colors.onPrimary
                                 )
                             }
@@ -1460,7 +1475,7 @@ private fun PlaylistsLibrarySection(
                                     ) {
                                         Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
-                                        Text("UP", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                                        Text("UP", style = typo.uiMicro, color = colors.onSurfaceVariant)
                                     }
                                     Spacer(Modifier.width(6.dp))
                                 }
@@ -1477,7 +1492,7 @@ private fun PlaylistsLibrarySection(
                                     ) {
                                         Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
-                                        Text("DOWN", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                                        Text("DOWN", style = typo.uiMicro, color = colors.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1547,8 +1562,8 @@ private fun PlaylistsLibrarySection(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = playlist.name,
-                            style = typo.editorialSubhead.copy(fontSize = 17.sp),
+                            text = stylizeScriptText(playlist.name, useSerif = true),
+                            style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(playlist.name, useSerif = true),
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1751,12 +1766,12 @@ private fun PlaylistEditDialog(
                 onClick = { if (name.isNotBlank()) onConfirm(name, note) },
                 enabled = name.isNotBlank()
             ) {
-                Text(confirmLabel, style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                Text(confirmLabel, style = typo.uiMicro, color = colors.primary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCEL", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text("CANCEL", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
     )
@@ -1862,15 +1877,15 @@ private fun AlbumsLibraryGrid(
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = crate.title,
-                                style = typo.ledgerTitle,
+                                text = stylizeScriptText(crate.title),
+                                style = typo.ledgerTitle.forScript(crate.title),
                                 color = if (isPlaying) colors.primary else colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = crate.artist,
-                                style = typo.body.copy(fontSize = 12.sp),
+                                text = stylizeScriptText(crate.artist),
+                                style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1936,8 +1951,8 @@ private fun ArtistsLibraryList(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = group.name,
-                            style = typo.ledgerTitle,
+                            text = stylizeScriptText(group.name),
+                            style = typo.ledgerTitle.forScript(group.name),
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -2013,8 +2028,8 @@ private fun FoldersLibraryList(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = group.name,
-                            style = typo.ledgerTitle,
+                            text = stylizeScriptText(group.name),
+                            style = typo.ledgerTitle.forScript(group.name),
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -2091,11 +2106,11 @@ private fun PhysicalCrateDeckSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                            Text("PREV", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                            Text("PREV", style = typo.uiMicro, color = colors.onSurfaceVariant)
                         }
                         Text(
                             text = "CRATE ${activeCrateIndex + 1} OF ${crates.size}",
-                            style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                            style = typo.uiMicro,
                             color = colors.onSurface
                         )
                         Row(
@@ -2108,7 +2123,7 @@ private fun PhysicalCrateDeckSection(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("NEXT", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                            Text("NEXT", style = typo.uiMicro, color = colors.onSurfaceVariant)
                             Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -2143,7 +2158,7 @@ private fun PhysicalCrateDeckSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("TRACKLIST · ${activeCrate.tracks.size} CUTS", style = typo.monoMicro, color = colors.outline)
+                    Text("TRACKLIST · ${activeCrate.tracks.size} CUTS", style = typo.uiMicro, color = colors.outline)
                     Text(activeCrate.tracks.firstOrNull()?.codecLabel ?: "", style = typo.monoMicro, color = colors.onSurfaceVariant)
                 }
             }
@@ -2255,7 +2270,7 @@ private fun PhysicalVinylCrateCard(
                     Row(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
-                                .width(28.dp)
+                                .width(36.dp)
                                 .fillMaxHeight()
                                 .background(colors.primary)
                                 .padding(vertical = 8.dp, horizontal = 2.dp),
@@ -2266,10 +2281,10 @@ private fun PhysicalVinylCrateCard(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
-                                activeCrate.catalogTag.ifBlank { "LP" }.take(6).forEach { ch ->
+                                activeCrate.catalogTag.ifBlank { "LP" }.take(3).forEach { ch ->
                                     Text(
                                         text = ch.toString(),
-                                        style = typo.monoMicro.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                                        style = typo.monoBold,
                                         color = colors.onPrimary,
                                         maxLines = 1
                                     )
@@ -2277,7 +2292,7 @@ private fun PhysicalVinylCrateCard(
                             }
                             Text(
                                 text = activeCrate.obiPrice,
-                                style = typo.monoMicro.copy(fontSize = 7.sp, letterSpacing = (-0.3).sp),
+                                style = typo.monoMicro,
                                 color = colors.onPrimary,
                                 maxLines = 1,
                                 softWrap = false
@@ -2307,8 +2322,21 @@ private fun PhysicalVinylCrateCard(
             }
 
             Spacer(Modifier.height(4.dp))
-            Text(activeCrate.title, style = typo.trackHeadline, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${activeCrate.artist} · ${activeCrate.label}", style = typo.body, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = stylizeScriptText(activeCrate.title, useSerif = true),
+                style = typo.trackHeadline.forScript(activeCrate.title, useSerif = true),
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            val artistLabelLine = "${activeCrate.artist} · ${activeCrate.label}"
+            Text(
+                text = stylizeScriptText(artistLabelLine),
+                style = typo.body.forScript(artistLabelLine),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(12.dp))
 
             Row(
@@ -2323,7 +2351,7 @@ private fun PhysicalVinylCrateCard(
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("LOAD CRATE ON PLATTER", style = typo.monoBold.copy(letterSpacing = 1.0.sp), color = colors.onPrimary)
+                Text("LOAD CRATE ON PLATTER", style = typo.uiLabel, color = colors.onPrimary)
             }
         }
     }
@@ -2342,16 +2370,22 @@ private fun CrateSpineStrip(crate: AlbumCrate, widthFraction: Float, containerCo
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val spineTitle = "${crate.catalogNumber} · ${crate.title.uppercase()}"
         Text(
-            text = "${crate.catalogNumber} · ${crate.title.uppercase()}",
-            style = typo.monoMicro.copy(fontSize = 12.sp),
+            text = stylizeScriptText(spineTitle),
+            style = typo.monoMicro.copy(fontSize = 12.sp).forScript(spineTitle),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
-        Text(crate.artist, style = typo.body.copy(fontSize = 12.sp), color = colors.secondary, maxLines = 1)
+        Text(
+            text = stylizeScriptText(crate.artist),
+            style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
+            color = colors.secondary,
+            maxLines = 1
+        )
     }
 }
 
@@ -2430,16 +2464,17 @@ private fun LibraryTrackRow(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.title,
-                    style = typo.ledgerTitle.copy(fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal),
+                    text = stylizeScriptText(track.title),
+                    style = typo.ledgerTitle.copy(fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal).forScript(track.title),
                     color = if (isActive) colors.primary else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
+                val artistAlbum = "${track.artist} · ${track.album}"
                 Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
+                    text = stylizeScriptText(artistAlbum),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2511,9 +2546,9 @@ private fun CrateEmptyCard(
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
             .padding(16.dp)
     ) {
-        Text(title, style = typo.ledgerTitle, color = colors.onSurface)
+        Text(stylizeScriptText(title), style = typo.ledgerTitle.forScript(title), color = colors.onSurface)
         Spacer(Modifier.height(4.dp))
-        Text(subtitle, style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+        Text(subtitle, style = typo.body, color = colors.onSurfaceVariant)
         if (primaryLabel != null) {
             Spacer(Modifier.height(12.dp))
             Box(
@@ -2523,7 +2558,7 @@ private fun CrateEmptyCard(
                     .clickable(onClick = onPrimary)
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
-                Text(primaryLabel, style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onPrimary)
+                Text(primaryLabel, style = typo.uiMicro, color = colors.onPrimary)
             }
         }
     }

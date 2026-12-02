@@ -93,7 +93,7 @@ fun AcousticsScreen(
         } else {
             Text(
                 text = "SOUND DESK · ACOUSTICS",
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.onSurfaceVariant
             )
             Text(
@@ -232,7 +232,7 @@ fun AcousticsScreen(
             ) {
                 Text(
                     text = "TURNTABLE MOTOR",
-                    style = typo.monoLabel,
+                    style = typo.uiLabel,
                     color = colors.onSurface,
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
@@ -274,7 +274,7 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "TEMPO SPEED", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TEMPO SPEED", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(text = "${"%.2f".format(acoustics.speedMultiplier)}×", style = typo.monoMicro, color = colors.primary)
             }
             HorizontalStudioFader(
@@ -290,7 +290,7 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "TONE PITCH", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TONE PITCH", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(text = "${"%.2f".format(acoustics.pitchMultiplier)}P", style = typo.monoMicro, color = colors.tertiary)
             }
             HorizontalStudioFader(
@@ -309,7 +309,7 @@ fun AcousticsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "TRANSITION / CROSSFADE", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TRANSITION / CROSSFADE", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(
                     text = if (crossfadeSeconds == 0) "GAPLESS" else "${crossfadeSeconds}s BLEND",
                     style = typo.monoMicro,
@@ -347,14 +347,14 @@ fun AcousticsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "ANALOG EQ CONSOLE", style = typo.monoLabel, color = colors.onSurface)
+                    Text(text = "ANALOG EQ CONSOLE", style = typo.uiLabel, color = colors.onSurface)
                     Text(
                         text = if (acoustics.eqAvailable) {
                             "DSP ACTIVE · ${acoustics.presetName.uppercase()}"
                         } else {
                             "PRESET STAGED · PLAY AUDIO TO ENGAGE"
                         },
-                        style = typo.monoMicro,
+                        style = typo.uiMicro,
                         color = colors.onSurfaceVariant
                     )
                 }
@@ -439,7 +439,7 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "TUBE WARMTH / BASS", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TUBE WARMTH / BASS", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(text = "${acoustics.bassBoostStrength / 10}%", style = typo.monoBold, color = colors.primary)
             }
             HorizontalStudioFader(
@@ -702,7 +702,7 @@ private fun StudioStampToggle(
     ) {
         Text(
             text = label,
-            style = typo.monoMicro,
+            style = typo.uiMicro,
             color = if (active) colors.primary else colors.onSurfaceVariant
         )
     }

@@ -59,6 +59,8 @@ import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.components.RulerSeekbar
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlin.math.abs
 
 private val DECK_SPEED_OPTIONS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -160,7 +162,7 @@ fun AudiobookDeckSheet(
                     } else {
                         "AUDIOBOOK"
                     },
-                    style = typo.monoBold,
+                    style = if (book.chapters.isNotEmpty()) typo.monoBold else typo.uiMicro,
                     color = colors.primary
                 )
                 if (remainingTotalMs > 0L) {
@@ -233,25 +235,26 @@ fun AudiobookDeckSheet(
                     }
 
                     Text(
-                        text = book.title,
-                        style = typo.trackHeadline.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                        text = stylizeScriptText(book.title, useSerif = true),
+                        style = typo.trackHeadline.forScript(book.title, useSerif = true),
                         color = colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = book.author,
-                        style = typo.bodyMedium,
+                        text = stylizeScriptText(book.author),
+                        style = typo.bodyMedium.forScript(book.author),
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (book.narrator.isNotBlank()) {
+                        val narratorLine = "Read by ${book.narrator}"
                         Text(
-                            text = "Read by ${book.narrator}",
-                            style = typo.body.copy(fontSize = 12.sp, fontStyle = FontStyle.Italic),
+                            text = stylizeScriptText(narratorLine),
+                            style = typo.body.copy(fontSize = 12.sp, fontStyle = FontStyle.Italic).forScript(narratorLine),
                             color = colors.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -259,8 +262,8 @@ fun AudiobookDeckSheet(
                     }
                     if (currentChapter != null) {
                         Text(
-                            text = currentChapter.title,
-                            style = typo.monoMicro,
+                            text = stylizeScriptText(currentChapter.title),
+                            style = typo.uiMicro.forScript(currentChapter.title),
                             color = colors.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -400,7 +403,7 @@ fun AudiobookDeckSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("SPEED", style = typo.monoMicro, color = colors.outline)
+                        Text("SPEED", style = typo.uiMicro, color = colors.outline)
                         Text("${audiobookSpeed}×", style = typo.monoBold, color = colors.primary)
                     }
                     Row(
@@ -434,7 +437,7 @@ fun AudiobookDeckSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("SLEEP TIMER", style = typo.monoMicro, color = colors.outline)
+                        Text("SLEEP TIMER", style = typo.uiMicro, color = colors.outline)
                         val timerStatus = when {
                             sleepRemainingSec != null && sleepRemainingSec > 0 ->
                                 "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
@@ -461,7 +464,7 @@ fun AudiobookDeckSheet(
                             ) {
                                 Text(
                                     text = label,
-                                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                                    style = typo.uiMicro,
                                     color = if (selected) colors.onPrimary else colors.onSurfaceVariant
                                 )
                             }
@@ -473,7 +476,7 @@ fun AudiobookDeckSheet(
             if (bookmarks.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("TIMESTAMP BOOKMARKS", style = typo.monoBold, color = colors.primary)
+                        Text("TIMESTAMP BOOKMARKS", style = typo.uiMicro, color = colors.primary)
                         bookmarks.forEach { bm ->
                             Row(
                                 modifier = Modifier
@@ -491,8 +494,8 @@ fun AudiobookDeckSheet(
                                         color = colors.primary
                                     )
                                     Text(
-                                        text = bm.chapterTitle,
-                                        style = typo.body,
+                                        text = stylizeScriptText(bm.chapterTitle),
+                                        style = typo.body.forScript(bm.chapterTitle),
                                         color = colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -520,7 +523,7 @@ fun AudiobookDeckSheet(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "CHAPTERS (${book.chapters.size})",
-                        style = typo.monoBold,
+                        style = typo.uiMicro,
                         color = colors.primary
                     )
                 }

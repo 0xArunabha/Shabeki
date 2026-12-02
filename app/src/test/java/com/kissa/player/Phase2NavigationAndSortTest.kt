@@ -1,5 +1,7 @@
 package com.kissa.player
 
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
@@ -11,7 +13,19 @@ import com.kissa.player.data.model.SabekiRoom
 import com.kissa.player.data.model.ShelfFilter
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.ui.theme.HindSiliguriFamily
+import com.kissa.player.ui.theme.IbmPlexSansFamily
+import com.kissa.player.ui.theme.KissaTypography
+import com.kissa.player.ui.theme.NewsreaderFamily
+import com.kissa.player.ui.theme.NotoSerifBengaliFamily
+import com.kissa.player.ui.theme.SpaceMonoFamily
+import com.kissa.player.ui.theme.containsBengaliUnicode
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.splitBengaliScriptRuns
+import com.kissa.player.ui.theme.stylizeScriptText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Phase2NavigationAndSortTest {
@@ -120,5 +134,67 @@ class Phase2NavigationAndSortTest {
             listOf("b3", "b1", "b2"),
             LibraryOrganization.filterAndSortBooks(books, progress, ShelfFilter.ALL, BookShelfSort.FINISHED).map { it.id }
         )
+    }
+
+    @Test
+    fun typographyEnforcesRoleFamilies14SpBodyAnd12SpFloor() {
+        val typo = KissaTypography()
+        assertEquals(NewsreaderFamily, typo.crateDisplay.fontFamily)
+        assertEquals(FontStyle.Italic, typo.crateDisplay.fontStyle)
+        assertEquals(NewsreaderFamily, typo.trackHeadline.fontFamily)
+        assertEquals(FontStyle.Italic, typo.trackHeadline.fontStyle)
+        assertEquals(NewsreaderFamily, typo.editorialSubhead.fontFamily)
+
+        assertEquals(IbmPlexSansFamily, typo.ledgerTitle.fontFamily)
+        assertEquals(IbmPlexSansFamily, typo.body.fontFamily)
+        assertEquals(14.sp, typo.body.fontSize)
+        assertEquals(14.sp, typo.bodyMedium.fontSize)
+        assertEquals(IbmPlexSansFamily, typo.uiLabel.fontFamily)
+        assertEquals(IbmPlexSansFamily, typo.uiMicro.fontFamily)
+        assertEquals(SpaceMonoFamily, typo.monoLabel.fontFamily)
+        assertEquals(SpaceMonoFamily, typo.monoMicro.fontFamily)
+        assertEquals(SpaceMonoFamily, typo.monoBold.fontFamily)
+
+        val allTokens = listOf(
+            typo.crateDisplay,
+            typo.trackHeadline,
+            typo.editorialSubhead,
+            typo.ledgerTitle,
+            typo.body,
+            typo.bodyMedium,
+            typo.uiLabel,
+            typo.uiMicro,
+            typo.monoLabel,
+            typo.monoMicro,
+            typo.monoBold
+        )
+        assertTrue(allTokens.all { it.fontSize >= 12.sp })
+    }
+
+    @Test
+    fun bengaliScriptHelpersSelectBundledFontsAndSplitMixedRuns() {
+        assertFalse(containsBengaliUnicode("Radio Paradise"))
+        assertTrue(containsBengaliUnicode("গীতাঞ্জলি"))
+
+        val typo = KissaTypography()
+        val headingBen = typo.trackHeadline.forScript("গীতাঞ্জলি", useSerif = true)
+        assertEquals(NotoSerifBengaliFamily, headingBen.fontFamily)
+        assertEquals(FontStyle.Normal, headingBen.fontStyle)
+        assertEquals(0.sp, headingBen.letterSpacing)
+
+        val uiBen = typo.body.forScript("আমার সোনার বাংলা", useSerif = false)
+        assertEquals(HindSiliguriFamily, uiBen.fontFamily)
+        assertEquals(0.sp, uiBen.letterSpacing)
+
+        val runs = splitBengaliScriptRuns("01 · সোনার তরী (Sonar Tori)")
+        assertEquals(3, runs.size)
+        assertFalse(runs[0].isBengali)
+        assertTrue(runs[1].isBengali)
+        assertTrue(runs[1].text.contains("সোনার তরী"))
+        assertFalse(runs[2].isBengali)
+        assertTrue(runs[2].text.contains("Sonar Tori"))
+
+        val styled = stylizeScriptText("Tagore — গীতাঞ্জলি", useSerif = true)
+        assertTrue(styled.spanStyles.any { it.item.fontFamily == NotoSerifBengaliFamily })
     }
 }

@@ -52,6 +52,8 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,9 +120,10 @@ fun LinerNotesSheet(
                 style = typo.monoMicro,
                 color = colors.primary
             )
+            val titleText = track?.title ?: "No Record Loaded"
             Text(
-                text = track?.title ?: "No Record Loaded",
-                style = typo.editorialSubhead,
+                text = stylizeScriptText(titleText, useSerif = true),
+                style = typo.editorialSubhead.forScript(titleText, useSerif = true),
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -149,7 +152,7 @@ fun LinerNotesSheet(
                     ) {
                         Text(
                             text = label,
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = if (active) colors.primary else colors.onSurfaceVariant
                         )
                     }
@@ -207,7 +210,7 @@ private fun LyricsTabContent(
     if (isLoading) {
         Text(
             text = "READING SLEEVE LYRICS...",
-            style = typo.monoLabel,
+            style = typo.uiLabel,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 24.dp)
         )
@@ -250,7 +253,7 @@ private fun LyricsTabContent(
         ) {
             Text(
                 text = "SYNC OFFSET",
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -285,12 +288,12 @@ private fun LyricsTabContent(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = line.text,
+                        text = stylizeScriptText(line.text, useSerif = true),
                         style = typo.editorialSubhead.copy(
                             fontSize = if (isActive) 19.sp else 16.sp,
                             fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
                             fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
-                        ),
+                        ).forScript(line.text, useSerif = true),
                         color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.72f)
                     )
                 }
@@ -367,9 +370,9 @@ private fun NoteBlock(label: String, value: String, modifier: Modifier = Modifie
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
             .padding(12.dp)
     ) {
-        Text(text = label, style = typo.monoMicro, color = colors.primary)
+        Text(text = label, style = typo.uiMicro, color = colors.primary)
         Spacer(modifier = Modifier.height(4.dp))
-        Text(text = value, style = typo.body, color = colors.onSurface)
+        Text(text = stylizeScriptText(value), style = typo.body.forScript(value), color = colors.onSurface)
     }
 }
 
@@ -462,15 +465,16 @@ private fun QueueTabContent(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.title,
-                        style = typo.ledgerTitle,
+                        text = stylizeScriptText(item.title),
+                        style = typo.ledgerTitle.forScript(item.title),
                         color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val metaLine = "${item.artist} · ${item.sourceType.badge}"
                     Text(
-                        text = "${item.artist} · ${item.sourceType.badge}",
-                        style = typo.monoMicro,
+                        text = stylizeScriptText(metaLine),
+                        style = typo.body.copy(fontSize = 12.sp).forScript(metaLine),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

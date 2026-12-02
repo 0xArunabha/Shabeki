@@ -43,6 +43,8 @@ import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -170,15 +172,16 @@ fun LogbookScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = entry.title,
-                        style = typo.editorialSubhead.copy(fontSize = 17.sp),
+                        text = stylizeScriptText(entry.title, useSerif = true),
+                        style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(entry.title, useSerif = true),
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val metaArtist = "${entry.artist} — ${entry.album} · ${formatTimecode(entry.durationPlayedMs)}"
                     Text(
-                        text = "${entry.artist} — ${entry.album} · ${formatTimecode(entry.durationPlayedMs)}",
-                        style = typo.body.copy(fontSize = 12.sp),
+                        text = stylizeScriptText(metaArtist),
+                        style = typo.body.copy(fontSize = 12.sp).forScript(metaArtist),
                         color = colors.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -191,9 +194,10 @@ fun LogbookScreen(
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
+                        val noteDisplay = entry.note.ifBlank { "Tap to jot a listening note..." }
                         Text(
-                            text = entry.note.ifBlank { "Tap to jot a listening note..." },
-                            style = typo.body.copy(fontSize = 12.sp),
+                            text = stylizeScriptText(noteDisplay),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(noteDisplay),
                             color = if (entry.note.isBlank()) colors.outline else colors.onSurface,
                             modifier = Modifier.padding(start = 6.dp)
                         )
@@ -213,13 +217,17 @@ fun LogbookScreen(
             onDismissRequest = { editingEntry = null },
             containerColor = colors.surfaceContainerLow,
             title = {
-                Text(text = entry.title, style = typo.editorialSubhead, color = colors.onSurface)
+                Text(
+                    text = stylizeScriptText(entry.title, useSerif = true),
+                    style = typo.editorialSubhead.forScript(entry.title, useSerif = true),
+                    color = colors.onSurface
+                )
             },
             text = {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Listening note", style = typo.monoMicro) },
+                    label = { Text("Listening note", style = typo.uiMicro) },
                     singleLine = false,
                     maxLines = 4
                 )
@@ -231,12 +239,12 @@ fun LogbookScreen(
                         editingEntry = null
                     }
                 ) {
-                    Text("SAVE", style = typo.monoBold, color = colors.primary)
+                    Text("SAVE", style = typo.uiMicro, color = colors.primary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editingEntry = null }) {
-                    Text("CANCEL", style = typo.monoLabel, color = colors.onSurfaceVariant)
+                    Text("CANCEL", style = typo.uiLabel, color = colors.onSurfaceVariant)
                 }
             }
         )
@@ -254,11 +262,11 @@ private fun LogMetricCard(
     Column(
         modifier = modifier.padding(vertical = 4.dp)
     ) {
-        Text(text = label, style = typo.monoMicro, color = colors.onSurfaceVariant)
+        Text(text = label, style = typo.uiMicro, color = colors.onSurfaceVariant)
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = value,
-            style = typo.editorialSubhead.copy(fontSize = 17.sp),
+            text = stylizeScriptText(value, useSerif = true),
+            style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(value, useSerif = true),
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

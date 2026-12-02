@@ -104,6 +104,8 @@ import com.kissa.player.ui.screens.SettingsScreen
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -552,8 +554,8 @@ fun KissaApp(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = banner,
-                                style = typo.monoMicro,
+                                text = stylizeScriptText(banner),
+                                style = typo.uiMicro.forScript(banner),
                                 color = colors.surfaceContainerLowest,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -955,10 +957,10 @@ private fun PlaylistPickerDialog(
         containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("ADD TO CUSTOM PLAYLIST", style = typo.monoMicro, color = colors.primary)
+                Text("ADD TO CUSTOM PLAYLIST", style = typo.uiMicro, color = colors.primary)
                 Text(
-                    text = track.title,
-                    style = typo.editorialSubhead,
+                    text = stylizeScriptText(track.title, useSerif = true),
+                    style = typo.editorialSubhead.forScript(track.title, useSerif = true),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1034,8 +1036,8 @@ private fun PlaylistPickerDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = pl.name,
-                                        style = typo.ledgerTitle,
+                                        text = stylizeScriptText(pl.name),
+                                        style = typo.ledgerTitle.forScript(pl.name),
                                         color = colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1054,7 +1056,7 @@ private fun PlaylistPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CLOSE", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text("CLOSE", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
     )

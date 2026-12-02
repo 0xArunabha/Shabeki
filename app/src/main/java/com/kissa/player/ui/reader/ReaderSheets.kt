@@ -76,6 +76,9 @@ import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.source.DictionaryResult
 import com.kissa.player.ui.theme.HindSiliguriFamily
 import com.kissa.player.ui.theme.IbmPlexSansFamily
+import com.kissa.player.ui.theme.NewsreaderFamily
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -691,8 +694,13 @@ internal fun DictionaryLookupSheet(
                     val entry = result.entry
                     Column {
                         Text(
-                            text = entry.word,
-                            style = LABEL.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
+                            text = stylizeScriptText(entry.word, useSerif = true),
+                            style = TextStyle(
+                                fontFamily = NewsreaderFamily,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 24.sp,
+                                lineHeight = 30.sp
+                            ).forScript(entry.word, useSerif = true),
                             color = palette.inkPrimary
                         )
                         if (!entry.phonetic.isNullOrBlank()) {
@@ -779,20 +787,19 @@ private fun ListRow(
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Text(
-            overline,
-            style = if (containsBengaliScript(overline)) SMALL.copy(fontFamily = HindSiliguriFamily) else SMALL,
+            stylizeScriptText(overline),
+            style = SMALL.forScript(overline),
             color = palette.accent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.width(2.dp))
         Text(
-            text,
+            stylizeScriptText(text),
             style = LABEL.copy(
-                fontFamily = if (containsBengaliScript(text)) HindSiliguriFamily else IbmPlexSansFamily,
                 fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                lineHeight = if (containsBengaliScript(text)) 22.sp else 18.sp
-            ),
+                lineHeight = if (containsBengaliScript(text)) 22.sp else 20.sp
+            ).forScript(text),
             color = palette.inkPrimary,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis

@@ -121,7 +121,7 @@ fun KissaTheme(
         headlineMedium = kissaType.trackHeadline,
         titleLarge = kissaType.editorialSubhead,
         bodyMedium = kissaType.body,
-        labelSmall = kissaType.monoMicro
+        labelSmall = kissaType.uiMicro
     )
 
     CompositionLocalProvider(

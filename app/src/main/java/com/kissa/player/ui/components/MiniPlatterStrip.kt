@@ -40,6 +40,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -91,16 +93,16 @@ fun MiniPlatterStrip(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
+                    text = stylizeScriptText(track.title),
+                    style = typo.ledgerTitle.forScript(track.title),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = track.artist,
-                        style = typo.body.copy(fontSize = 12.sp),
+                        text = stylizeScriptText(track.artist),
+                        style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
                         color = colors.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

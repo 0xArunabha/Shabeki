@@ -131,6 +131,8 @@ import com.kissa.player.ui.reader.paletteFor
 import com.kissa.player.ui.theme.HindSiliguriFamily
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NotoSerifBengaliFamily
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
 
 @Composable
@@ -381,8 +383,8 @@ fun BookReaderScreen(
                     CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp, modifier = Modifier.size(32.dp))
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = book.title,
-                        style = typo.trackHeadline.copy(fontSize = 20.sp),
+                        text = stylizeScriptText(book.title, useSerif = true),
+                        style = typo.trackHeadline.copy(fontSize = 20.sp).forScript(book.title, useSerif = true),
                         color = inkPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -390,7 +392,7 @@ fun BookReaderScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "DOWNLOADING & TYPESETTING EDITION...",
-                        style = typo.monoMicro.copy(fontSize = 12.sp),
+                        style = typo.uiMicro,
                         color = inkMuted
                     )
                 }
@@ -404,7 +406,7 @@ fun BookReaderScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("UNABLE TO OPEN EDITION", style = typo.monoBold.copy(fontSize = 12.sp), color = accent)
+                    Text("UNABLE TO OPEN EDITION", style = typo.uiMicro, color = accent)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = errorMessage,
@@ -420,7 +422,7 @@ fun BookReaderScreen(
                                 .clickable(role = Role.Button, onClickLabel = "Retry loading book", onClick = onRetryLoad)
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Text("RETRY", style = typo.monoBold.copy(fontSize = 12.sp), color = onAccent)
+                            Text("RETRY", style = typo.uiMicro, color = onAccent)
                         }
                         Box(
                             modifier = Modifier
@@ -429,7 +431,7 @@ fun BookReaderScreen(
                                 .clickable(role = Role.Button, onClickLabel = "Close reader", onClick = onCloseReader)
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Text("CLOSE", style = typo.monoBold.copy(fontSize = 12.sp), color = inkPrimary)
+                            Text("CLOSE", style = typo.uiMicro, color = inkPrimary)
                         }
                     }
                 }
@@ -547,24 +549,16 @@ fun BookReaderScreen(
                     BarButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Library", inkPrimary, onCloseReader)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = book.title,
-                            style = if (containsBengaliScript(book.title)) {
-                                typo.ledgerTitle.copy(fontFamily = HindSiliguriFamily, fontWeight = FontWeight.Medium)
-                            } else {
-                                typo.ledgerTitle
-                            },
+                            text = stylizeScriptText(book.title),
+                            style = typo.ledgerTitle.forScript(book.title),
                             color = inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         val subtitle = activeChapter?.title ?: book.author
                         Text(
-                            text = subtitle,
-                            style = if (containsBengaliScript(subtitle)) {
-                                typo.body.copy(fontSize = 12.sp, fontFamily = HindSiliguriFamily)
-                            } else {
-                                typo.body.copy(fontSize = 12.sp)
-                            },
+                            text = stylizeScriptText(subtitle),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(subtitle),
                             color = inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -815,7 +809,7 @@ fun BookReaderScreen(
                             ) {
                                 Text(
                                     text = if (isBookFinished) "FINISHED · TAP TO UNMARK" else "MARK BOOK FINISHED",
-                                    style = typo.monoMicro.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                    style = typo.uiMicro,
                                     color = if (isBookFinished) onAccent else accent
                                 )
                             }
@@ -980,8 +974,8 @@ fun BookReaderScreen(
             ) {
                 if (hlBar.note.isNotBlank()) {
                     Text(
-                        text = hlBar.note,
-                        style = typo.body.copy(fontSize = 13.sp),
+                        text = stylizeScriptText(hlBar.note),
+                        style = typo.body.forScript(hlBar.note),
                         color = inkPrimary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
@@ -1171,14 +1165,12 @@ private fun ReadAloudBar(
                     tint = accent,
                     modifier = Modifier.size(16.dp)
                 )
+                val voiceText = state.statusMessage
+                    ?: state.currentSentence?.text?.take(48)
+                    ?: state.currentChapterTitle.ifBlank { "Read aloud" }
                 Text(
-                    text = state.statusMessage
-                        ?: state.currentSentence?.text?.take(48)
-                        ?: state.currentChapterTitle.ifBlank { "Read aloud" },
-                    style = typo.body.copy(
-                        fontSize = 12.sp,
-                        fontFamily = if (state.isBengaliBook) HindSiliguriFamily else typo.body.fontFamily
-                    ),
+                    text = stylizeScriptText(voiceText),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(voiceText),
                     color = inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1318,17 +1310,8 @@ private fun CoverTitlePage(
         )
         Spacer(Modifier.height(24.dp))
         Text(
-            text = book.title,
-            style = if (containsBengaliScript(book.title)) {
-                typo.trackHeadline.copy(
-                    fontFamily = NotoSerifBengaliFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 24.sp,
-                    lineHeight = 36.sp
-                )
-            } else {
-                typo.trackHeadline.copy(fontSize = 24.sp, lineHeight = 30.sp)
-            },
+            text = stylizeScriptText(book.title, useSerif = true),
+            style = typo.trackHeadline.copy(fontSize = 24.sp, lineHeight = 30.sp).forScript(book.title, useSerif = true),
             color = palette.inkPrimary,
             textAlign = TextAlign.Center,
             maxLines = 3,
@@ -1336,12 +1319,8 @@ private fun CoverTitlePage(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = book.author,
-            style = if (containsBengaliScript(book.author)) {
-                typo.body.copy(fontSize = 15.sp, fontFamily = HindSiliguriFamily)
-            } else {
-                typo.body.copy(fontSize = 15.sp)
-            },
+            text = stylizeScriptText(book.author),
+            style = typo.body.copy(fontSize = 15.sp).forScript(book.author),
             color = palette.inkMuted,
             textAlign = TextAlign.Center
         )
@@ -1356,7 +1335,7 @@ private fun CoverTitlePage(
         ) {
             Text(
                 text = "BEGIN READING",
-                style = typo.monoBold.copy(fontSize = 12.sp),
+                style = typo.uiMicro,
                 color = palette.onAccent
             )
         }
