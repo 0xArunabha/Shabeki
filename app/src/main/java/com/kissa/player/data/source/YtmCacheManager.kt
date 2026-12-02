@@ -439,7 +439,11 @@ class YtmCacheManager(
                     }
                     written to full
                 }
-                if (isFullBody) return wrote
+                if (isFullBody) {
+                    if (token.cancelled) throw CancellationException("Download cancelled")
+                    return wrote
+                }
+                if (token.cancelled) throw CancellationException("Download cancelled")
                 if (wrote <= 0L) throw IOException("Empty chunk at $offset")
                 offset += wrote
             }
@@ -500,7 +504,7 @@ class YtmCacheManager(
                     val buffer = ByteArray(16 * 1024)
                     while (true) {
                         coroutineContext.ensureActive()
-                        if (!shouldContinue()) return 0L
+                        if (!shouldContinue()) throw CancellationException("Download cancelled")
                         val read = stream.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
