@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -55,16 +57,24 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -643,6 +653,12 @@ private fun QueueTabContent(
                 )
             }
         }
+        val haptic = LocalHapticFeedback.current
+        val density = LocalDensity.current
+        val swapStepPx = remember(density) { with(density) { 58.dp.toPx() } }
+        var draggingKey by remember { mutableStateOf<String?>(null) }
+        var dragTranslationY by remember { mutableFloatStateOf(0f) }
+
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         itemsIndexed(
             items = queue,
@@ -651,17 +667,36 @@ private fun QueueTabContent(
                 "${item.id}#$seenCount"
             }
         ) { idx, item ->
+            val rowKey = remember(queue, idx, item.id) {
+                val seenCount = queue.subList(0, idx).count { it.id == item.id }
+                "${item.id}#$seenCount"
+            }
             val isCurrent = item.id == activeTrackId
+            val isDragging = draggingKey == rowKey
+            val latestIdx by rememberUpdatedState(idx)
+            val latestLastIdx by rememberUpdatedState(queue.lastIndex)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateItem()
-                    .kissaTactilePress(pressedScale = 0.98f)
+                    .zIndex(if (isDragging) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (isDragging) dragTranslationY else 0f
+                        val scale = if (isDragging) 1.02f else 1f
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .then(if (isDragging) Modifier else Modifier.animateItem())
+                    .shadow(if (isDragging) 6.dp else 0.dp, RoundedCornerShape(6.dp))
+                    .kissaTactilePress(pressedScale = 0.98f, enabled = !isDragging)
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (isCurrent) colors.primaryContainer else colors.surfaceContainer)
                     .border(
                         1.dp,
-                        if (isCurrent) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.4f),
+                        when {
+                            isDragging -> colors.primary
+                            isCurrent -> colors.primary.copy(alpha = 0.45f)
+                            else -> colors.outlineVariant.copy(alpha = 0.4f)
+                        },
                         RoundedCornerShape(6.dp)
                     )
                     .clickable { onSelectTrack(item) }
@@ -696,30 +731,51 @@ private fun QueueTabContent(
                     style = typo.monoLabel,
                     color = if (isCurrent) colors.primary else colors.onSurfaceVariant
                 )
-                if (idx > 0) {
+                if (queue.size > 1) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Move ${item.title} up") {
-                                onMoveQueueItem(idx, idx - 1)
+                            .pointerInput(rowKey) {
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        draggingKey = rowKey
+                                        dragTranslationY = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragEnd = {
+                                        draggingKey = null
+                                        dragTranslationY = 0f
+                                    },
+                                    onDragCancel = {
+                                        draggingKey = null
+                                        dragTranslationY = 0f
+                                    },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragTranslationY += dragAmount
+                                        val cur = latestIdx
+                                        val last = latestLastIdx
+                                        if (dragTranslationY > swapStepPx * 0.65f && cur < last) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onMoveQueueItem(cur, cur + 1)
+                                            dragTranslationY -= swapStepPx
+                                        } else if (dragTranslationY < -swapStepPx * 0.65f && cur > 0) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onMoveQueueItem(cur, cur - 1)
+                                            dragTranslationY += swapStepPx
+                                        }
+                                    }
+                                )
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                }
-                if (idx < queue.lastIndex) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Move ${item.title} down") {
-                                onMoveQueueItem(idx, idx + 1)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.DragHandle,
+                            contentDescription = "Drag to reorder ${item.title}",
+                            tint = if (isDragging) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
                 Box(

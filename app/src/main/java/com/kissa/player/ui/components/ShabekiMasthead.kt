@@ -9,6 +9,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -121,43 +122,46 @@ fun ShabekiMasthead(
                             )
                         }
                     }
-                    if (activeRoom == ShabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .kissaTactilePress(pressedScale = 0.96f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = "Open now playing track",
-                                    onClick = onJumpToMusic
+                    AnimatedContent(
+                        targetState = activeRoom,
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                                (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 3 })
+                        },
+                        label = "mastheadBrandWordmark"
+                    ) { room ->
+                        if (room == ShabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .kissaTactilePress(pressedScale = 0.96f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceContainer)
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "Open now playing track",
+                                        onClick = onJumpToMusic
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "DOSTOY · ${stylizeScriptText(activeAudioLabel)}",
+                                    style = typo.uiMicro.forScript(activeAudioLabel),
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(13.dp)
-                            )
+                            }
+                        } else {
                             Text(
-                                text = stylizeScriptText(activeAudioLabel),
-                                style = typo.uiMicro.forScript(activeAudioLabel),
-                                color = colors.onSurfaceVariant,
+                                text = room.label,
+                                style = typo.monoBold.copy(fontSize = 12.sp),
+                                color = if (room == ShabekiRoom.DOSTOY) colors.primary else colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    } else {
-                        Text(
-                            text = "SHABEKI",
-                            style = typo.monoBold.copy(fontSize = 12.sp),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }

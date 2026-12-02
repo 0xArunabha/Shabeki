@@ -1,5 +1,7 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +50,7 @@ import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
@@ -106,6 +110,7 @@ internal fun DostoyCatalogScreen(
                 )
                 Box(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainerHigh)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
@@ -208,15 +213,27 @@ internal fun DostoyCatalogScreen(
         ) {
             DostoyCatalogFilter.entries.forEach { tab ->
                 val selected = tab == filter
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
+                    animationSpec = tween(180),
+                    label = "dostoyFilterBg"
+                )
+                val pillBorder by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
+                    animationSpec = tween(180),
+                    label = "dostoyFilterBorder"
+                )
+                val pillFg by animateColorAsState(
+                    targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "dostoyFilterFg"
+                )
                 Box(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f)
                         .clip(CircleShape)
-                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-                        .border(
-                            1.dp,
-                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                            CircleShape
-                        )
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, CircleShape)
                         .clickable { onSelectFilter(tab) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -225,7 +242,7 @@ internal fun DostoyCatalogScreen(
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        color = pillFg,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -245,15 +262,27 @@ internal fun DostoyCatalogScreen(
         ) {
             BookLanguageFilter.entries.forEach { lang ->
                 val selected = lang == language
+                val langBg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.surfaceContainerLow,
+                    animationSpec = tween(180),
+                    label = "dostoyLangBg"
+                )
+                val langBorder by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
+                    animationSpec = tween(180),
+                    label = "dostoyLangBorder"
+                )
+                val langFg by animateColorAsState(
+                    targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "dostoyLangFg"
+                )
                 Box(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f)
                         .clip(CircleShape)
-                        .background(if (selected) colors.primary else colors.surfaceContainerLow)
-                        .border(
-                            1.dp,
-                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
-                            CircleShape
-                        )
+                        .background(langBg)
+                        .border(1.dp, langBorder, CircleShape)
                         .clickable(
                             role = Role.RadioButton,
                             onClickLabel = "Filter language ${lang.label}"
@@ -266,7 +295,7 @@ internal fun DostoyCatalogScreen(
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                        color = langFg,
                         maxLines = 1,
                         softWrap = false
                     )

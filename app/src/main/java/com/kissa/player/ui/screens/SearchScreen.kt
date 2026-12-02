@@ -1,5 +1,7 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +50,7 @@ import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.formatTimecode
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -235,6 +239,7 @@ fun SearchScreen(
                 Spacer(Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.93f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.primary)
                         .clickable(onClick = onSubmitSearch)
@@ -272,15 +277,27 @@ fun SearchScreen(
         ) {
             SearchCatalogSource.entries.forEach { source ->
                 val selected = source == searchSourceTab
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
+                    animationSpec = tween(180),
+                    label = "searchSrcBg"
+                )
+                val pillBorder by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
+                    animationSpec = tween(180),
+                    label = "searchSrcBorder"
+                )
+                val pillFg by animateColorAsState(
+                    targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "searchSrcFg"
+                )
                 Box(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f)
                         .clip(CircleShape)
-                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-                        .border(
-                            1.dp,
-                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                            CircleShape
-                        )
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, CircleShape)
                         .clickable { onSelectSourceTab(source) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -289,7 +306,7 @@ fun SearchScreen(
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        color = pillFg,
                         maxLines = 1,
                         softWrap = false
                     )

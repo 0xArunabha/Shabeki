@@ -534,7 +534,7 @@ private fun RadioStationSleeveCard(
             ) {
                 Text(
                     text = networkLabel,
-                    style = typo.uiMicro,
+                    style = typo.uiMicro.copy(letterSpacing = 0.25.sp),
                     color = Color.White.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

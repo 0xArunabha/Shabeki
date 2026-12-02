@@ -63,6 +63,8 @@ import coil.request.ImageRequest
 import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
+import com.kissa.player.ui.components.AnimatedEqualizerBars
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
@@ -842,18 +844,30 @@ fun AudiobookChapterRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .kissaTactilePress(pressedScale = 0.98f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isCurrent) colors.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = (chapter.index + 1).toString().padStart(2, '0'),
-                style = typo.monoMicro,
-                color = if (isCurrent) colors.primary else colors.outline,
-                modifier = Modifier.width(28.dp)
-            )
+            if (isCurrent) {
+                AnimatedEqualizerBars(
+                    isPlaying = true,
+                    color = colors.primary,
+                    barCount = 3,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(width = 14.dp, height = 11.dp)
+                )
+            } else {
+                Text(
+                    text = (chapter.index + 1).toString().padStart(2, '0'),
+                    style = typo.monoMicro,
+                    color = colors.outline,
+                    modifier = Modifier.width(28.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stylizeScriptText(chapter.title),

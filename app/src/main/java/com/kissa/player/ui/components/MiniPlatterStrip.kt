@@ -15,7 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -81,16 +82,30 @@ fun MiniPlatterStrip(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
+    val expandThresholdPx = remember(density) { with(density) { 30.dp.toPx() } }
+    val axisLockSlopPx = remember(density) { with(density) { 6.dp.toPx() } }
     val safeDur = durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L)
 
+    var dragAxis by remember { mutableIntStateOf(0) } // 0=undecided, 1=horiz, 2=vert
+    var accumDragX by remember { mutableFloatStateOf(0f) }
+    var accumDragY by remember { mutableFloatStateOf(0f) }
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
+    var swipeOffsetY by remember { mutableFloatStateOf(0f) }
     val animatedSwipeX by animateFloatAsState(
         targetValue = swipeOffsetX,
         animationSpec = spring(
             dampingRatio = 0.82f,
             stiffness = 440f
         ),
-        label = "miniStripSwipe"
+        label = "miniStripSwipeX"
+    )
+    val animatedSwipeY by animateFloatAsState(
+        targetValue = swipeOffsetY,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = 440f
+        ),
+        label = "miniStripSwipeY"
     )
     val playCorner by animateDpAsState(
         targetValue = if (isPlaying) 11.dp else 18.dp,
@@ -101,24 +116,71 @@ fun MiniPlatterStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { translationY = animatedSwipeY }
             .background(colors.surfaceContainerLow)
             .pointerInput(track.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (swipeOffsetX <= -swipeThresholdPx) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipNext()
-                        } else if (swipeOffsetX >= swipeThresholdPx) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipPrevious()
-                        }
+                detectDragGestures(
+                    onDragStart = {
+                        dragAxis = 0
+                        accumDragX = 0f
+                        accumDragY = 0f
                         swipeOffsetX = 0f
+                        swipeOffsetY = 0f
                     },
-                    onDragCancel = { swipeOffsetX = 0f },
-                    onHorizontalDrag = { change, dragAmount ->
+                    onDragEnd = {
+                        when (dragAxis) {
+                            1 -> {
+                                if (swipeOffsetX <= -swipeThresholdPx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSkipNext()
+                                } else if (swipeOffsetX >= swipeThresholdPx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSkipPrevious()
+                                }
+                            }
+                            2 -> {
+                                if (swipeOffsetY <= -expandThresholdPx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onOpenPlatter()
+                                }
+                            }
+                        }
+                        dragAxis = 0
+                        accumDragX = 0f
+                        accumDragY = 0f
+                        swipeOffsetX = 0f
+                        swipeOffsetY = 0f
+                    },
+                    onDragCancel = {
+                        dragAxis = 0
+                        accumDragX = 0f
+                        accumDragY = 0f
+                        swipeOffsetX = 0f
+                        swipeOffsetY = 0f
+                    },
+                    onDrag = { change, dragAmount ->
                         change.consume()
-                        swipeOffsetX = (swipeOffsetX + dragAmount * 0.55f)
-                            .coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
+                        if (dragAxis == 0) {
+                            accumDragX += dragAmount.x
+                            accumDragY += dragAmount.y
+                            val ax = kotlin.math.abs(accumDragX)
+                            val ay = kotlin.math.abs(accumDragY)
+                            if (maxOf(ax, ay) >= axisLockSlopPx) {
+                                dragAxis = if (ay >= ax && accumDragY < 0f) {
+                                    swipeOffsetY = (accumDragY * 0.65f).coerceIn(-expandThresholdPx * 1.6f, 0f)
+                                    2
+                                } else {
+                                    swipeOffsetX = (accumDragX * 0.55f).coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
+                                    1
+                                }
+                            }
+                        } else if (dragAxis == 2) {
+                            swipeOffsetY = (swipeOffsetY + dragAmount.y * 0.65f)
+                                .coerceIn(-expandThresholdPx * 1.6f, 0f)
+                        } else {
+                            swipeOffsetX = (swipeOffsetX + dragAmount.x * 0.55f)
+                                .coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
+                        }
                     }
                 )
             }

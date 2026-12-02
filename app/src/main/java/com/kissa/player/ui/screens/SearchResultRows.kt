@@ -642,6 +642,7 @@ internal fun SearchArchiveAlbumCard(
 
             Row(
                 modifier = Modifier
+                    .kissaTactilePress(pressedScale = 0.95f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (allOffline) colors.primaryContainer else colors.surfaceContainer)
                     .border(
@@ -682,6 +683,7 @@ internal fun SearchArchiveAlbumCard(
             if (onPlayWithVinylSides != null && SideSplitEngine.shouldOfferSplit(tracks)) {
                 Row(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainer)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))

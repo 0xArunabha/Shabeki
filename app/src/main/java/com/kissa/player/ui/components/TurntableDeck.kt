@@ -1,6 +1,7 @@
 package com.kissa.player.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -82,11 +83,17 @@ fun TurntableDeck(
     resolveCoverResId: (String?) -> Int,
     onTogglePlayPause: () -> Unit,
     onScrubDeltaFraction: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    albumSeedColor: Color? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val haptic = LocalHapticFeedback.current
+    val adaptiveHalo by animateColorAsState(
+        targetValue = albumSeedColor ?: colors.primary,
+        animationSpec = tween(480),
+        label = "turntableAdaptiveHalo"
+    )
 
     var platterAngle by remember { mutableFloatStateOf(0f) }
     var angularVelocityDegPerSec by remember { mutableFloatStateOf(0f) }
@@ -168,10 +175,23 @@ fun TurntableDeck(
                     .graphicsLayer { rotationZ = platterAngle * 0.5f }
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
+                val wellRadius = size.minDimension * 0.49f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            adaptiveHalo.copy(alpha = if (isPlaying) 0.22f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = wellRadius
+                    ),
+                    radius = wellRadius,
+                    center = center
+                )
                 val dotRingRadius = size.minDimension * 0.482f
                 val dotCount = 60
                 val dotColor = if (isPlaying) {
-                    colors.primary.copy(alpha = 0.48f)
+                    adaptiveHalo.copy(alpha = 0.56f)
                 } else {
                     colors.outline.copy(alpha = 0.35f)
                 }

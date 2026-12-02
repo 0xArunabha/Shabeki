@@ -1,8 +1,21 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,11 +51,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,9 +75,11 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.components.RulerSeekbar
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -123,87 +146,151 @@ fun AudiobookDeckSheet(
         bookmarks.firstOrNull { it.chapterIndex == currentChapterIdx && abs(it.scrollOffset - currentSec) <= 5 }
     }
 
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dismissThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
+    var sheetPullY by remember { mutableFloatStateOf(0f) }
+    val animatedPullY by animateFloatAsState(
+        targetValue = sheetPullY,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+        label = "audiobookPullDown"
+    )
+    val isActivelyPlaying = isThisAudiobookLoaded && playback.isPlaying
+    val playCorner by animateDpAsState(
+        targetValue = if (isActivelyPlaying) 20.dp else 32.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "audiobookPlayCorner"
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer { translationY = animatedPullY }
             .background(colors.surface)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top header bar
-        Row(
+        // Tactile handle bar + header zone (pull down to collapse)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .pointerInput(onClose) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (sheetPullY > dismissThresholdPx) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onClose()
+                            }
+                            sheetPullY = 0f
+                        },
+                        onDragCancel = { sheetPullY = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            sheetPullY = (sheetPullY + dragAmount).coerceIn(0f, dismissThresholdPx * 2f)
+                        }
+                    )
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Collapse audiobook deck",
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+                    .padding(top = 6.dp, bottom = 2.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.outlineVariant.copy(alpha = 0.65f))
+            )
 
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
+            // Top header bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (book.chapters.isNotEmpty()) {
-                        "CH. ${currentChapterIdx + 1} OF ${book.chapters.size}"
-                    } else {
-                        "AUDIOBOOK"
-                    },
-                    style = if (book.chapters.isNotEmpty()) typo.monoBold else typo.uiMicro,
-                    color = colors.primary
-                )
-                if (remainingTotalMs > 0L) {
-                    Text(
-                        text = "${formatHoursMinutes(remainingTotalMs)} LEFT",
-                        style = typo.monoMicro,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (currentChapter != null) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
+                        .kissaTactilePress(pressedScale = 0.90f)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            onToggleBookmark(
-                                currentChapterIdx,
-                                matchingBookmark?.scrollOffset ?: currentSec,
-                                currentChapter.title,
-                                "At ${formatHoursMinutesSeconds(safePosMs)}",
-                                matchingBookmark != null
-                            )
-                        },
+                        .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (matchingBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                        contentDescription = "Bookmark timestamp",
-                        tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Collapse audiobook deck",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
-            }
 
-            KissaOfflineActionButton(
-                isCachedOffline = isOffline,
-                isDownloadingOffline = isDownloading,
-                onClick = onToggleOffline
-            )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isActivelyPlaying) {
+                            AnimatedEqualizerBars(
+                                isPlaying = true,
+                                color = colors.primary,
+                                barCount = 3,
+                                modifier = Modifier.size(width = 12.dp, height = 10.dp)
+                            )
+                        }
+                        Text(
+                            text = if (book.chapters.isNotEmpty()) {
+                                "CH. ${currentChapterIdx + 1} OF ${book.chapters.size}"
+                            } else {
+                                "AUDIOBOOK"
+                            },
+                            style = if (book.chapters.isNotEmpty()) typo.monoBold else typo.uiMicro,
+                            color = colors.primary
+                        )
+                    }
+                    if (remainingTotalMs > 0L) {
+                        Text(
+                            text = "${formatHoursMinutes(remainingTotalMs)} LEFT",
+                            style = typo.monoMicro,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (currentChapter != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .kissaTactilePress(pressedScale = 0.90f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleBookmark(
+                                    currentChapterIdx,
+                                    matchingBookmark?.scrollOffset ?: currentSec,
+                                    currentChapter.title,
+                                    "At ${formatHoursMinutesSeconds(safePosMs)}",
+                                    matchingBookmark != null
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (matchingBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                            contentDescription = "Bookmark timestamp",
+                            tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                KissaOfflineActionButton(
+                    isCachedOffline = isOffline,
+                    isDownloadingOffline = isDownloading,
+                    onClick = onToggleOffline
+                )
+            }
         }
 
         KissaLedgerDivider()
@@ -261,13 +348,19 @@ fun AudiobookDeckSheet(
                         )
                     }
                     if (currentChapter != null) {
-                        Text(
-                            text = stylizeScriptText(currentChapter.title),
-                            style = typo.uiMicro.forScript(currentChapter.title),
-                            color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        AnimatedContent(
+                            targetState = currentChapter.title,
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+                            label = "audiobookChapterLabel"
+                        ) { chTitle ->
+                            Text(
+                                text = stylizeScriptText(chTitle),
+                                style = typo.uiMicro.forScript(chTitle),
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -293,6 +386,7 @@ fun AudiobookDeckSheet(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
+                            .kissaTactilePress(pressedScale = 0.90f)
                             .clip(CircleShape)
                             .clickable(onClick = onSkipPreviousChapter),
                         contentAlignment = Alignment.Center
@@ -308,9 +402,13 @@ fun AudiobookDeckSheet(
                     // -15s button
                     Column(
                         modifier = Modifier
+                            .kissaTactilePress(pressedScale = 0.93f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.surfaceContainer)
-                            .clickable { onSeekRelativeMs(-15_000L) }
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSeekRelativeMs(-15_000L)
+                            }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -327,9 +425,14 @@ fun AudiobookDeckSheet(
                     Box(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(CircleShape)
+                            .kissaTactilePress(pressedScale = 0.92f)
+                            .shadow(4.dp, RoundedCornerShape(playCorner))
+                            .clip(RoundedCornerShape(playCorner))
                             .background(colors.primary)
-                            .clickable(onClick = onTogglePlayPause),
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onTogglePlayPause()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         if (isThisAudiobookLoaded && playback.isBuffering) {
@@ -339,25 +442,34 @@ fun AudiobookDeckSheet(
                                 modifier = Modifier.size(26.dp)
                             )
                         } else {
-                            Icon(
-                                imageVector = if (isThisAudiobookLoaded && playback.isPlaying) {
-                                    Icons.Rounded.Pause
-                                } else {
-                                    Icons.Rounded.PlayArrow
+                            AnimatedContent(
+                                targetState = isActivelyPlaying,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.72f, animationSpec = tween(160)) + fadeIn(tween(160))) togetherWith
+                                        (scaleOut(targetScale = 0.72f, animationSpec = tween(110)) + fadeOut(tween(110)))
                                 },
-                                contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                tint = colors.onPrimary,
-                                modifier = Modifier.size(32.dp)
-                            )
+                                label = "audiobookPlayMorph"
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
                         }
                     }
 
                     // +30s button
                     Column(
                         modifier = Modifier
+                            .kissaTactilePress(pressedScale = 0.93f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.surfaceContainer)
-                            .clickable { onSeekRelativeMs(30_000L) }
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSeekRelativeMs(30_000L)
+                            }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -373,6 +485,7 @@ fun AudiobookDeckSheet(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
+                            .kissaTactilePress(pressedScale = 0.90f)
                             .clip(CircleShape)
                             .clickable(onClick = onSkipNextChapter),
                         contentAlignment = Alignment.Center
@@ -412,11 +525,22 @@ fun AudiobookDeckSheet(
                     ) {
                         DECK_SPEED_OPTIONS.forEach { sp ->
                             val selected = abs(audiobookSpeed - sp) < 0.03f
+                            val chipBg by animateColorAsState(
+                                targetValue = if (selected) colors.primary else colors.surfaceContainer,
+                                animationSpec = tween(180),
+                                label = "abSpeedBg"
+                            )
+                            val chipFg by animateColorAsState(
+                                targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                                animationSpec = tween(180),
+                                label = "abSpeedFg"
+                            )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .kissaTactilePress(pressedScale = 0.94f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) colors.primary else colors.surfaceContainer)
+                                    .background(chipBg)
                                     .clickable { onSelectSpeed(sp) }
                                     .padding(vertical = 7.dp),
                                 contentAlignment = Alignment.Center
@@ -424,7 +548,7 @@ fun AudiobookDeckSheet(
                                 Text(
                                     text = "${sp}×",
                                     style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
-                                    color = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                                    color = chipFg
                                 )
                             }
                         }
@@ -455,17 +579,28 @@ fun AudiobookDeckSheet(
                         SleepTimerOption.entries.forEach { opt ->
                             val selected = opt == sleepTimerOption
                             val label = if (opt == SleepTimerOption.END_OF_TRACK) "CH. END" else opt.label.uppercase()
+                            val chipBg by animateColorAsState(
+                                targetValue = if (selected) colors.primary else colors.surfaceContainer,
+                                animationSpec = tween(180),
+                                label = "abSleepBg"
+                            )
+                            val chipFg by animateColorAsState(
+                                targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                                animationSpec = tween(180),
+                                label = "abSleepFg"
+                            )
                             Box(
                                 modifier = Modifier
+                                    .kissaTactilePress(pressedScale = 0.94f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) colors.primary else colors.surfaceContainer)
+                                    .background(chipBg)
                                     .clickable { onSelectSleepTimer(opt) }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = label,
                                     style = typo.uiMicro,
-                                    color = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                                    color = chipFg
                                 )
                             }
                         }

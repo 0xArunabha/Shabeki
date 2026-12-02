@@ -42,6 +42,7 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -91,6 +92,11 @@ internal fun DostoyDeskScreen(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
+                        text = "DOSTOY READING ROOM",
+                        style = typo.monoMicro,
+                        color = colors.primary
+                    )
+                    Text(
                         text = "Desk",
                         style = typo.crateDisplay,
                         color = colors.onSurface
@@ -103,6 +109,7 @@ internal fun DostoyDeskScreen(
                 }
                 Row(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainerHigh)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))

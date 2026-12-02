@@ -63,6 +63,7 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.KissaHeaderIconButton
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -987,6 +988,7 @@ fun CrateScreen(
             initialName = target.name,
             initialNote = target.note,
             confirmLabel = "SAVE",
+            playlistId = target.id,
             onDismiss = { renamePlaylistTarget = null },
             onConfirm = { name, note ->
                 renamePlaylistTarget = null
@@ -1019,6 +1021,7 @@ internal fun LibraryChip(
 
     Box(
         modifier = Modifier
+            .kissaTactilePress(pressedScale = 0.94f)
             .clip(CircleShape)
             .background(bg)
             .then(

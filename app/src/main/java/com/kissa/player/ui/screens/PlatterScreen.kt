@@ -67,7 +67,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -128,7 +130,8 @@ fun PlatterScreen(
     onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
     onToggleOffline: (() -> Unit)? = null,
-    onShareTrackCard: (() -> Unit)? = null
+    onShareTrackCard: (() -> Unit)? = null,
+    albumSeedColor: Color? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -155,9 +158,17 @@ fun PlatterScreen(
         animationSpec = tween(500),
         label = "platterAmbientGlow"
     )
+    val animatedSeedColor by animateColorAsState(
+        targetValue = albumSeedColor ?: colors.primary,
+        animationSpec = tween(480),
+        label = "platterSeedTint"
+    )
+    val ambientWashColor = remember(colors.primary, animatedSeedColor) {
+        lerp(colors.primary, animatedSeedColor, 0.58f)
+    }
     val backdropBrush = Brush.verticalGradient(
         colors = listOf(
-            colors.primary.copy(alpha = (if (isDarkSurface) 0.14f else 0.08f) * ambientGlow),
+            ambientWashColor.copy(alpha = (if (isDarkSurface) 0.19f else 0.11f) * ambientGlow),
             colors.surface,
             colors.surface
         )
@@ -167,7 +178,12 @@ fun PlatterScreen(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { translationY = animatedPullY }
+            .background(colors.surface)
             .background(backdropBrush)
+            .clickable(
+                enabled = false,
+                onClick = {}
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
@@ -396,7 +412,8 @@ fun PlatterScreen(
                         val targetMs = (playback.positionMs + (deltaFrac * safeDuration).toLong())
                             .coerceIn(0L, safeDuration)
                         onSeekToMs(targetMs)
-                    }
+                    },
+                    albumSeedColor = albumSeedColor
                 )
 
                 PlatterDeckMode.SLEEVE -> MonolithSleeveDeck(

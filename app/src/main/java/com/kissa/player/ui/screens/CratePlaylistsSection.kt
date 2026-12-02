@@ -1,8 +1,14 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
@@ -30,7 +36,6 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -38,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +64,10 @@ import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.KissaHeaderIconButton
-import com.kissa.player.ui.components.TrackCoverImage
+import com.kissa.player.ui.components.PlaylistCoverStyleStore
+import com.kissa.player.ui.components.VintageCoverStyle
+import com.kissa.player.ui.components.VintagePlaylistCover
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -90,12 +103,22 @@ internal fun PlaylistsLibrarySection(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val coverStyles by PlaylistCoverStyleStore.observe(context).collectAsState()
 
     if (activePlaylist != null) {
         val displayedTracks = remember(activePlaylist.tracks, queryLower) {
             if (queryLower.isBlank()) activePlaylist.tracks
             else activePlaylist.tracks.filter { trackMatchesLibraryQuery(it, queryLower) }
         }
+        val activeCoverChoice = coverStyles[activePlaylist.id] ?: VintageCoverStyle.AUTO
+        val resolvedCoverLabel = if (activeCoverChoice == VintageCoverStyle.AUTO) {
+            "${VintageCoverStyle.defaultFor(activePlaylist.id, activePlaylist.name).label} (Auto)"
+        } else {
+            activeCoverChoice.label
+        }
+
         LazyColumn(
             modifier = modifier.fillMaxWidth(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
@@ -112,15 +135,61 @@ internal fun PlaylistsLibrarySection(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        VintagePlaylistCover(
+                            playlist = activePlaylist,
+                            resolveCoverResId = resolveCoverResId,
+                            cornerRadius = 8.dp,
+                            modifier = Modifier
+                                .size(76.dp)
+                                .shadow(4.dp, RoundedCornerShape(8.dp))
+                                .kissaTactilePress(pressedScale = 0.93f)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Cycle vintage sleeve artwork"
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    PlaylistCoverStyleStore.cycleStyle(context, activePlaylist)
+                                }
+                        )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CUSTOM TAPE · ROOM SAVED", style = typo.uiMicro, color = colors.primary)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "CUSTOM TAPE",
+                                    style = typo.monoMicro,
+                                    color = colors.primary,
+                                    modifier = Modifier.alignByBaseline()
+                                )
+                                Text(
+                                    text = "·",
+                                    style = typo.monoMicro,
+                                    color = colors.outline,
+                                    modifier = Modifier.alignByBaseline()
+                                )
+                                AnimatedContent(
+                                    targetState = resolvedCoverLabel,
+                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                                    label = "playlistCoverStyleTag",
+                                    modifier = Modifier.alignByBaseline()
+                                ) { label ->
+                                    Text(
+                                        text = label.uppercase(),
+                                        style = typo.monoMicro,
+                                        color = colors.outline,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = stylizeScriptText(activePlaylist.name, useSerif = true),
-                                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(activePlaylist.name, useSerif = true),
+                                style = typo.editorialSubhead.copy(fontSize = 19.sp).forScript(activePlaylist.name, useSerif = true),
                                 color = colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -130,10 +199,26 @@ internal fun PlaylistsLibrarySection(
                                 Text(
                                     text = stylizeScriptText(activePlaylist.note),
                                     style = typo.body.forScript(activePlaylist.note),
-                                    color = colors.onSurfaceVariant
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = "Tap sleeve to switch vintage cover style",
+                                    style = typo.body.copy(fontSize = 12.sp),
+                                    color = colors.outline,
+                                    maxLines = 1
                                 )
                             }
                         }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             KissaHeaderIconButton(
                                 icon = Icons.Outlined.Share,
@@ -163,6 +248,7 @@ internal fun PlaylistsLibrarySection(
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .kissaTactilePress(pressedScale = 0.96f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.primary)
                                     .clickable { onPlayTrack(activePlaylist.tracks.first(), activePlaylist.tracks) }
@@ -181,6 +267,7 @@ internal fun PlaylistsLibrarySection(
                             if (activePlaylist.tracks.size >= 2) {
                                 Row(
                                     modifier = Modifier
+                                        .kissaTactilePress(pressedScale = 0.95f)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(colors.primaryContainer)
                                         .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
@@ -226,7 +313,10 @@ internal fun PlaylistsLibrarySection(
                     key = { idx, t -> "pl_t_${activePlaylist.id}_${t.id}_$idx" }
                 ) { idx, track ->
                     val vid = track.ytmVideoId
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.animateItem(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         LibraryTrackRow(
                             track = track,
                             isActive = track.id == activeTrackId,
@@ -256,6 +346,7 @@ internal fun PlaylistsLibrarySection(
                                 if (idx > 0) {
                                     Row(
                                         modifier = Modifier
+                                            .kissaTactilePress(pressedScale = 0.93f)
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(colors.surfaceContainer)
                                             .clickable(role = Role.Button, onClickLabel = "Move track up") {
@@ -273,6 +364,7 @@ internal fun PlaylistsLibrarySection(
                                 if (idx < activePlaylist.tracks.lastIndex) {
                                     Row(
                                         modifier = Modifier
+                                            .kissaTactilePress(pressedScale = 0.93f)
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(colors.surfaceContainer)
                                             .clickable(role = Role.Button, onClickLabel = "Move track down") {
@@ -321,35 +413,31 @@ internal fun PlaylistsLibrarySection(
                 items = filteredPlaylists,
                 key = { "pl_card_${it.id}" }
             ) { playlist ->
+                val containsActiveTrack = activeTrackId != null && playlist.tracks.any { it.id == activeTrackId }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
+                        .kissaTactilePress(pressedScale = 0.98f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surfaceContainerLowest)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .background(if (containsActiveTrack) colors.primaryContainer.copy(alpha = 0.25f) else colors.surfaceContainerLowest)
+                        .border(
+                            1.dp,
+                            if (containsActiveTrack) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.55f),
+                            RoundedCornerShape(12.dp)
+                        )
                         .clickable { onSelectPlaylist(playlist) }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    VintagePlaylistCover(
+                        playlist = playlist,
+                        resolveCoverResId = resolveCoverResId,
+                        cornerRadius = 8.dp,
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val leadTrack = playlist.tracks.firstOrNull()
-                        if (leadTrack != null) {
-                            TrackCoverImage(
-                                track = leadTrack,
-                                resolveCoverResId = resolveCoverResId,
-                                contentDescription = playlist.name,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
-                        }
-                    }
+                            .size(56.dp)
+                            .shadow(2.dp, RoundedCornerShape(8.dp))
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -534,12 +622,21 @@ internal fun PlaylistEditDialog(
     initialNote: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit
+    onConfirm: (String, String) -> Unit,
+    playlistId: String? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val storedStyles by PlaylistCoverStyleStore.observe(context).collectAsState()
     var name by remember { mutableStateOf(initialName) }
     var note by remember { mutableStateOf(initialNote) }
+    var selectedStyle by remember(playlistId) {
+        mutableStateOf(
+            playlistId?.let { storedStyles[it] } ?: VintageCoverStyle.AUTO
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -549,6 +646,65 @@ internal fun PlaylistEditDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (playlistId != null) {
+                    val previewPlaylist = remember(playlistId, name, note) {
+                        KissaPlaylist(
+                            id = playlistId,
+                            name = name.ifBlank { initialName.ifBlank { "Tape" } },
+                            note = note
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        VintagePlaylistCover(
+                            playlist = previewPlaylist,
+                            resolveCoverResId = { 0 },
+                            styleOverride = selectedStyle,
+                            cornerRadius = 8.dp,
+                            modifier = Modifier.size(64.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("SLEEVE PRESSING", style = typo.uiMicro, color = colors.primary)
+                            Text(
+                                text = selectedStyle.label,
+                                style = typo.bodyMedium.copy(fontSize = 13.sp),
+                                color = colors.onSurface
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        VintageCoverStyle.entries.forEach { style ->
+                            val isSelected = style == selectedStyle
+                            Box(
+                                modifier = Modifier
+                                    .kissaTactilePress(pressedScale = 0.94f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isSelected) colors.primary else colors.surfaceContainer)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedStyle = style
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = style.label.uppercase(),
+                                    style = typo.uiMicro,
+                                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -567,7 +723,14 @@ internal fun PlaylistEditDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { if (name.isNotBlank()) onConfirm(name, note) },
+                onClick = {
+                    if (name.isNotBlank()) {
+                        if (playlistId != null) {
+                            PlaylistCoverStyleStore.setStyle(context, playlistId, selectedStyle)
+                        }
+                        onConfirm(name, note)
+                    }
+                },
                 enabled = name.isNotBlank()
             ) {
                 Text(confirmLabel, style = typo.uiMicro, color = colors.primary)

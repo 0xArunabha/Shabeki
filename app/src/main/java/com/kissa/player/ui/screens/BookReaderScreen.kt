@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -115,6 +114,8 @@ import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.DictionaryResult
+import com.kissa.player.ui.components.AnimatedEqualizerBars
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.reader.DictionaryLookupSheet
 import com.kissa.player.ui.reader.HighlightColor
 import com.kissa.player.ui.reader.NoteEditorDialog
@@ -653,17 +654,27 @@ fun BookReaderScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .kissaTactilePress(pressedScale = 0.98f)
                             .background(chipBg.copy(alpha = 0.72f))
                             .clickable(onClick = onOpenMusicPlatter)
                             .padding(horizontal = 16.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (isAmbientMusicPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Album,
-                            contentDescription = "Shabeki music",
-                            tint = accent,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        if (isAmbientMusicPlaying) {
+                            AnimatedEqualizerBars(
+                                isPlaying = true,
+                                color = accent,
+                                barCount = 3,
+                                modifier = Modifier.size(width = 14.dp, height = 12.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = "Shabeki music",
+                                tint = accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

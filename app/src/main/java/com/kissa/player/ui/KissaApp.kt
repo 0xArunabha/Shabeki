@@ -102,6 +102,8 @@ import com.kissa.player.ui.components.KissaBottomBar
 import com.kissa.player.ui.components.LinerNotesSheet
 import com.kissa.player.ui.components.MiniPlatterStrip
 import com.kissa.player.ui.components.ShabekiMasthead
+import com.kissa.player.ui.components.VintagePlaylistCover
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.screens.AudiobookDeckSheet
 import com.kissa.player.ui.screens.BookDetailPage
 import com.kissa.player.ui.screens.BookReaderScreen
@@ -943,6 +945,7 @@ fun KissaApp(
                     lyricOffsetMs = uiState.lyricOffsetMs,
                     speedMultiplier = acoustics.speedMultiplier,
                     isDarkSurface = colors.isDark,
+                    albumSeedColor = uiState.albumSeedColor,
                     statusBanner = uiState.statusBanner,
                     resolveCoverResId = viewModel::resolveCoverResId,
                     onToggleSurface = viewModel::cycleSurfaceMode,
@@ -979,8 +982,12 @@ fun KissaApp(
             // Full-screen Audiobook Chapter Player Deck
             AnimatedVisibility(
                 visible = uiState.isAudiobookDeckExpanded && uiState.activeAudiobook != null,
-                enter = slideInVertically { it / 2 } + fadeIn(),
-                exit = slideOutVertically { it / 2 } + fadeOut()
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
+                ) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(
+                    animationSpec = tween(240)
+                ) { it } + fadeOut(tween(180))
             ) {
                 val activeBook = uiState.activeAudiobook
                 if (activeBook != null) {
@@ -1251,6 +1258,7 @@ private fun PlaylistPickerDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .kissaTactilePress(pressedScale = 0.97f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (alreadyIn) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceContainer)
                                     .border(
@@ -1259,16 +1267,34 @@ private fun PlaylistPickerDialog(
                                         RoundedCornerShape(8.dp)
                                     )
                                     .clickable { onSelectPlaylist(pl.id) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (alreadyIn) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.QueueMusic,
-                                    contentDescription = null,
-                                    tint = if (alreadyIn) colors.primary else colors.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
+                                Box(contentAlignment = Alignment.Center) {
+                                    VintagePlaylistCover(
+                                        playlist = pl,
+                                        resolveCoverResId = { 0 },
+                                        cornerRadius = 6.dp,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                    if (alreadyIn) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(colors.primary.copy(alpha = 0.72f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = colors.onPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = stylizeScriptText(pl.name),

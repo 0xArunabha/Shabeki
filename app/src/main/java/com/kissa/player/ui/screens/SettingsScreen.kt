@@ -2,8 +2,12 @@ package com.kissa.player.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -257,7 +261,15 @@ fun SettingsScreen(
 
         AnimatedContent(
             targetState = section,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                val forward = targetState != SettingsSection.OVERVIEW
+                val enter = slideInHorizontally(tween(240)) { if (forward) it / 8 else -it / 8 } +
+                    scaleIn(initialScale = 0.98f, animationSpec = tween(240)) +
+                    fadeIn(tween(220))
+                val exit = slideOutHorizontally(tween(180)) { if (forward) -it / 10 else it / 10 } +
+                    fadeOut(tween(160))
+                enter togetherWith exit
+            },
             label = "settingsSection"
         ) { current ->
             when (current) {
