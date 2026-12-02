@@ -245,7 +245,7 @@ internal fun SettingsSourcesBody(
                 SettingsFieldBox(
                     value = ndUrl,
                     onValueChange = { ndUrl = it },
-                    placeholder = "Server URL (e.g. https://music.myhost.com)"
+                    placeholder = "Server URL (e.g. http://192.168.1.50:4533 or https://music.host)"
                 )
                 SettingsFieldBox(
                     value = ndUser,
@@ -257,6 +257,11 @@ internal fun SettingsSourcesBody(
                     onValueChange = { ndPass = it },
                     placeholder = "Password",
                     isPassword = true
+                )
+                Text(
+                    text = "Server password stays on this device only (excluded from cloud backup).",
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
                 )
 
                 if (!navidromeStatusMessage.isNullOrBlank()) {
@@ -368,6 +373,11 @@ internal fun SettingsSourcesBody(
                     onValueChange = { lfmSk = it },
                     placeholder = "Last.fm Session Key (optional)",
                     isPassword = true
+                )
+                Text(
+                    text = "Tokens and API secrets stay on this device only (excluded from cloud backup).",
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
                 )
 
                 if (!scrobbleStatusMessage.isNullOrBlank()) {

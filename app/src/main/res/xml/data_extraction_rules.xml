@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. -->
+<!-- Android 12 and newer. Navidrome passwords & scrobble tokens live in noBackupFilesDir. -->
 <data-extraction-rules>
-    <!-- Cloud backup stops working altogether above 25 MB, so downloaded files are left out. -->
+    <!-- Leave large media caches and device crash logs out of Google cloud backup. -->
     <cloud-backup>
         <exclude domain="file" path="sabeki_ytm_cache" />
         <exclude domain="file" path="sabeki_books_cache" />
+        <exclude domain="file" path="crash_reports" />
     </cloud-backup>
-    <!-- Moving to a new phone has no size limit, so books (including imported ones) come along. -->
+    <!-- Moving to a new phone brings books along, excluding music cache and crash logs. -->
     <device-transfer>
         <exclude domain="file" path="sabeki_ytm_cache" />
+        <exclude domain="file" path="crash_reports" />
     </device-transfer>
 </data-extraction-rules>

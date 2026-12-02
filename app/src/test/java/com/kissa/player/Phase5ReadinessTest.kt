@@ -1,15 +1,23 @@
 package com.kissa.player
 
+import com.kissa.player.data.ShabekiBackupCodec
+import com.kissa.player.data.ShabekiBackupPayload
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.CacheCategory
 import com.kissa.player.data.source.CacheEntryRecord
 import com.kissa.player.data.source.CrashReporter
+import com.kissa.player.data.source.CredentialVault
 import com.kissa.player.data.source.DownloadNetworkPolicy
+import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.PlaylistShareCodec
+import com.kissa.player.data.source.SecretCredentials
 import com.kissa.player.data.source.UnifiedCacheManager
 import com.kissa.player.ui.KissaUiState
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.InetSocketAddress
 
 class Phase5ReadinessTest {
 
@@ -210,5 +219,85 @@ class Phase5ReadinessTest {
         // Reject wrong schema cleanly
         val invalid = PlaylistShareCodec.decodePlaylist("""{"schema":"other-app","tracks":[]}""")
         assertTrue(invalid.isFailure)
+    }
+
+    @Test
+    fun credentialVaultIsolatesSecretsOutOfBackupAndMigratesCleanly() {
+        val noBackupDir = tempFolder.newFolder("no_backup")
+        val vault = CredentialVault(noBackupDir)
+        assertEquals("", vault.current().navidromePassword)
+
+        vault.saveNavidromePassword("nd-secret-pass")
+        vault.saveScrobbleSecrets(
+            listenBrainzToken = "lb-tok-123",
+            lastFmApiKey = "lfm-key",
+            lastFmSecret = "lfm-sec",
+            lastFmSessionKey = "lfm-sk"
+        )
+
+        // Reloading from disk preserves credentials in noBackupFilesDir
+        val reloaded = CredentialVault(noBackupDir)
+        assertEquals("nd-secret-pass", reloaded.current().navidromePassword)
+        assertEquals("lb-tok-123", reloaded.current().listenBrainzToken)
+        assertEquals("lfm-sec", reloaded.current().lastFmSecret)
+        assertEquals("lfm-sk", reloaded.current().lastFmSessionKey)
+
+        // Legacy migration must not overwrite newer saved values
+        reloaded.migrateLegacyIfMissing(
+            SecretCredentials(
+                navidromePassword = "stale-password",
+                listenBrainzToken = "stale-lb"
+            )
+        )
+        assertEquals("nd-secret-pass", reloaded.current().navidromePassword)
+        assertEquals("lb-tok-123", reloaded.current().listenBrainzToken)
+
+        // Manual JSON backup never includes passwords or API tokens
+        val jsonBackup = ShabekiBackupCodec.encode(
+            ShabekiBackupPayload(
+                playlists = emptyList(),
+                playlistTracks = emptyList(),
+                favorites = emptyList(),
+                savedYtmTracks = emptyList(),
+                listeningLogs = emptyList()
+            )
+        )
+        assertFalse(jsonBackup.contains("nd-secret-pass"))
+        assertFalse(jsonBackup.contains("lb-tok-123"))
+        assertFalse(jsonBackup.contains("lfm-sec"))
+    }
+
+    @Test
+    fun navidromeNormalizesLanHostsAndConnectsOverPlainHttpServer() = runBlocking {
+        assertEquals("http://192.168.1.50:4533", NavidromeProvider.normalizeServerBaseUrl("192.168.1.50:4533"))
+        assertEquals("http://nas.local:4533", NavidromeProvider.normalizeServerBaseUrl("nas.local:4533"))
+        assertEquals("http://localhost:4533", NavidromeProvider.normalizeServerBaseUrl("localhost:4533/"))
+        assertEquals("https://music.example.org", NavidromeProvider.normalizeServerBaseUrl("music.example.org"))
+        assertEquals("http://music.example.org:4533", NavidromeProvider.normalizeServerBaseUrl("http://music.example.org:4533/"))
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/rest/ping.view") { ex ->
+            val body = """{"subsonic-response":{"status":"ok","version":"1.16.1","serverVersion":"0.53.3"}}"""
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+
+        try {
+            val cfg = NavidromeConfig(
+                serverUrl = "http://127.0.0.1:${server.address.port}",
+                username = "risho",
+                password = "secret",
+                enabled = true
+            )
+            val provider = NavidromeProvider(configProvider = { cfg })
+            val ping = provider.pingServer(cfg)
+            assertTrue(ping.isSuccess)
+            assertTrue(ping.getOrThrow().contains("0.53.3"))
+        } finally {
+            server.stop(0)
+        }
     }
 }

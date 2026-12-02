@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Allows plain http:// for self-hosted Navidrome / Subsonic, LAN OPDS catalogs, and custom
+    local radio servers running on private IPs or .local hostnames on Android 9+.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -168,9 +168,26 @@ class NavidromeProvider(
             val clean = rawUrl.trim().trimEnd('/')
             return when {
                 clean.startsWith("http://", true) || clean.startsWith("https://", true) -> clean
-                clean.isNotBlank() -> "https://$clean"
+                clean.isNotBlank() -> {
+                    val hostOnly = clean.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
+                    val isLocalHost = hostOnly == "localhost" ||
+                        hostOnly.endsWith(".local") ||
+                        hostOnly.endsWith(".lan") ||
+                        hostOnly.endsWith(".home.arpa") ||
+                        isPrivateOrLoopbackIp(hostOnly)
+                    if (isLocalHost) "http://$clean" else "https://$clean"
+                }
                 else -> ""
             }
+        }
+
+        private fun isPrivateOrLoopbackIp(host: String): Boolean {
+            val parts = host.split('.')
+            if (parts.size != 4) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            val (a, b) = octets[0] to octets[1]
+            return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
         }
 
         fun buildEndpointUrl(

@@ -171,6 +171,9 @@ class AppContainer(private val app: Application) {
 
     init {
         appScope.launch {
+            repository.migrateSensitiveCredentialsToDeviceOnlyStore()
+        }
+        appScope.launch {
             repository.opdsFeedsFlow.collect { feeds -> currentOpdsFeeds = feeds }
         }
         appScope.launch {

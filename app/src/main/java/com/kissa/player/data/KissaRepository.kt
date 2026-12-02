@@ -55,11 +55,13 @@ import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveOrgProvider
+import com.kissa.player.data.source.CredentialVault
 import com.kissa.player.data.source.LocalAudioCoverRequest
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.ScrobbleClient
+import com.kissa.player.data.source.SecretCredentials
 import com.kissa.player.data.source.SessionResumeEngine
 import com.kissa.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +85,7 @@ class KissaRepository(
     val radioProvider: LosslessRadioProvider,
     private val db: KissaDatabase
 ) {
+    private val credentialVault = CredentialVault(context.noBackupFilesDir)
     private val surfaceModeKey = stringPreferencesKey("surface_mode")
     private val crossfadeSecondsKey = intPreferencesKey("crossfade_seconds")
     private val usbBitPerfectKey = booleanPreferencesKey("usb_bit_perfect")
@@ -160,13 +163,16 @@ class KissaRepository(
         (prefs[vinylCrackleVolumeKey] ?: 0.25f).coerceIn(0f, 1f)
     }
 
-    val scrobbleConfigFlow: Flow<ScrobbleConfig> = context.kissaPrefs.data.map { prefs ->
+    val scrobbleConfigFlow: Flow<ScrobbleConfig> = combine(
+        context.kissaPrefs.data,
+        credentialVault.credentialsFlow
+    ) { prefs, creds ->
         ScrobbleConfig(
             enabled = prefs[scrobbleEnabledKey] ?: false,
-            listenBrainzToken = prefs[scrobbleLbTokenKey].orEmpty(),
-            lastFmApiKey = prefs[scrobbleLfmKeyKey].orEmpty(),
-            lastFmSecret = prefs[scrobbleLfmSecretKey].orEmpty(),
-            lastFmSessionKey = prefs[scrobbleLfmSessionKey].orEmpty()
+            listenBrainzToken = creds.listenBrainzToken.ifEmpty { prefs[scrobbleLbTokenKey].orEmpty() },
+            lastFmApiKey = creds.lastFmApiKey.ifEmpty { prefs[scrobbleLfmKeyKey].orEmpty() },
+            lastFmSecret = creds.lastFmSecret.ifEmpty { prefs[scrobbleLfmSecretKey].orEmpty() },
+            lastFmSessionKey = creds.lastFmSessionKey.ifEmpty { prefs[scrobbleLfmSessionKey].orEmpty() }
         )
     }
 
@@ -218,12 +224,47 @@ class KissaRepository(
     }
 
     suspend fun setScrobbleConfig(config: ScrobbleConfig) {
+        credentialVault.saveScrobbleSecrets(
+            listenBrainzToken = config.listenBrainzToken,
+            lastFmApiKey = config.lastFmApiKey,
+            lastFmSecret = config.lastFmSecret,
+            lastFmSessionKey = config.lastFmSessionKey
+        )
         context.kissaPrefs.edit {
             it[scrobbleEnabledKey] = config.enabled
-            it[scrobbleLbTokenKey] = config.listenBrainzToken.trim()
-            it[scrobbleLfmKeyKey] = config.lastFmApiKey.trim()
-            it[scrobbleLfmSecretKey] = config.lastFmSecret.trim()
-            it[scrobbleLfmSessionKey] = config.lastFmSessionKey.trim()
+            it.remove(scrobbleLbTokenKey)
+            it.remove(scrobbleLfmKeyKey)
+            it.remove(scrobbleLfmSecretKey)
+            it.remove(scrobbleLfmSessionKey)
+        }
+    }
+
+    suspend fun migrateSensitiveCredentialsToDeviceOnlyStore() {
+        val prefs = context.kissaPrefs.data.first()
+        val legacyPass = prefs[navidromePassKey].orEmpty()
+        val legacyLb = prefs[scrobbleLbTokenKey].orEmpty()
+        val legacyKey = prefs[scrobbleLfmKeyKey].orEmpty()
+        val legacySecret = prefs[scrobbleLfmSecretKey].orEmpty()
+        val legacySk = prefs[scrobbleLfmSessionKey].orEmpty()
+        if (legacyPass.isNotEmpty() || legacyLb.isNotEmpty() ||
+            legacyKey.isNotEmpty() || legacySecret.isNotEmpty() || legacySk.isNotEmpty()
+        ) {
+            credentialVault.migrateLegacyIfMissing(
+                SecretCredentials(
+                    navidromePassword = legacyPass,
+                    listenBrainzToken = legacyLb,
+                    lastFmApiKey = legacyKey,
+                    lastFmSecret = legacySecret,
+                    lastFmSessionKey = legacySk
+                )
+            )
+            context.kissaPrefs.edit {
+                it.remove(navidromePassKey)
+                it.remove(scrobbleLbTokenKey)
+                it.remove(scrobbleLfmKeyKey)
+                it.remove(scrobbleLfmSecretKey)
+                it.remove(scrobbleLfmSessionKey)
+            }
         }
     }
 
@@ -270,11 +311,14 @@ class KissaRepository(
         }
     }
 
-    val navidromeConfigFlow: Flow<NavidromeConfig> = context.kissaPrefs.data.map { prefs ->
+    val navidromeConfigFlow: Flow<NavidromeConfig> = combine(
+        context.kissaPrefs.data,
+        credentialVault.credentialsFlow
+    ) { prefs, creds ->
         NavidromeConfig(
             serverUrl = prefs[navidromeUrlKey].orEmpty(),
             username = prefs[navidromeUserKey].orEmpty(),
-            password = prefs[navidromePassKey].orEmpty(),
+            password = creds.navidromePassword.ifEmpty { prefs[navidromePassKey].orEmpty() },
             enabled = prefs[navidromeEnabledKey] ?: false
         )
     }
@@ -303,10 +347,11 @@ class KissaRepository(
     }
 
     suspend fun setNavidromeConfig(config: NavidromeConfig) {
+        credentialVault.saveNavidromePassword(config.password)
         context.kissaPrefs.edit {
             it[navidromeUrlKey] = config.serverUrl.trim()
             it[navidromeUserKey] = config.username.trim()
-            it[navidromePassKey] = config.password
+            it.remove(navidromePassKey)
             it[navidromeEnabledKey] = config.enabled
         }
     }
