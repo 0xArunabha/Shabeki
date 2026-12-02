@@ -15,15 +15,19 @@ import com.kissa.player.data.model.PlatterDeckMode
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReplayGainMode
+import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
+import com.kissa.player.data.source.ScrobbleClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -36,6 +40,7 @@ internal class KissaSettingsCoordinator(
     private val acoustics: StateFlow<AcousticsState>,
     private val surfaceMode: StateFlow<SurfaceMode>,
     private val navidromeProvider: NavidromeProvider,
+    private val scrobbleClient: ScrobbleClient,
     private val onRefreshFeaturedBooks: () -> Unit
 ) {
     fun selectTab(tab: MainDestination) {
@@ -175,6 +180,67 @@ internal class KissaSettingsCoordinator(
     fun setReplayGainMode(mode: ReplayGainMode) {
         acousticsEngine.setReplayGainMode(mode)
         scope.launch { repository.setReplayGainMode(mode) }
+    }
+
+    fun setVinylCrackle(enabled: Boolean, volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        acousticsEngine.setVinylCrackle(enabled, clamped)
+        uiState.update { it.copy(vinylCrackleEnabled = enabled, vinylCrackleVolume = clamped) }
+        scope.launch { repository.setVinylCrackle(enabled, clamped) }
+    }
+
+    fun saveScrobbleConfig(config: ScrobbleConfig) {
+        uiState.update { it.copy(scrobbleConfig = config, scrobbleStatusMessage = null) }
+        scope.launch { repository.setScrobbleConfig(config) }
+    }
+
+    fun testScrobbleConnection(config: ScrobbleConfig) {
+        uiState.update { it.copy(scrobbleConfig = config, scrobbleStatusMessage = "Testing scrobbler...") }
+        scope.launch {
+            repository.setScrobbleConfig(config)
+            val res = scrobbleClient.testConnection(config)
+            uiState.update {
+                it.copy(
+                    scrobbleStatusMessage = res.fold(
+                        onSuccess = { msg -> "OK · $msg" },
+                        onFailure = { err -> "Failed · ${err.message ?: "Auth error"}" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun flushPendingScrobbles() {
+        val cfg = uiState.value.scrobbleConfig
+        if (!cfg.isReady) {
+            uiState.update { it.copy(scrobbleStatusMessage = "Enable scrobbling & enter credentials first") }
+            return
+        }
+        scope.launch {
+            val items = repository.pendingScrobblesFlow.first()
+            if (items.isEmpty()) {
+                uiState.update { it.copy(scrobbleStatusMessage = "No pending scrobbles queued") }
+                return@launch
+            }
+            val result = scrobbleClient.submitScrobbles(cfg, items)
+            repository.setPendingScrobbles(result.remainingPending)
+            uiState.update {
+                it.copy(
+                    pendingScrobbleCount = result.remainingPending.size,
+                    scrobbleStatusMessage = if (result.submittedCount > 0) {
+                        "Submitted ${result.submittedCount} pending scrobble(s)"
+                    } else {
+                        "Failed · ${result.lastError ?: "Network error"}"
+                    }
+                )
+            }
+        }
+    }
+
+    fun shiftLedgerMonth(deltaMonths: Long) {
+        uiState.update {
+            it.copy(selectedLedgerMonth = MonthlyLedgerEngine.shiftYearMonth(it.selectedLedgerMonth, deltaMonths))
+        }
     }
 
     fun setStreamCacheLimitMb(limitMb: Int) {

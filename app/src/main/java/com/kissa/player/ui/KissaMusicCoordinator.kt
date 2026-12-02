@@ -1,20 +1,28 @@
 package com.kissa.player.ui
 
+import android.content.Context
+import android.net.Uri
 import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
 import com.kissa.player.data.KissaRepository
 import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.LastSessionMode
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.PendingScrobble
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.model.TrackResumeState
+import com.kissa.player.data.source.ExternalAudioHelper
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.NavidromeSearchResult
 import com.kissa.player.data.source.RadioBrowserProvider
 import com.kissa.player.data.source.RadioSearchResult
+import com.kissa.player.data.source.ScrobbleClient
 import com.kissa.player.data.source.YtmCacheManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class KissaMusicCoordinator(
+    private val appContext: Context,
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<KissaUiState>,
     private val repository: KissaRepository,
@@ -37,11 +46,16 @@ internal class KissaMusicCoordinator(
     private val ytmCacheManager: YtmCacheManager,
     private val radioBrowserProvider: RadioBrowserProvider,
     private val navidromeProvider: NavidromeProvider,
+    private val scrobbleClient: ScrobbleClient,
     private val playback: StateFlow<PlaybackSnapshot>,
     private val rescanTrigger: MutableStateFlow<Int>
 ) {
     private var lastLoggedTrackId: String? = null
+    private var lastScrobbledTrackId: String? = null
     private var ytmSearchJob: Job? = null
+
+    @Volatile
+    var hasCustomSessionLoaded: Boolean = false
 
     fun reloadCrates(
         savedYtm: List<Track> = emptyList(),
@@ -68,11 +82,52 @@ internal class KissaMusicCoordinator(
                     selectedCrateId = validSelected
                 )
             }
-            if (playback.value.currentTrack == null) {
+            if (playback.value.currentTrack == null && !hasCustomSessionLoaded) {
                 val firstTracks = crates.firstOrNull()?.tracks.orEmpty()
                 if (firstTracks.isNotEmpty()) {
                     stageInitialTrack(firstTracks)
                 }
+            }
+        }
+    }
+
+    fun restoreSavedTrackSession(resumeState: TrackResumeState) {
+        hasCustomSessionLoaded = true
+        val idx = resumeState.queue.indexOfFirst { it.id == resumeState.currentTrack.id }.coerceAtLeast(0)
+        controller.stageQueue(
+            tracks = resumeState.queue,
+            startIndex = idx,
+            startPositionMs = resumeState.positionMs,
+            forceStage = true
+        )
+        onActiveTrackChanged(resumeState.currentTrack)
+    }
+
+    fun playExternalAudioUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        hasCustomSessionLoaded = true
+        scope.launch {
+            val tracks = withContext(Dispatchers.IO) {
+                uris.mapNotNull { ExternalAudioHelper.buildTrackFromUri(appContext, it) }
+            }
+            if (tracks.isEmpty()) {
+                uiState.update { it.copy(statusBanner = "Could not open the selected audio file") }
+                return@launch
+            }
+            controller.playQueue(tracks, 0)
+            repository.saveTrackResumeState(
+                TrackResumeState(
+                    currentTrack = tracks.first(),
+                    queue = tracks,
+                    positionMs = 0L,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            uiState.update {
+                it.copy(
+                    isPlatterExpanded = true,
+                    statusBanner = "Playing '${tracks.first().title}'"
+                )
             }
         }
     }
@@ -247,7 +302,9 @@ internal class KissaMusicCoordinator(
 
     fun playCrate(crate: AlbumCrate, startIndex: Int = 0, openPlatterAfter: Boolean = true) {
         if (crate.tracks.isEmpty()) return
+        hasCustomSessionLoaded = true
         controller.playQueue(crate.tracks, startIndex)
+        scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
         uiState.update {
             it.copy(
                 selectedCrateId = crate.id,
@@ -257,14 +314,65 @@ internal class KissaMusicCoordinator(
         }
     }
 
+    fun playWithVinylSides(tracks: List<Track>, startSideB: Boolean = false) {
+        if (tracks.isEmpty()) return
+        hasCustomSessionLoaded = true
+        controller.playWithVinylSides(tracks, startSideB = startSideB)
+        scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
+        uiState.update {
+            it.copy(
+                statusBanner = if (startSideB) "Dropping needle on Side B" else "Playing Side A & Side B (with flip pause)"
+            )
+        }
+    }
+
     fun playTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {
+        hasCustomSessionLoaded = true
         val idx = queueContext.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
         controller.playQueue(queueContext.ifEmpty { listOf(track) }, idx)
+        scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
         uiState.update {
             it.copy(
                 isPlatterExpanded = if (openPlatterAfter) true else it.isPlatterExpanded,
                 statusBanner = null
             )
+        }
+    }
+
+    fun playNext(track: Track) {
+        hasCustomSessionLoaded = true
+        controller.playNext(track)
+        uiState.update { it.copy(statusBanner = "Playing '${track.title}' next") }
+    }
+
+    fun addToQueue(track: Track) {
+        hasCustomSessionLoaded = true
+        controller.addToQueue(track)
+        uiState.update { it.copy(statusBanner = "Added '${track.title}' to queue") }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        controller.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun removeQueueItem(index: Int) {
+        controller.removeQueueItem(index)
+    }
+
+    fun clearQueue() {
+        controller.clearQueue()
+        uiState.update { it.copy(statusBanner = "Cleared playback queue") }
+    }
+
+    fun saveQueueAsPlaylist(name: String, note: String = "") {
+        val clean = name.trim()
+        val queue = playback.value.queue
+        if (clean.isEmpty() || queue.isEmpty()) return
+        scope.launch {
+            repository.createPlaylistWithTracks(clean, note, queue)
+            uiState.update {
+                it.copy(statusBanner = "Saved ${queue.size} queued tracks as '$clean'")
+            }
         }
     }
 
@@ -546,6 +654,40 @@ internal class KissaMusicCoordinator(
             lastLoggedTrackId = track.id
             scope.launch {
                 repository.logListeningSession(track, track.durationMs)
+            }
+        }
+    }
+
+    fun maybeScrobbleTrack(track: Track, playedMs: Long) {
+        if (lastScrobbledTrackId == track.id) return
+        val cfg = uiState.value.scrobbleConfig
+        if (!cfg.isReady) return
+        if (!ScrobbleClient.isScrobbleEligible(track, playedMs)) return
+
+        lastScrobbledTrackId = track.id
+        val pending = PendingScrobble(
+            id = "${track.id}_${System.currentTimeMillis()}",
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationSec = (track.durationMs / 1000L).coerceAtLeast(0L),
+            timestampEpochSec = System.currentTimeMillis() / 1000L
+        )
+        scope.launch {
+            val currentPending = repository.pendingScrobblesFlow.first()
+            val combined = (currentPending + pending).takeLast(100)
+            repository.setPendingScrobbles(combined)
+            val result = scrobbleClient.submitScrobbles(cfg, combined)
+            repository.setPendingScrobbles(result.remainingPending)
+            uiState.update {
+                it.copy(
+                    pendingScrobbleCount = result.remainingPending.size,
+                    scrobbleStatusMessage = when {
+                        result.submittedCount > 0 -> "Scrobbled '${track.title}'"
+                        result.lastError != null -> "Queued scrobble (${result.lastError})"
+                        else -> it.scrobbleStatusMessage
+                    }
+                )
             }
         }
     }

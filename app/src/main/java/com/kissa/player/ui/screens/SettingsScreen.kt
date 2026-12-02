@@ -64,17 +64,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.BuildConfig
 import com.kissa.player.data.model.AcousticsState
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.CacheSummary
 import com.kissa.player.data.model.CachedTrackInfo
 import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.MonthlyLedgerSummary
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReplayGainMode
+import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -155,6 +160,18 @@ fun SettingsScreen(
     onChangeReaderFontSize: (Int) -> Unit,
     onResetReadingPace: () -> Unit,
     onSelectAudiobookSpeed: (Float) -> Unit,
+    savedBooks: List<BookItem> = emptyList(),
+    bookProgressMap: Map<String, BookProgress> = emptyMap(),
+    selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth(),
+    scrobbleConfig: ScrobbleConfig = ScrobbleConfig(),
+    scrobbleStatusMessage: String? = null,
+    pendingScrobbleCount: Int = 0,
+    onVinylCrackleChange: (Boolean, Float) -> Unit = { _, _ -> },
+    onSaveScrobble: (ScrobbleConfig) -> Unit = {},
+    onTestScrobble: (ScrobbleConfig) -> Unit = {},
+    onFlushScrobbles: () -> Unit = {},
+    onShiftLedgerMonth: (Long) -> Unit = {},
+    onShareMonthlyLedger: (MonthlyLedgerSummary) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -266,7 +283,8 @@ fun SettingsScreen(
                     crossfadeSeconds = crossfadeSeconds,
                     onCrossfadeChange = onCrossfadeChange,
                     onToggleUsbBitPerfect = onToggleUsbBitPerfect,
-                    onSelectReplayGainMode = onSelectReplayGainMode
+                    onSelectReplayGainMode = onSelectReplayGainMode,
+                    onVinylCrackleChange = onVinylCrackleChange
                 )
 
                 SettingsSection.READER -> SettingsReaderBody(
@@ -293,7 +311,13 @@ fun SettingsScreen(
                     onToggleOpdsFeed = onToggleOpdsFeed,
                     onRemoveOpdsFeed = onRemoveOpdsFeed,
                     onSaveNavidrome = onSaveNavidrome,
-                    onTestNavidrome = onTestNavidrome
+                    onTestNavidrome = onTestNavidrome,
+                    scrobbleConfig = scrobbleConfig,
+                    scrobbleStatusMessage = scrobbleStatusMessage,
+                    pendingScrobbleCount = pendingScrobbleCount,
+                    onSaveScrobble = onSaveScrobble,
+                    onTestScrobble = onTestScrobble,
+                    onFlushScrobbles = onFlushScrobbles
                 )
 
                 SettingsSection.DOWNLOADS -> SettingsDownloadsBody(
@@ -327,7 +351,18 @@ fun SettingsScreen(
                     logs = logs,
                     onUpdateNote = onUpdateLogNote,
                     embeddedHeader = {},
-                    bottomPadding = 28.dp
+                    bottomPadding = 28.dp,
+                    onOpenMonthlyLedger = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
+                )
+
+                SettingsSection.MONTHLY_LEDGER -> MonthlyLedgerScreen(
+                    yearMonth = selectedLedgerMonth,
+                    logs = logs,
+                    savedBooks = savedBooks,
+                    bookProgressMap = bookProgressMap,
+                    dailyReadingStats = dailyReadingStats,
+                    onShiftMonth = onShiftLedgerMonth,
+                    onShareLedger = onShareMonthlyLedger
                 )
 
                 SettingsSection.ABOUT -> SettingsAboutBody()
@@ -430,6 +465,12 @@ private fun SettingsOverviewBody(
                     title = "Listening Logbook",
                     subtitle = "${logs.size} spins · ${totalListenMin}m logged",
                     onClick = { onSelectSection(SettingsSection.LOGBOOK) }
+                )
+                KissaLedgerDivider()
+                SettingsHubRow(
+                    title = "Monthly Ledger",
+                    subtitle = "Month summary · top artists · reading streak & share card",
+                    onClick = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(

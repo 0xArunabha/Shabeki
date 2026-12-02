@@ -127,6 +127,10 @@ fun CrateScreen(
     onDeletePlaylist: (String) -> Unit = {},
     onRemoveTrackFromPlaylist: (String, String) -> Unit = { _, _ -> },
     onMovePlaylistTrack: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onPlayWithVinylSides: (List<Track>) -> Unit = {},
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onShareTrackCard: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -779,6 +783,9 @@ fun CrateScreen(
                     onClearFilter = { onUpdateLibraryQuery("") },
                     onRescanLocal = onRescanLocal,
                     onOpenSearch = onOpenSearch,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onShareCard = onShareTrackCard,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -823,6 +830,9 @@ fun CrateScreen(
                         onClearFilter = { selectedArtistDrill = null },
                         onRescanLocal = onRescanLocal,
                         onOpenSearch = onOpenSearch,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onShareCard = onShareTrackCard,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -858,6 +868,9 @@ fun CrateScreen(
                         onClearFilter = { selectedFolderDrill = null },
                         onRescanLocal = onRescanLocal,
                         onOpenSearch = onOpenSearch,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onShareCard = onShareTrackCard,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -895,6 +908,10 @@ fun CrateScreen(
                     },
                     onRemoveTrack = onRemoveTrackFromPlaylist,
                     onMoveTrack = onMovePlaylistTrack,
+                    onPlayWithSides = onPlayWithVinylSides,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onShareTrackCard = onShareTrackCard,
                     modifier = Modifier.weight(1f)
                 )
             }

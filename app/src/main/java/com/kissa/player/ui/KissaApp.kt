@@ -74,6 +74,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kissa.player.IncomingAudioPlayback
 import com.kissa.player.IncomingBookImport
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.CrateFilter
@@ -118,7 +119,9 @@ import java.util.Locale
 fun KissaApp(
     viewModel: KissaViewModel = viewModel(),
     incomingBookImport: IncomingBookImport? = null,
-    onConsumeIncomingBookImport: () -> Unit = {}
+    onConsumeIncomingBookImport: () -> Unit = {},
+    incomingAudioPlayback: IncomingAudioPlayback? = null,
+    onConsumeIncomingAudioPlayback: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -210,6 +213,12 @@ fun KissaApp(
         val pairs = req.uris.map { u -> u to resolveUriDisplayName(context, u) }
         viewModel.importLocalBooks(pairs, openFirstIfSingle = req.openSingleImmediately)
         onConsumeIncomingBookImport()
+    }
+
+    LaunchedEffect(incomingAudioPlayback?.token) {
+        val req = incomingAudioPlayback ?: return@LaunchedEffect
+        viewModel.playExternalAudioUris(req.uris)
+        onConsumeIncomingAudioPlayback()
     }
 
     val attachBookEbookLauncher = rememberLauncherForActivityResult(
@@ -515,7 +524,14 @@ fun KissaApp(
                             downloadingVideoIds = uiState.downloadingVideoIds,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = viewModel::requestAddToPlaylist,
-                            onToggleOfflineYtm = viewModel::toggleOfflineYtmTrack
+                            onToggleOfflineYtm = viewModel::toggleOfflineYtmTrack,
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
+                            onPlayWithVinylSides = { tracks ->
+                                viewModel.playWithVinylSides(tracks)
+                                viewModel.openPlatter()
+                            }
                         )
 
                         MainDestination.CRATE -> CrateScreen(
@@ -565,7 +581,14 @@ fun KissaApp(
                             onRenamePlaylist = viewModel::renamePlaylist,
                             onDeletePlaylist = viewModel::deletePlaylist,
                             onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
-                            onMovePlaylistTrack = viewModel::movePlaylistTrack
+                            onMovePlaylistTrack = viewModel::movePlaylistTrack,
+                            onPlayWithVinylSides = { tracks ->
+                                viewModel.playWithVinylSides(tracks)
+                                viewModel.openPlatter()
+                            },
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) }
                         )
                     }
                         }
@@ -781,7 +804,19 @@ fun KissaApp(
                     onSelectReaderTheme = viewModel::setReaderTheme,
                     onChangeReaderFontSize = viewModel::changeReaderFontSize,
                     onResetReadingPace = viewModel::resetMeasuredReadingPace,
-                    onSelectAudiobookSpeed = viewModel::setAudiobookSpeed
+                    onSelectAudiobookSpeed = viewModel::setAudiobookSpeed,
+                    savedBooks = savedBooks,
+                    bookProgressMap = bookProgressMap,
+                    selectedLedgerMonth = uiState.selectedLedgerMonth,
+                    scrobbleConfig = uiState.scrobbleConfig,
+                    scrobbleStatusMessage = uiState.scrobbleStatusMessage,
+                    pendingScrobbleCount = uiState.pendingScrobbleCount,
+                    onVinylCrackleChange = viewModel::setVinylCrackle,
+                    onSaveScrobble = viewModel::saveScrobbleConfig,
+                    onTestScrobble = viewModel::testScrobbleConnection,
+                    onFlushScrobbles = viewModel::flushPendingScrobbles,
+                    onShiftLedgerMonth = viewModel::shiftLedgerMonth,
+                    onShareMonthlyLedger = { summary -> viewModel.shareMonthlyLedgerCard(context, summary) }
                 )
             }
 
@@ -829,7 +864,8 @@ fun KissaApp(
                     onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
                     onToggleOffline = activeTrack?.takeIf { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO }?.let { t ->
                         { viewModel.toggleOfflineYtmTrack(t) }
-                    }
+                    },
+                    onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } }
                 )
             }
 
@@ -917,6 +953,12 @@ fun KissaApp(
                     onSelectQueueTrack = { track ->
                         viewModel.playTrack(track, playback.queue, openPlatterAfter = false)
                     },
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
+                    onClearQueue = viewModel::clearQueue,
+                    onSaveQueueAsPlaylist = { name -> viewModel.saveQueueAsPlaylist(name) },
+                    onPlayVinylSides = { viewModel.playWithVinylSides(playback.queue) },
+                    onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
                     onDismiss = { viewModel.setLinerNotesVisible(false) }
                 )
             }
@@ -975,9 +1017,15 @@ fun KissaApp(
                         pendingAttachBook = book
                         attachBookAudioLauncher.launch(arrayOf("audio/*"))
                     },
+                    playlists = uiState.playlists,
+                    pairedPlaylistId = uiState.bookMusicPairings[detailBook.id],
                     onToggleSave = viewModel::toggleSaveBook,
                     onToggleOffline = viewModel::toggleOfflineBook,
                     onToggleFinished = viewModel::setBookFinished,
+                    onPairPlaylist = { plId -> viewModel.setBookPlaylistPairing(detailBook.id, plId) },
+                    onShareBookCard = {
+                        viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
+                    },
                     onBack = viewModel::dismissBookDetail
                 )
             }

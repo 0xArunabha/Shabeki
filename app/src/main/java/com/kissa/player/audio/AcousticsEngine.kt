@@ -28,6 +28,7 @@ class AcousticsEngine(private val context: Context) {
     private var currentReplayGainInfo: ReplayGainInfo? = null
 
     val replayGainProcessor = ReplayGainAudioProcessor()
+    val vinylCrackleProcessor = VinylCrackleAudioProcessor()
 
     private val _state = MutableStateFlow(AcousticsState())
     val state: StateFlow<AcousticsState> = _state.asStateFlow()
@@ -135,11 +136,25 @@ class AcousticsEngine(private val context: Context) {
             )
         }
         recomputeReplayGain()
+        syncVinylCrackleProcessor()
     }
 
     fun setReplayGainMode(mode: ReplayGainMode) {
         _state.update { it.copy(replayGainMode = mode) }
         recomputeReplayGain()
+    }
+
+    fun setVinylCrackle(enabled: Boolean, volume: Float) {
+        val clampedVol = volume.coerceIn(0f, 1f)
+        _state.update { it.copy(vinylCrackleEnabled = enabled, vinylCrackleVolume = clampedVol) }
+        syncVinylCrackleProcessor()
+    }
+
+    private fun syncVinylCrackleProcessor() {
+        val st = _state.value
+        vinylCrackleProcessor.enabled = st.vinylCrackleEnabled
+        vinylCrackleProcessor.crackleVolume = st.vinylCrackleVolume
+        vinylCrackleProcessor.bitPerfectBypass = st.usbBitPerfectActive
     }
 
     fun updateActiveTrackReplayGain(info: ReplayGainInfo?) {

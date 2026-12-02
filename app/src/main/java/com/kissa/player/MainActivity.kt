@@ -3,6 +3,7 @@ package com.kissa.player
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
+import com.kissa.player.data.source.ExternalIntentKind
+import com.kissa.player.data.source.SessionResumeEngine
 import com.kissa.player.ui.KissaApp
 
 data class IncomingBookImport(
@@ -19,20 +22,28 @@ data class IncomingBookImport(
     val openSingleImmediately: Boolean
 )
 
+data class IncomingAudioPlayback(
+    val token: Long,
+    val uris: List<Uri>
+)
+
 class MainActivity : ComponentActivity() {
     var onVolumeKeyPageTurn: ((Int) -> Boolean)? = null
     private var incomingBookImport by mutableStateOf<IncomingBookImport?>(null)
+    private var incomingAudioPlayback by mutableStateOf<IncomingAudioPlayback?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
-            handleIncomingBookIntent(intent)
+            handleIncomingIntent(intent)
         }
         setContent {
             KissaApp(
                 incomingBookImport = incomingBookImport,
-                onConsumeIncomingBookImport = { incomingBookImport = null }
+                onConsumeIncomingBookImport = { incomingBookImport = null },
+                incomingAudioPlayback = incomingAudioPlayback,
+                onConsumeIncomingAudioPlayback = { incomingAudioPlayback = null }
             )
         }
     }
@@ -40,21 +51,49 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingBookIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleIncomingBookIntent(intent: Intent?) {
+    private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action ?: return
         val uris = extractIncomingBookUris(intent)
         if (uris.isEmpty()) return
-        val openSingle = action == Intent.ACTION_VIEW || (action == Intent.ACTION_SEND && uris.size == 1)
-        incomingBookImport = IncomingBookImport(
-            token = System.nanoTime(),
-            uris = uris,
-            openSingleImmediately = openSingle
-        )
+
+        val audioUris = mutableListOf<Uri>()
+        val bookUris = mutableListOf<Uri>()
+        val intentMime = intent.type
+        uris.forEach { uri ->
+            val mime = contentResolver.getType(uri) ?: intentMime
+            val displayName = resolveDisplayName(uri)
+            when (SessionResumeEngine.classifyExternalMedia(mime, displayName ?: uri.toString())) {
+                ExternalIntentKind.AUDIO -> audioUris += uri
+                ExternalIntentKind.BOOK -> bookUris += uri
+                ExternalIntentKind.UNKNOWN -> Unit
+            }
+        }
+
+        if (audioUris.isNotEmpty()) {
+            incomingAudioPlayback = IncomingAudioPlayback(
+                token = System.nanoTime(),
+                uris = audioUris
+            )
+        }
+        if (bookUris.isNotEmpty()) {
+            val openSingle = action == Intent.ACTION_VIEW || (action == Intent.ACTION_SEND && bookUris.size == 1)
+            incomingBookImport = IncomingBookImport(
+                token = System.nanoTime(),
+                uris = bookUris,
+                openSingleImmediately = openSingle
+            )
+        }
     }
+
+    private fun resolveDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val handler = onVolumeKeyPageTurn

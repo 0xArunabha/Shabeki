@@ -1,6 +1,8 @@
 package com.kissa.player.ui
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,6 +15,7 @@ import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookLanguageFilter
+import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
@@ -20,14 +23,17 @@ import com.kissa.player.data.model.CrateViewMode
 import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.data.model.LastSessionMode
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.MonthlyLedgerSummary
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.model.ReplayGainMode
+import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
@@ -35,15 +41,21 @@ import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.SessionResumeEngine
+import com.kissa.player.data.source.ShareCardRenderer
 import com.kissa.player.ui.reader.ReaderSelection
+import com.kissa.player.widget.ShabekiWidgetProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -65,6 +77,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val opdsProvider = container.opdsProvider
     private val radioBrowserProvider = container.radioBrowserProvider
     private val navidromeProvider = container.navidromeProvider
+    private val scrobbleClient = container.scrobbleClient
     private val dictionaryProvider = container.dictionaryProvider
     private val bookCacheManager = container.bookCacheManager
     private val readAloudEngine = container.readAloudEngine
@@ -153,8 +166,15 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val rescanTrigger = MutableStateFlow(0)
+    private var startupExternalIntentActive = false
+    private var lastSavedResumeMs = 0L
+    private var lastSavedResumeTrackId: String? = null
+    private var trackedPlayTrackId: String? = null
+    private var accumulatedPlayMs = 0L
+    private var lastTickWallMs = 0L
 
     private val musicCoordinator = KissaMusicCoordinator(
+        appContext = application,
         scope = viewModelScope,
         uiState = _uiState,
         repository = repository,
@@ -164,11 +184,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         ytmCacheManager = ytmCacheManager,
         radioBrowserProvider = radioBrowserProvider,
         navidromeProvider = navidromeProvider,
+        scrobbleClient = scrobbleClient,
         playback = playback,
         rescanTrigger = rescanTrigger
     )
 
     private val booksCoordinator = KissaBooksCoordinator(
+        appContext = application,
         scope = viewModelScope,
         uiState = _uiState,
         offlineBookIds = _offlineBookIds,
@@ -198,6 +220,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         acoustics = acoustics,
         surfaceMode = surfaceMode,
         navidromeProvider = navidromeProvider,
+        scrobbleClient = scrobbleClient,
         onRefreshFeaturedBooks = { booksCoordinator.refreshFeaturedBooks() }
     )
 
@@ -335,6 +358,74 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        viewModelScope.launch {
+            combine(
+                repository.vinylCrackleEnabledFlow,
+                repository.vinylCrackleVolumeFlow
+            ) { en, vol -> en to vol }.collect { (en, vol) ->
+                _uiState.update { it.copy(vinylCrackleEnabled = en, vinylCrackleVolume = vol) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.bookMusicPairingsFlow.collect { pairings ->
+                _uiState.update { it.copy(bookMusicPairings = pairings) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.scrobbleConfigFlow.collect { cfg ->
+                _uiState.update { it.copy(scrobbleConfig = cfg) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.pendingScrobblesFlow.collect { pending ->
+                _uiState.update { it.copy(pendingScrobbleCount = pending.size) }
+            }
+        }
+
+        // Phase 4 Resume: restore last open book or last track + exact second on startup
+        viewModelScope.launch {
+            delay(140L)
+            if (startupExternalIntentActive) return@launch
+            val lastMode = repository.lastSessionModeFlow.first()
+            val trackResume = repository.trackResumeStateFlow.first()
+            val lastBookId = repository.lastOpenBookIdFlow.first()
+            val allSaved = repository.savedBooksFlow.first()
+            val progressMap = repository.bookProgressFlow.first()
+            allSaved.firstOrNull { it.id == lastBookId }?.let { book ->
+                ShabekiWidgetProvider.updateBookState(application, book, progressMap[book.id])
+            }
+            when (SessionResumeEngine.chooseStartupTarget(lastMode, trackResume, lastBookId)) {
+                LastSessionMode.BOOK -> {
+                    val book = allSaved.firstOrNull { it.id == lastBookId }
+                    if (book != null) {
+                        _uiState.update { it.copy(activeRoom = ShabekiRoom.DOSTOY) }
+                        if (book.mediaType == BookMediaType.EBOOK) {
+                            booksCoordinator.openEbookInReader(book)
+                        } else {
+                            val prog = progressMap[book.id]
+                            booksCoordinator.listenToAudiobook(
+                                book = book,
+                                chapterIndex = prog?.chapterIndex ?: 0,
+                                positionMs = prog?.positionMs ?: 0L,
+                                openDeckAfter = true
+                            )
+                        }
+                    } else if (trackResume != null) {
+                        musicCoordinator.restoreSavedTrackSession(trackResume)
+                    }
+                }
+                LastSessionMode.TRACK -> {
+                    if (trackResume != null) {
+                        musicCoordinator.restoreSavedTrackSession(trackResume)
+                    }
+                }
+                LastSessionMode.NONE -> Unit
+            }
+        }
+
         // Load Dostoy featured audiobooks + ebooks concurrently
         booksCoordinator.refreshFeaturedBooks()
 
@@ -345,10 +436,40 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Persist audiobook progress periodically and on chapter/pause changes
+        // Persist audiobook progress, track resume state, and scrobble threshold periodically
         viewModelScope.launch {
             playbackPositionMs.collect { posMs ->
                 booksCoordinator.onAudiobookPositionTick(posMs)
+                val snap = playback.value
+                val track = snap.currentTrack
+                if (track != null && snap.isPlaying) {
+                    val now = System.currentTimeMillis()
+                    if (trackedPlayTrackId != track.id) {
+                        trackedPlayTrackId = track.id
+                        accumulatedPlayMs = 0L
+                        lastTickWallMs = now
+                    } else if (lastTickWallMs > 0L) {
+                        accumulatedPlayMs += (now - lastTickWallMs).coerceIn(0L, 2000L)
+                        lastTickWallMs = now
+                    }
+                    if (track.sourceType != SourceType.AUDIOBOOK && !track.isLiveStream) {
+                        musicCoordinator.maybeScrobbleTrack(track, accumulatedPlayMs)
+                        if (lastSavedResumeTrackId != track.id || kotlin.math.abs(posMs - lastSavedResumeMs) >= 4000L) {
+                            lastSavedResumeTrackId = track.id
+                            lastSavedResumeMs = posMs
+                            repository.saveTrackResumeState(
+                                TrackResumeState(
+                                    currentTrack = track,
+                                    queue = snap.queue.ifEmpty { listOf(track) },
+                                    positionMs = posMs,
+                                    updatedAtMs = now
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    lastTickWallMs = 0L
+                }
             }
         }
 
@@ -357,6 +478,20 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChangedBy { Triple(it.currentTrack?.id, it.isPlaying, it.currentTrack?.sourceType) }
                 .collect { snap ->
                     booksCoordinator.onAudiobookStateChanged(snap)
+                    val track = snap.currentTrack
+                    if (track != null && !snap.isPlaying && track.sourceType != SourceType.AUDIOBOOK && !track.isLiveStream) {
+                        val posMs = playbackPositionMs.value
+                        lastSavedResumeTrackId = track.id
+                        lastSavedResumeMs = posMs
+                        repository.saveTrackResumeState(
+                            TrackResumeState(
+                                currentTrack = track,
+                                queue = snap.queue.ifEmpty { listOf(track) },
+                                positionMs = posMs,
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
                 }
         }
     }
@@ -441,6 +576,19 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun skipPrevious() = controller.skipPrevious()
     fun toggleShuffle() = controller.toggleShuffle()
     fun toggleRepeatOne() = controller.toggleRepeatOne()
+    fun playNext(track: Track) = musicCoordinator.playNext(track)
+    fun addToQueue(track: Track) = musicCoordinator.addToQueue(track)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = musicCoordinator.moveQueueItem(fromIndex, toIndex)
+    fun removeQueueItem(index: Int) = musicCoordinator.removeQueueItem(index)
+    fun clearQueue() = musicCoordinator.clearQueue()
+    fun saveQueueAsPlaylist(name: String, note: String = "") = musicCoordinator.saveQueueAsPlaylist(name, note)
+    fun playWithVinylSides(tracks: List<Track>, startSideB: Boolean = false) =
+        musicCoordinator.playWithVinylSides(tracks, startSideB)
+
+    fun playExternalAudioUris(uris: List<Uri>) {
+        startupExternalIntentActive = true
+        musicCoordinator.playExternalAudioUris(uris)
+    }
 
     fun setLinerNotesVisible(visible: Boolean, initialTab: Int = 0) {
         _uiState.update { it.copy(showLinerNotesSheet = visible, linerNotesTab = initialTab) }
@@ -457,6 +605,50 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissBanner() = settingsCoordinator.dismissBanner()
     fun setEqEnabled(enabled: Boolean) = settingsCoordinator.setEqEnabled(enabled)
     fun setReplayGainMode(mode: ReplayGainMode) = settingsCoordinator.setReplayGainMode(mode)
+    fun setVinylCrackle(enabled: Boolean, volume: Float) = settingsCoordinator.setVinylCrackle(enabled, volume)
+    fun saveScrobbleConfig(config: ScrobbleConfig) = settingsCoordinator.saveScrobbleConfig(config)
+    fun testScrobbleConnection(config: ScrobbleConfig) = settingsCoordinator.testScrobbleConnection(config)
+    fun flushPendingScrobbles() = settingsCoordinator.flushPendingScrobbles()
+    fun shiftLedgerMonth(deltaMonths: Long) = settingsCoordinator.shiftLedgerMonth(deltaMonths)
+    fun setBookPlaylistPairing(bookId: String, playlistId: String?) = booksCoordinator.setBookPlaylistPairing(bookId, playlistId)
+
+    fun shareMonthlyLedgerCard(context: Context, summary: MonthlyLedgerSummary) {
+        viewModelScope.launch {
+            ShareCardRenderer.renderMonthlyLedgerCard(context, summary)
+                .onSuccess { uri -> launchImageShare(context, uri, "Shabeki ${summary.monthTitle} Ledger") }
+                .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
+        }
+    }
+
+    fun shareTrackCard(context: Context, track: Track) {
+        viewModelScope.launch {
+            ShareCardRenderer.renderTrackShareCard(context, track)
+                .onSuccess { uri -> launchImageShare(context, uri, "${track.title} — ${track.artist}") }
+                .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
+        }
+    }
+
+    fun shareBookCard(context: Context, book: BookItem, progress: BookProgress?) {
+        viewModelScope.launch {
+            ShareCardRenderer.renderBookShareCard(context, book, progress)
+                .onSuccess { uri -> launchImageShare(context, uri, "${book.title} — ${book.author}") }
+                .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
+        }
+    }
+
+    private fun launchImageShare(context: Context, uri: Uri, title: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, "$title · Shared from Shabeki")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Share card").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(chooser) }
+            .onFailure { showStatusMessage("No app available to share image") }
+    }
     fun setStreamCacheLimitMb(limitMb: Int) = settingsCoordinator.setStreamCacheLimitMb(limitMb)
     fun clearStreamCache() {
         container.clearStreamCache()
@@ -546,8 +738,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun importLocalBook(uri: Uri, displayName: String?) =
         booksCoordinator.importLocalBooks(listOf(uri to displayName), openFirstIfSingle = false)
 
-    fun importLocalBooks(files: List<Pair<Uri, String?>>, openFirstIfSingle: Boolean = false) =
+    fun importLocalBooks(files: List<Pair<Uri, String?>>, openFirstIfSingle: Boolean = false) {
+        if (openFirstIfSingle && files.isNotEmpty()) startupExternalIntentActive = true
         booksCoordinator.importLocalBooks(files, openFirstIfSingle)
+    }
 
     fun attachLocalEbookToBook(book: BookItem, uri: Uri, displayName: String?) =
         booksCoordinator.attachLocalEbookToBook(book, uri, displayName)

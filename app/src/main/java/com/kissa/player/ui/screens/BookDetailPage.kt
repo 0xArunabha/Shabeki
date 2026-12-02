@@ -30,15 +30,22 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +60,7 @@ import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
+import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.source.BookMergeEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -71,6 +79,8 @@ fun BookDetailPage(
     isDownloading: Boolean,
     isLoadingBook: Boolean,
     measuredWpm: Int = 220,
+    playlists: List<KissaPlaylist> = emptyList(),
+    pairedPlaylistId: String? = null,
     onSelectEdition: (BookEdition) -> Unit,
     onReadEbook: (BookItem) -> Unit,
     onListenAudiobook: (BookItem, Int, Long) -> Unit,
@@ -80,11 +90,17 @@ fun BookDetailPage(
     onToggleSave: (BookItem) -> Unit,
     onToggleOffline: (BookItem) -> Unit,
     onToggleFinished: (BookItem, Boolean) -> Unit,
+    onPairPlaylist: (String?) -> Unit = {},
+    onShareBookCard: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    var showPairingDialog by remember { mutableStateOf(false) }
+    val pairedPlaylist = remember(playlists, pairedPlaylistId) {
+        playlists.firstOrNull { it.id == pairedPlaylistId }
+    }
     val estimatedMins = remember(book, measuredWpm) {
         BookMergeEngine.estimateReadingMinutes(book, measuredWpm)
     }
@@ -128,15 +144,85 @@ fun BookDetailPage(
                 )
             }
 
-            if (book.sourceName.isNotBlank()) {
-                Text(
-                    text = book.sourceName.uppercase(),
-                    style = typo.monoMicro,
-                    color = colors.primary
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (book.sourceName.isNotBlank()) {
+                    Text(
+                        text = book.sourceName.uppercase(),
+                        style = typo.monoMicro,
+                        color = colors.primary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainer)
+                        .clickable(role = Role.Button, onClickLabel = "Share book card", onClick = onShareBookCard),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share book card", tint = colors.onSurface, modifier = Modifier.size(18.dp))
+                }
             }
         }
         KissaLedgerDivider()
+
+        if (showPairingDialog) {
+            AlertDialog(
+                onDismissRequest = { showPairingDialog = false },
+                title = { Text("Pair Ambient Playlist", style = typo.editorialSubhead) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Plays automatically when you open '${book.title}'.",
+                            style = typo.body.copy(fontSize = 13.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (pairedPlaylistId == null) colors.primaryContainer else colors.surfaceContainer)
+                                .clickable {
+                                    onPairPlaylist(null)
+                                    showPairingDialog = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text("None (Silent Reading)", style = typo.bodyMedium, color = colors.onSurface)
+                        }
+                        if (playlists.isEmpty()) {
+                            Text(
+                                text = "Create a playlist in Music Library first to pair it here.",
+                                style = typo.body.copy(fontSize = 12.sp),
+                                color = colors.outline
+                            )
+                        } else {
+                            playlists.forEach { pl ->
+                                val selected = pl.id == pairedPlaylistId
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
+                                        .clickable {
+                                            onPairPlaylist(pl.id)
+                                            showPairingDialog = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(pl.name, style = typo.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                                    Text("${pl.tracks.size} trk", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPairingDialog = false }) { Text("DONE") }
+                }
+            )
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -567,6 +653,48 @@ fun BookDetailPage(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (book.mediaType == BookMediaType.EBOOK) {
+                item(key = "pairing") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceContainerLow)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Pair ambient music playlist") {
+                                showPairingDialog = true
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Column {
+                                Text("AMBIENT MUSIC PAIRING", style = typo.uiMicro, color = colors.onSurface)
+                                Text(
+                                    text = pairedPlaylist?.let { "${it.name} (${it.tracks.size} tracks) · starts on open" }
+                                        ?: "None — tap to attach a playlist when reading",
+                                    style = typo.body.copy(fontSize = 12.sp),
+                                    color = if (pairedPlaylist != null) colors.primary else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (pairedPlaylist != null) "CHANGE" else "PAIR",
+                            style = typo.uiMicro,
+                            color = colors.primary
+                        )
                     }
                 }
             }

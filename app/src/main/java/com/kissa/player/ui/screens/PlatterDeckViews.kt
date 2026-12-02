@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -130,6 +131,7 @@ internal fun PlatterSpeedTrackSheet(
     onSetPlaybackSpeed: (Float) -> Unit,
     onAddToPlaylist: () -> Unit,
     onToggleOffline: (() -> Unit)?,
+    onShareTrackCard: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val colors = LocalKissaColors.current
@@ -180,7 +182,7 @@ internal fun PlatterSpeedTrackSheet(
                             Spacer(Modifier.width(6.dp))
                             Text("Add to Playlist", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
                         }
-                        if (track.sourceType == SourceType.YTM && onToggleOffline != null) {
+                        if (onToggleOffline != null && track.offlineCacheKey != null) {
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
@@ -205,6 +207,24 @@ internal fun PlatterSpeedTrackSheet(
                                     style = typo.bodyMedium.copy(fontSize = 12.sp),
                                     color = colors.onSurface
                                 )
+                            }
+                        }
+                        if (onShareTrackCard != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainer)
+                                    .clickable(role = Role.Button, onClickLabel = "Share track card") {
+                                        onDismiss()
+                                        onShareTrackCard()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Share", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
                             }
                         }
                     }

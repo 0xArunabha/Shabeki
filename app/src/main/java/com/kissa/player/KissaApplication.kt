@@ -29,6 +29,7 @@ import com.kissa.player.data.source.ModernBooksProvider
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.RadioBrowserProvider
+import com.kissa.player.data.source.ScrobbleClient
 import com.kissa.player.data.source.YouTubeMusicProvider
 import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +99,7 @@ class AppContainer(app: Application) {
     val navidromeProvider = NavidromeProvider(httpClient) { currentNavidromeConfig }
     val dictionaryProvider = DictionaryProvider(httpClient)
     val radioProvider = LosslessRadioProvider(httpClient)
+    val scrobbleClient = ScrobbleClient(httpClient)
     val database = KissaDatabase.get(app)
     val ytmCacheManager = YtmCacheManager(app, ytmProvider, httpClient, database.cachedYtmAudioDao())
     val bookCacheManager = BookCacheManager(app, httpClient)
@@ -145,6 +147,14 @@ class AppContainer(app: Application) {
         }
         appScope.launch {
             repository.streamCacheLimitMbFlow.collect { limitMb -> currentStreamCacheLimitMb = limitMb }
+        }
+        appScope.launch {
+            kotlinx.coroutines.flow.combine(
+                repository.vinylCrackleEnabledFlow,
+                repository.vinylCrackleVolumeFlow
+            ) { en, vol -> en to vol }.collect { (en, vol) ->
+                acousticsEngine.setVinylCrackle(en, vol)
+            }
         }
     }
 

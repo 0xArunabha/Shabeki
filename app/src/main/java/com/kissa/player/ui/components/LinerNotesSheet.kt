@@ -21,21 +21,31 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,7 +90,13 @@ fun LinerNotesSheet(
     onNudgeLyrics: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
     onSelectQueueTrack: (Track) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveQueueItem: (Int) -> Unit = {},
+    onClearQueue: () -> Unit = {},
+    onSaveQueueAsPlaylist: (String) -> Unit = {},
+    onPlayVinylSides: () -> Unit = {},
+    onShareTrackCard: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -191,7 +207,13 @@ fun LinerNotesSheet(
                     onToggleRepeatOne = onToggleRepeatOne,
                     onAddToPlaylist = onAddToPlaylist,
                     onToggleOffline = onToggleOffline,
-                    onSelectTrack = onSelectQueueTrack
+                    onSelectTrack = onSelectQueueTrack,
+                    onMoveQueueItem = onMoveQueueItem,
+                    onRemoveQueueItem = onRemoveQueueItem,
+                    onClearQueue = onClearQueue,
+                    onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
+                    onPlayVinylSides = onPlayVinylSides,
+                    onShareTrackCard = onShareTrackCard
                 )
             }
         }
@@ -439,12 +461,50 @@ private fun QueueTabContent(
     onToggleRepeatOne: () -> Unit,
     onAddToPlaylist: (() -> Unit)?,
     onToggleOffline: (() -> Unit)?,
-    onSelectTrack: (Track) -> Unit
+    onSelectTrack: (Track) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
+    onClearQueue: () -> Unit,
+    onSaveQueueAsPlaylist: (String) -> Unit,
+    onPlayVinylSides: () -> Unit,
+    onShareTrackCard: (() -> Unit)?
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val isRepeatActive = repeatMode != 0 || repeatOne
     val isRepeatSingle = repeatMode == 1 || (repeatMode == 0 && repeatOne)
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Save Queue as Playlist", style = typo.editorialSubhead) },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    placeholder = { Text("Playlist name") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = draftName.trim()
+                        if (clean.isNotEmpty()) {
+                            onSaveQueueAsPlaylist(clean)
+                            draftName = ""
+                            showSaveDialog = false
+                        }
+                    }
+                ) { Text("SAVE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text("CANCEL") }
+            }
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -479,12 +539,52 @@ private fun QueueTabContent(
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (track != null && track.sourceType == SourceType.YTM && onToggleOffline != null) {
+            if (track != null && track.offlineCacheKey != null && onToggleOffline != null) {
                 QueueModePill(
                     label = if (isCachedOffline) "Offline" else if (isDownloadingOffline) "Saving" else "Download",
                     icon = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
                     active = isCachedOffline || isDownloadingOffline,
                     onClick = onToggleOffline,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (queue.isNotEmpty()) {
+                QueueModePill(
+                    label = "Save List",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    active = false,
+                    onClick = { showSaveDialog = true },
+                    modifier = Modifier.weight(1f)
+                )
+                QueueModePill(
+                    label = "Clear",
+                    icon = Icons.Outlined.DeleteSweep,
+                    active = false,
+                    onClick = onClearQueue,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (queue.size >= 4) {
+                QueueModePill(
+                    label = "Side A·B",
+                    icon = Icons.Outlined.Album,
+                    active = false,
+                    onClick = onPlayVinylSides,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (onShareTrackCard != null) {
+                QueueModePill(
+                    label = "Share",
+                    icon = Icons.Outlined.Share,
+                    active = false,
+                    onClick = onShareTrackCard,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -503,7 +603,7 @@ private fun QueueTabContent(
                         RoundedCornerShape(4.dp)
                     )
                     .clickable { onSelectTrack(item) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -534,6 +634,43 @@ private fun QueueTabContent(
                     style = typo.monoLabel,
                     color = if (isCurrent) colors.primary else colors.onSurfaceVariant
                 )
+                if (idx > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Move ${item.title} up") {
+                                onMoveQueueItem(idx, idx - 1)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (idx < queue.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Move ${item.title} down") {
+                                onMoveQueueItem(idx, idx + 1)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Remove ${item.title} from queue") {
+                            onRemoveQueueItem(idx)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Remove from queue", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                }
             }
         }
         item { Spacer(modifier = Modifier.height(20.dp)) }

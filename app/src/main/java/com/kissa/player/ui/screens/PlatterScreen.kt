@@ -107,7 +107,8 @@ fun PlatterScreen(
     onOpenQueue: () -> Unit = onOpenLinerNotes,
     onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
-    onToggleOffline: (() -> Unit)? = null
+    onToggleOffline: (() -> Unit)? = null,
+    onShareTrackCard: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -210,8 +211,9 @@ fun PlatterScreen(
             }
         }
 
-        // Optional status / error toast strip
-        AnimatedVisibility(visible = !statusBanner.isNullOrBlank()) {
+        // Optional status / flip-record / error toast strip
+        val displayBanner = playback.flipPauseMessage ?: statusBanner
+        AnimatedVisibility(visible = !displayBanner.isNullOrBlank()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -224,7 +226,7 @@ fun PlatterScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = statusBanner.orEmpty(),
+                    text = displayBanner.orEmpty(),
                     style = typo.uiMicro,
                     color = colors.onPrimaryContainer,
                     maxLines = 2,
@@ -496,6 +498,7 @@ fun PlatterScreen(
             onSetPlaybackSpeed = onSetPlaybackSpeed,
             onAddToPlaylist = onAddToPlaylist,
             onToggleOffline = onToggleOffline,
+            onShareTrackCard = onShareTrackCard,
             onDismiss = { showSpeedSheet = false }
         )
     }

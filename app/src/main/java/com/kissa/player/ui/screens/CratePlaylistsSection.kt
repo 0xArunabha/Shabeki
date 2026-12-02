@@ -80,6 +80,10 @@ internal fun PlaylistsLibrarySection(
     onTogglePlaylistOffline: (KissaPlaylist) -> Unit,
     onRemoveTrack: (String, String) -> Unit,
     onMoveTrack: (String, Int, Int) -> Unit,
+    onPlayWithSides: (List<Track>) -> Unit = {},
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onShareTrackCard: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -167,6 +171,25 @@ internal fun PlaylistsLibrarySection(
                                     color = colors.onPrimary
                                 )
                             }
+                            if (activePlaylist.tracks.size >= 2) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.primaryContainer)
+                                        .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                        .clickable(role = Role.Button, onClickLabel = "Play as Side A and Side B") {
+                                            onPlayWithSides(activePlaylist.tracks)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "SIDE A·B",
+                                        style = typo.uiMicro,
+                                        color = colors.primary
+                                    )
+                                }
+                            }
                             if (hasYtm) {
                                 OfflineCollectionSyncButton(
                                     tracks = activePlaylist.tracks,
@@ -206,6 +229,9 @@ internal fun PlaylistsLibrarySection(
                             isCachedOffline = vid != null && vid in cachedVideoIds,
                             isDownloadingOffline = vid != null && vid in downloadingVideoIds,
                             onToggleFavorite = { onToggleFavorite(track.id) },
+                            onPlayNext = onPlayNext?.let { fn -> { fn(track) } },
+                            onAddToQueue = onAddToQueue?.let { fn -> { fn(track) } },
+                            onShareCard = onShareTrackCard?.let { fn -> { fn(track) } },
                             onToggleOffline = if (track.sourceType == SourceType.YTM && vid != null) {
                                 { onToggleOffline(track) }
                             } else null,

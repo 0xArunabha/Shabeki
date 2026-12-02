@@ -55,6 +55,7 @@ enum class SettingsSection(val title: String) {
     DOWNLOADS("Downloads & Storage"),
     BACKUP("Backup & Restore"),
     LOGBOOK("Listening Logbook"),
+    MONTHLY_LEDGER("Monthly Ledger"),
     ABOUT("About Shabeki")
 }
 
@@ -245,7 +246,9 @@ data class AcousticsState(
     val mixerBehaviorLabel: String = "SYSTEM MIXER",
     val audioSessionId: Int = 0,
     val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
-    val replayGainAppliedDb: Float? = null
+    val replayGainAppliedDb: Float? = null,
+    val vinylCrackleEnabled: Boolean = false,
+    val vinylCrackleVolume: Float = 0.25f
 )
 
 @Immutable
@@ -259,7 +262,8 @@ data class PlaybackSnapshot(
     val shuffleEnabled: Boolean = false,
     val repeatOne: Boolean = false,
     val repeatMode: Int = 0,
-    val playbackError: String? = null
+    val playbackError: String? = null,
+    val flipPauseMessage: String? = null
 )
 
 enum class ShabekiRoom(val label: String) {
@@ -505,4 +509,80 @@ data class DailyReadingStat(
     val readingSeconds: Long,
     val wordsRead: Long = 0L,
     val updatedAtMs: Long = 0L
+)
+
+enum class LastSessionMode {
+    NONE,
+    TRACK,
+    BOOK
+}
+
+@Immutable
+data class TrackResumeState(
+    val currentTrack: Track,
+    val queue: List<Track>,
+    val positionMs: Long,
+    val updatedAtMs: Long = 0L
+)
+
+@Immutable
+data class VinylSidesSplit(
+    val sideATracks: List<Track>,
+    val sideBTracks: List<Track>,
+    val sideADurationMs: Long,
+    val sideBDurationMs: Long
+) {
+    val allTracks: List<Track>
+        get() = sideATracks + sideBTracks
+    val sideBStartIndex: Int
+        get() = sideATracks.size
+}
+
+@Immutable
+data class MonthlyArtistStat(
+    val artist: String,
+    val totalMs: Long,
+    val sessionCount: Int
+)
+
+@Immutable
+data class MonthlyLedgerSummary(
+    val yearMonth: String,
+    val monthTitle: String,
+    val listeningMinutes: Int,
+    val listeningSessions: Int,
+    val topArtists: List<MonthlyArtistStat>,
+    val topAlbum: String,
+    val readingMinutes: Int,
+    val readingDaysInMonth: Int,
+    val booksFinishedCount: Int,
+    val finishedBookTitles: List<String>,
+    val currentStreakDays: Int,
+    val bestStreakDays: Int
+)
+
+@Immutable
+data class ScrobbleConfig(
+    val enabled: Boolean = false,
+    val listenBrainzToken: String = "",
+    val lastFmApiKey: String = "",
+    val lastFmSecret: String = "",
+    val lastFmSessionKey: String = ""
+) {
+    val hasListenBrainz: Boolean
+        get() = listenBrainzToken.isNotBlank()
+    val hasLastFm: Boolean
+        get() = lastFmApiKey.isNotBlank() && lastFmSecret.isNotBlank() && lastFmSessionKey.isNotBlank()
+    val isReady: Boolean
+        get() = enabled && (hasListenBrainz || hasLastFm)
+}
+
+@Immutable
+data class PendingScrobble(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationSec: Long,
+    val timestampEpochSec: Long
 )

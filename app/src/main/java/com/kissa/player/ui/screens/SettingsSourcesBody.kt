@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
+import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -53,7 +54,13 @@ internal fun SettingsSourcesBody(
     onToggleOpdsFeed: (String, Boolean) -> Unit,
     onRemoveOpdsFeed: (String) -> Unit,
     onSaveNavidrome: (NavidromeConfig) -> Unit,
-    onTestNavidrome: (NavidromeConfig) -> Unit
+    onTestNavidrome: (NavidromeConfig) -> Unit,
+    scrobbleConfig: ScrobbleConfig = ScrobbleConfig(),
+    scrobbleStatusMessage: String? = null,
+    pendingScrobbleCount: Int = 0,
+    onSaveScrobble: (ScrobbleConfig) -> Unit = {},
+    onTestScrobble: (ScrobbleConfig) -> Unit = {},
+    onFlushScrobbles: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -65,6 +72,12 @@ internal fun SettingsSourcesBody(
     var ndUser by remember(navidromeConfig.username) { mutableStateOf(navidromeConfig.username) }
     var ndPass by remember(navidromeConfig.password) { mutableStateOf(navidromeConfig.password) }
     var ndEnabled by remember(navidromeConfig.enabled) { mutableStateOf(navidromeConfig.enabled) }
+
+    var scEnabled by remember(scrobbleConfig.enabled) { mutableStateOf(scrobbleConfig.enabled) }
+    var lbToken by remember(scrobbleConfig.listenBrainzToken) { mutableStateOf(scrobbleConfig.listenBrainzToken) }
+    var lfmKey by remember(scrobbleConfig.lastFmApiKey) { mutableStateOf(scrobbleConfig.lastFmApiKey) }
+    var lfmSecret by remember(scrobbleConfig.lastFmSecret) { mutableStateOf(scrobbleConfig.lastFmSecret) }
+    var lfmSk by remember(scrobbleConfig.lastFmSessionKey) { mutableStateOf(scrobbleConfig.lastFmSessionKey) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -283,6 +296,130 @@ internal fun SettingsSourcesBody(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Text("TEST CONNECTION", style = typo.uiMicro, color = colors.onSurface)
+                    }
+                }
+            }
+        }
+
+        // Scrobbling (Optional, Off by Default)
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SCROBBLING · OPTIONAL", style = typo.uiMicro, color = colors.onSurface)
+                        Text(
+                            text = "Send played music tracks to ListenBrainz or Last.fm (off by default).",
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (scEnabled) colors.primary else colors.surfaceContainer)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = if (scEnabled) "Disable scrobbling" else "Enable scrobbling"
+                            ) {
+                                val next = !scEnabled
+                                scEnabled = next
+                                onSaveScrobble(ScrobbleConfig(next, lbToken, lfmKey, lfmSecret, lfmSk))
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (scEnabled) "ON" else "OFF",
+                            style = typo.uiMicro,
+                            color = if (scEnabled) colors.onPrimary else colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                SettingsFieldBox(
+                    value = lbToken,
+                    onValueChange = { lbToken = it },
+                    placeholder = "ListenBrainz User Token (optional)",
+                    isPassword = true
+                )
+                SettingsFieldBox(
+                    value = lfmKey,
+                    onValueChange = { lfmKey = it },
+                    placeholder = "Last.fm API Key (optional)"
+                )
+                SettingsFieldBox(
+                    value = lfmSecret,
+                    onValueChange = { lfmSecret = it },
+                    placeholder = "Last.fm Shared Secret (optional)",
+                    isPassword = true
+                )
+                SettingsFieldBox(
+                    value = lfmSk,
+                    onValueChange = { lfmSk = it },
+                    placeholder = "Last.fm Session Key (optional)",
+                    isPassword = true
+                )
+
+                if (!scrobbleStatusMessage.isNullOrBlank()) {
+                    val isErr = scrobbleStatusMessage.startsWith("Failed")
+                    Text(
+                        text = scrobbleStatusMessage,
+                        style = typo.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = if (isErr) colors.error else colors.primary
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.primary)
+                            .clickable(role = Role.Button, onClickLabel = "Save scrobble settings") {
+                                onSaveScrobble(ScrobbleConfig(scEnabled, lbToken, lfmKey, lfmSecret, lfmSk))
+                            }
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text("SAVE", style = typo.uiMicro, color = colors.onPrimary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Test scrobble connection") {
+                                onTestScrobble(ScrobbleConfig(scEnabled, lbToken, lfmKey, lfmSecret, lfmSk))
+                            }
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text("TEST", style = typo.uiMicro, color = colors.onSurface)
+                    }
+                    if (pendingScrobbleCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.primaryContainer)
+                                .clickable(role = Role.Button, onClickLabel = "Send $pendingScrobbleCount pending scrobbles") {
+                                    onFlushScrobbles()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text("SEND ($pendingScrobbleCount)", style = typo.uiMicro, color = colors.primary)
+                        }
                     }
                 }
             }

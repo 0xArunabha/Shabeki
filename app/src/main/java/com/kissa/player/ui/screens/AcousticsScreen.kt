@@ -78,7 +78,8 @@ fun AcousticsScreen(
     crossfadeSeconds: Int = 0,
     onCrossfadeChange: (Int) -> Unit = {},
     onToggleUsbBitPerfect: (Boolean) -> Unit = {},
-    onSelectReplayGainMode: (ReplayGainMode) -> Unit = {}
+    onSelectReplayGainMode: (ReplayGainMode) -> Unit = {},
+    onVinylCrackleChange: (Boolean, Float) -> Unit = { _, _ -> }
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -371,6 +372,50 @@ fun AcousticsScreen(
                         onClick = { onSelectReplayGainMode(mode) }
                     )
                 }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "VINYL CRACKLE LAYER", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    val crackleStatus = when {
+                        acoustics.usbBitPerfectActive && acoustics.vinylCrackleEnabled -> "BYPASSED · USB BIT-PERFECT"
+                        acoustics.vinylCrackleEnabled -> "SOFT SURFACE NOISE · ${(acoustics.vinylCrackleVolume * 100f).roundToInt()}%"
+                        else -> "OFF (PURE DIGITAL)"
+                    }
+                    Text(
+                        text = crackleStatus,
+                        style = typo.monoMicro,
+                        color = if (acoustics.vinylCrackleEnabled && !acoustics.usbBitPerfectActive) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudioStampToggle(
+                        label = "OFF",
+                        active = !acoustics.vinylCrackleEnabled,
+                        onClick = { onVinylCrackleChange(false, acoustics.vinylCrackleVolume) }
+                    )
+                    StudioStampToggle(
+                        label = "ON",
+                        active = acoustics.vinylCrackleEnabled,
+                        onClick = { onVinylCrackleChange(true, acoustics.vinylCrackleVolume.coerceAtLeast(0.15f)) }
+                    )
+                }
+            }
+            if (acoustics.vinylCrackleEnabled) {
+                HorizontalStudioFader(
+                    fraction = acoustics.vinylCrackleVolume.coerceIn(0f, 1f),
+                    enabled = !acoustics.usbBitPerfectActive,
+                    accentColor = colors.primary,
+                    onFractionChange = { frac ->
+                        onVinylCrackleChange(true, frac)
+                    }
+                )
             }
         }
 

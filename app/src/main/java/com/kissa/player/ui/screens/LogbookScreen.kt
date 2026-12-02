@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,7 +56,8 @@ fun LogbookScreen(
     onUpdateNote: (Long, String) -> Unit,
     modifier: Modifier = Modifier,
     embeddedHeader: (@Composable () -> Unit)? = null,
-    bottomPadding: Dp = 160.dp
+    bottomPadding: Dp = 160.dp,
+    onOpenMonthlyLedger: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -110,6 +112,25 @@ fun LogbookScreen(
                     LogMetricCard(label = "SESSIONS", value = logs.size.toString(), modifier = Modifier.weight(1f))
                     LogMetricCard(label = "LISTENED", value = totalTimeLabel, modifier = Modifier.weight(1f))
                     LogMetricCard(label = "TOP PRESSING", value = topAlbum, modifier = Modifier.weight(1.4f))
+                }
+                if (onOpenMonthlyLedger != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.primaryContainer.copy(alpha = 0.7f))
+                            .border(1.dp, colors.primary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .clickable { onOpenMonthlyLedger() }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.Insights, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Text("Open Monthly Ledger & Share Card", style = typo.bodyMedium, color = colors.onPrimaryContainer)
+                        }
+                        Text("VIEW", style = typo.uiMicro, color = colors.primary)
+                    }
                 }
                 KissaLedgerDivider()
             }

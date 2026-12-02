@@ -121,6 +121,10 @@ fun SearchScreen(
     onToggleFavorite: (String) -> Unit = {},
     onAddToPlaylist: (Track) -> Unit = {},
     onToggleOfflineYtm: (Track) -> Unit = {},
+    onPlayNext: (Track) -> Unit = {},
+    onAddToQueue: (Track) -> Unit = {},
+    onShareTrackCard: (Track) -> Unit = {},
+    onPlayWithVinylSides: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -431,6 +435,9 @@ fun SearchScreen(
                             },
                             onOfflineToggle = { onToggleOfflineYtm(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) },
+                            onShareCard = { onShareTrackCard(track) },
                             onSpin = { onPlayHiResTrack(track, navidromeResults) }
                         )
                     }
@@ -549,6 +556,9 @@ fun SearchScreen(
                                 resolveCoverResId = resolveCoverResId,
                                 onToggleFavorite = { onToggleFavorite(track.id) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onShareCard = { onShareTrackCard(track) },
                                 onClick = { onPlayLibraryTrack(track, libraryMatches) }
                             )
                         }
@@ -595,6 +605,10 @@ fun SearchScreen(
                                     onRemoveSavedTrack = onRemoveSavedHiResTrack,
                                     onToggleOfflineTrack = onToggleOfflineYtm,
                                     onAddToPlaylist = onAddToPlaylist,
+                                    onPlayWithVinylSides = { onPlayWithVinylSides(albumTracks) },
+                                    onPlayNext = onPlayNext,
+                                    onAddToQueue = onAddToQueue,
+                                    onShareTrackCard = onShareTrackCard,
                                     initiallyExpanded = idx == 0
                                 )
                             }
@@ -642,6 +656,9 @@ fun SearchScreen(
                                     },
                                     onOfflineToggle = { onToggleOfflineYtm(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onShareCard = { onShareTrackCard(track) },
                                     onSpin = { onPlayHiResTrack(track, navidromeResults) }
                                 )
                             }
@@ -714,6 +731,9 @@ fun SearchScreen(
                                     },
                                     onOfflineToggle = { onToggleOfflineYtm(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onShareCard = { onShareTrackCard(track) },
                                     onSpin = { onPlayYtmTrack(track) }
                                 )
                             }

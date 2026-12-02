@@ -3,6 +3,7 @@ package com.kissa.player.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.SideSplitEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.components.KissaTrackOverflowMenu
@@ -118,6 +122,9 @@ internal fun SearchLibraryRow(
     resolveCoverResId: (String?) -> Int,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onPlayNext: () -> Unit = {},
+    onAddToQueue: () -> Unit = {},
+    onShareCard: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val colors = LocalKissaColors.current
@@ -193,7 +200,10 @@ internal fun SearchLibraryRow(
             KissaTrackOverflowMenu(
                 isFavorite = isFavorite,
                 onToggleFavorite = onToggleFavorite,
-                onAddToPlaylist = onAddToPlaylist
+                onAddToPlaylist = onAddToPlaylist,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onShareCard = onShareCard
             )
         }
         KissaLedgerDivider()
@@ -368,6 +378,9 @@ internal fun SearchCatalogResultRow(
     onSaveToggle: () -> Unit,
     onOfflineToggle: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onPlayNext: () -> Unit = {},
+    onAddToQueue: () -> Unit = {},
+    onShareCard: (() -> Unit)? = null,
     onSpin: () -> Unit
 ) {
     val colors = LocalKissaColors.current
@@ -474,6 +487,9 @@ internal fun SearchCatalogResultRow(
                 onAddToPlaylist = onAddToPlaylist,
                 isSavedToCrate = isSaved,
                 onToggleSaveToCrate = onSaveToggle,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onShareCard = onShareCard,
                 offlineActionLabel = if (showOfflineAction) {
                     when {
                         isDownloadingOffline -> "Stop download"
@@ -505,6 +521,10 @@ internal fun SearchArchiveAlbumCard(
     onRemoveSavedTrack: (String) -> Unit,
     onToggleOfflineTrack: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onPlayWithVinylSides: (() -> Unit)? = null,
+    onPlayNext: (Track) -> Unit = {},
+    onAddToQueue: (Track) -> Unit = {},
+    onShareTrackCard: ((Track) -> Unit)? = null,
     initiallyExpanded: Boolean = false
 ) {
     val colors = LocalKissaColors.current
@@ -589,7 +609,9 @@ internal fun SearchArchiveAlbumCard(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -653,6 +675,31 @@ internal fun SearchArchiveAlbumCard(
                     color = if (allOffline) colors.primary else colors.onSurface
                 )
             }
+
+            if (onPlayWithVinylSides != null && SideSplitEngine.shouldOfferSplit(tracks)) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Play $albumTitle as Side A and Side B", onClick = onPlayWithVinylSides)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Album,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "SIDE A·B",
+                        style = typo.uiMicro,
+                        color = colors.onSurface
+                    )
+                }
+            }
         }
 
         if (expanded) {
@@ -685,6 +732,9 @@ internal fun SearchArchiveAlbumCard(
                         },
                         onOfflineToggle = { onToggleOfflineTrack(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onShareCard = onShareTrackCard?.let { cb -> { cb(track) } },
                         onSpin = { onPlayTrack(track) }
                     )
                 }

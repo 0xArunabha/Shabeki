@@ -32,34 +32,42 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.kissa.player.KissaApplication
 import com.kissa.player.MainActivity
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.ReplayGainInfo
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.SHABEKI_USER_AGENT
+import com.kissa.player.widget.ShabekiWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
-class KissaPlaybackService : MediaSessionService() {
+class KissaPlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val ytmTrackMeta = ConcurrentHashMap<String, Pair<String, String>>()
     private val offlineKeyByMediaUri = ConcurrentHashMap<String, String>()
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
     private var latestFavoriteIds: Set<String> = emptySet()
     private var audioDeviceCallback: AudioDeviceCallback? = null
@@ -154,7 +162,12 @@ class KissaPlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(appContainer.acousticsEngine.replayGainProcessor))
+                    .setAudioProcessors(
+                        arrayOf(
+                            appContainer.acousticsEngine.replayGainProcessor,
+                            appContainer.acousticsEngine.vinylCrackleProcessor
+                        )
+                    )
                     .build()
             }
         }
@@ -206,6 +219,42 @@ class KissaPlaybackService : MediaSessionService() {
                 resolveReplayGainForMediaItem(mediaItem, appContainer)
                 preloadNextTrackIfNeeded(appContainer)
                 updateCustomLayout()
+                val title = mediaItem?.mediaMetadata?.title?.toString()
+                if (!title.isNullOrBlank()) {
+                    val stub = Track(
+                        id = mediaItem.mediaId,
+                        title = title,
+                        artist = mediaItem.mediaMetadata.artist?.toString().orEmpty(),
+                        album = mediaItem.mediaMetadata.albumTitle?.toString().orEmpty(),
+                        catalogNumber = "",
+                        sideCode = "",
+                        durationMs = 0L,
+                        sourceType = SourceType.LOCAL,
+                        mediaUri = mediaItem.localConfiguration?.uri?.toString().orEmpty(),
+                        artworkUri = mediaItem.mediaMetadata.artworkUri?.toString()
+                    )
+                    ShabekiWidgetProvider.updateTrackState(this@KissaPlaybackService, stub, player.isPlaying)
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                val item = player.currentMediaItem
+                val title = item?.mediaMetadata?.title?.toString()
+                if (!title.isNullOrBlank()) {
+                    val stub = Track(
+                        id = item.mediaId,
+                        title = title,
+                        artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                        album = item.mediaMetadata.albumTitle?.toString().orEmpty(),
+                        catalogNumber = "",
+                        sideCode = "",
+                        durationMs = 0L,
+                        sourceType = SourceType.LOCAL,
+                        mediaUri = item.localConfiguration?.uri?.toString().orEmpty(),
+                        artworkUri = item.mediaMetadata.artworkUri?.toString()
+                    )
+                    ShabekiWidgetProvider.updateTrackState(this@KissaPlaybackService, stub, isPlaying)
+                }
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
@@ -249,12 +298,12 @@ class KissaPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val sessionCallback = object : MediaSession.Callback {
+        val libraryCallback = object : MediaLibrarySession.Callback {
             override fun onConnect(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                val baseCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                val baseCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                     .add(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
                     .build()
@@ -290,11 +339,139 @@ class KissaPlaybackService : MediaSessionService() {
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
+
+            override fun onGetLibraryRoot(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<MediaItem>> {
+                val root = MediaBrowseTree.browsableFolder(MediaBrowseTree.ROOT_ID, "Shabeki")
+                return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+            }
+
+            override fun onGetChildren(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                parentId: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future(Dispatchers.IO) {
+                val snap = loadBrowseSnapshot(appContainer)
+                val all = MediaBrowseTree.getChildren(
+                    parentId = parentId,
+                    libraryTracks = snap.tracks,
+                    playlists = snap.playlists,
+                    radioStations = snap.radios,
+                    audiobooks = snap.audiobooks
+                )
+                val paged = paginateList(all, page, pageSize)
+                LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
+            }
+
+            override fun onGetItem(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                mediaId: String
+            ): ListenableFuture<LibraryResult<MediaItem>> = serviceScope.future(Dispatchers.IO) {
+                val snap = loadBrowseSnapshot(appContainer)
+                val track = MediaBrowseTree.resolveTrackByMediaId(
+                    mediaId = mediaId,
+                    libraryTracks = snap.tracks,
+                    playlists = snap.playlists,
+                    radioStations = snap.radios,
+                    audiobooks = snap.audiobooks
+                )
+                if (track != null) {
+                    LibraryResult.ofItem(MediaBrowseTree.playableMediaItem(track, mediaId), null)
+                } else {
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                }
+            }
+
+            override fun onSearch(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                query: String,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<Void>> = serviceScope.future(Dispatchers.IO) {
+                val snap = loadBrowseSnapshot(appContainer)
+                val hits = MediaBrowseTree.searchTracks(query, snap.tracks, snap.radios, snap.playlists)
+                session.notifySearchResultChanged(browser, query, hits.size, params)
+                LibraryResult.ofVoid(params)
+            }
+
+            override fun onGetSearchResult(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                query: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future(Dispatchers.IO) {
+                val snap = loadBrowseSnapshot(appContainer)
+                val hits = MediaBrowseTree.searchTracks(query, snap.tracks, snap.radios, snap.playlists)
+                LibraryResult.ofItemList(ImmutableList.copyOf(paginateList(hits, page, pageSize)), params)
+            }
+
+            override fun onAddMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>
+            ): ListenableFuture<MutableList<MediaItem>> = serviceScope.future(Dispatchers.IO) {
+                val snap = loadBrowseSnapshot(appContainer)
+                val resolved = mutableListOf<MediaItem>()
+                mediaItems.forEach { req ->
+                    val id = req.mediaId
+                    when {
+                        id.startsWith(MediaBrowseTree.PREFIX_PLAYLIST) -> {
+                            val plId = id.removePrefix(MediaBrowseTree.PREFIX_PLAYLIST)
+                            snap.playlists.firstOrNull { it.id == plId }?.tracks.orEmpty().forEach {
+                                resolved += KissaController.trackToMediaItem(it)
+                            }
+                        }
+                        id.startsWith(MediaBrowseTree.PREFIX_AUDIOBOOK) -> {
+                            val bookId = id.removePrefix(MediaBrowseTree.PREFIX_AUDIOBOOK)
+                            val book = snap.audiobooks.firstOrNull { it.id == bookId }
+                            book?.chapters.orEmpty().forEach { ch ->
+                                val t = Track(
+                                    id = "ab_${bookId}_ch_${ch.index}",
+                                    title = ch.title,
+                                    artist = book?.author.orEmpty(),
+                                    album = book?.title.orEmpty(),
+                                    catalogNumber = bookId,
+                                    sideCode = "C${ch.index + 1}",
+                                    durationMs = ch.durationMs,
+                                    sourceType = SourceType.AUDIOBOOK,
+                                    mediaUri = ch.streamUrl,
+                                    artworkUri = book?.coverUri,
+                                    codecLabel = "AUDIOBOOK"
+                                )
+                                resolved += KissaController.trackToMediaItem(t)
+                            }
+                        }
+                        else -> {
+                            val tr = MediaBrowseTree.resolveTrackByMediaId(
+                                mediaId = id,
+                                libraryTracks = snap.tracks,
+                                playlists = snap.playlists,
+                                radioStations = snap.radios,
+                                audiobooks = snap.audiobooks
+                            )
+                            if (tr != null) {
+                                resolved += KissaController.trackToMediaItem(tr)
+                            } else if (req.localConfiguration != null) {
+                                resolved += req
+                            }
+                        }
+                    }
+                }
+                resolved
+            }
         }
 
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaLibrarySession.Builder(this, player, libraryCallback)
             .setSessionActivity(sessionActivity)
-            .setCallback(sessionCallback)
             .build()
 
         serviceScope.launch {
@@ -473,7 +650,37 @@ class KissaPlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    private data class BrowseSnapshot(
+        val tracks: List<Track>,
+        val playlists: List<KissaPlaylist>,
+        val radios: List<Track>,
+        val audiobooks: List<BookItem>
+    )
+
+    private suspend fun loadBrowseSnapshot(appContainer: com.kissa.player.AppContainer): BrowseSnapshot {
+        val savedYtm = runCatching { appContainer.repository.savedYtmTracksFlow.first() }.getOrDefault(emptyList())
+        val savedHiRes = runCatching { appContainer.repository.savedHiResTracksFlow.first() }.getOrDefault(emptyList())
+        val crates = runCatching { appContainer.repository.loadLocalAndSampleCrates(savedYtm, savedHiRes) }.getOrDefault(emptyList())
+        val playlists = runCatching { appContainer.repository.playlistsFlow.first() }.getOrDefault(emptyList())
+        val books = runCatching { appContainer.repository.savedBooksFlow.first() }.getOrDefault(emptyList())
+        return BrowseSnapshot(
+            tracks = crates.flatMap { it.tracks }.distinctBy { it.id },
+            playlists = playlists,
+            radios = LosslessRadioProvider.BUILTIN_STATIONS,
+            audiobooks = books
+        )
+    }
+
+    private fun <T> paginateList(items: List<T>, page: Int, pageSize: Int): List<T> {
+        if (items.isEmpty()) return emptyList()
+        val safePage = page.coerceAtLeast(0)
+        val safeSize = pageSize.coerceIn(1, 200)
+        val from = safePage * safeSize
+        if (from >= items.size) return emptyList()
+        return items.subList(from, minOf(from + safeSize, items.size))
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 

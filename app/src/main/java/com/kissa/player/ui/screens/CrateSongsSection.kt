@@ -89,6 +89,9 @@ internal fun SongsLibraryList(
     onClearFilter: () -> Unit,
     onRescanLocal: () -> Unit,
     onOpenSearch: () -> Unit,
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onShareCard: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -211,6 +214,9 @@ internal fun SongsLibraryList(
                         isDownloadingOffline = vid != null && vid in downloadingVideoIds,
                         onToggleFavorite = { onToggleFavorite(track.id) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        onPlayNext = onPlayNext?.let { fn -> { fn(track) } },
+                        onAddToQueue = onAddToQueue?.let { fn -> { fn(track) } },
+                        onShareCard = onShareCard?.let { fn -> { fn(track) } },
                         onToggleOffline = if (track.sourceType == SourceType.YTM && vid != null) {
                             { onToggleOffline(track) }
                         } else null,
@@ -337,6 +343,9 @@ internal fun LibraryTrackRow(
     isDownloadingOffline: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
+    onShareCard: (() -> Unit)? = null,
     onToggleOffline: (() -> Unit)? = null,
     trailingDelete: (() -> Unit)? = null,
     onClick: () -> Unit
@@ -452,11 +461,14 @@ internal fun LibraryTrackRow(
                 )
             }
 
-            if (onToggleFavorite != null || onAddToPlaylist != null || trailingDelete != null) {
+            if (onToggleFavorite != null || onAddToPlaylist != null || onPlayNext != null || onAddToQueue != null || onShareCard != null || trailingDelete != null) {
                 KissaTrackOverflowMenu(
                     isFavorite = isFavorite,
                     onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onShareCard = onShareCard,
                     removeLabel = if (trailingDelete != null) "Remove" else null,
                     onRemove = trailingDelete
                 )

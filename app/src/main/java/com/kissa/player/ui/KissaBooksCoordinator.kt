@@ -1,9 +1,11 @@
 package com.kissa.player.ui
 
+import android.content.Context
 import android.net.Uri
 import com.kissa.player.audio.KissaController
 import com.kissa.player.audio.ReadAloudEngine
 import com.kissa.player.data.KissaRepository
+import com.kissa.player.widget.ShabekiWidgetProvider
 import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookLanguageFilter
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal class KissaBooksCoordinator(
+    private val appContext: Context,
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<KissaUiState>,
     private val offlineBookIds: MutableStateFlow<Set<String>>,
@@ -683,6 +686,8 @@ internal class KissaBooksCoordinator(
                         )
                     }
                     saveReaderProgress(ReadingPosition(safeChIdx, item, char))
+                    repository.setLastOpenBookId(updatedBook.id)
+                    maybeStartPairedAmbientPlaylist(updatedBook.id)
                 }
             }.onFailure { err ->
                 uiState.update {
@@ -748,18 +753,18 @@ internal class KissaBooksCoordinator(
             } else it
         }
         scope.launch {
-            repository.upsertBookProgress(
-                BookProgress(
-                    bookId = book.id,
-                    chapterIndex = safeCh,
-                    scrollOffset = item,
-                    positionMs = 0L,
-                    progressFraction = overall,
-                    isFinished = atEndOfBook,
-                    totalWords = totalWords,
-                    updatedAtMs = System.currentTimeMillis()
-                )
+            val progressObj = BookProgress(
+                bookId = book.id,
+                chapterIndex = safeCh,
+                scrollOffset = item,
+                positionMs = 0L,
+                progressFraction = overall,
+                isFinished = atEndOfBook,
+                totalWords = totalWords,
+                updatedAtMs = System.currentTimeMillis()
             )
+            repository.upsertBookProgress(progressObj)
+            ShabekiWidgetProvider.updateBookState(appContext, book, progressObj)
             // "Last page" requests are replaced by a real position as soon as the page is shown.
             if (char != Int.MAX_VALUE) {
                 repository.setExactReaderPosition(book.id, ReadingPosition(safeCh, item, char))
@@ -771,10 +776,50 @@ internal class KissaBooksCoordinator(
         scope.launch {
             repository.upsertSavedBook(book)
             repository.setBookFinished(book, finished)
+            val existing = bookProgressMap.value[book.id]
+            val updated = (existing ?: BookProgress(bookId = book.id)).copy(
+                isFinished = finished,
+                progressFraction = if (finished) 1f else (existing?.progressFraction?.coerceAtMost(0.95f) ?: 0f),
+                updatedAtMs = System.currentTimeMillis()
+            )
+            ShabekiWidgetProvider.updateBookState(appContext, book, updated)
             uiState.update {
                 it.copy(statusBanner = if (finished) "Marked '${book.title}' as finished" else "Marked '${book.title}' as unfinished")
             }
         }
+    }
+
+    fun setBookPlaylistPairing(bookId: String, playlistId: String?) {
+        val currentMap = uiState.value.bookMusicPairings.toMutableMap()
+        if (playlistId.isNullOrBlank()) {
+            currentMap.remove(bookId)
+        } else {
+            currentMap[bookId] = playlistId
+        }
+        val playlistName = uiState.value.playlists.firstOrNull { it.id == playlistId }?.name
+        uiState.update {
+            it.copy(
+                bookMusicPairings = currentMap,
+                statusBanner = if (playlistName != null) {
+                    "Paired ambient playlist '$playlistName' with book"
+                } else {
+                    "Removed music pairing"
+                }
+            )
+        }
+        scope.launch {
+            repository.setBookPlaylistPairing(bookId, playlistId)
+        }
+    }
+
+    private fun maybeStartPairedAmbientPlaylist(bookId: String) {
+        if (readAloudEngine.state.value.isSpeaking) return
+        val pairedPlaylistId = uiState.value.bookMusicPairings[bookId] ?: return
+        val playlist = uiState.value.playlists.firstOrNull { it.id == pairedPlaylistId } ?: return
+        if (playlist.tracks.isEmpty()) return
+        val playingId = playback.value.currentTrack?.id
+        if (playback.value.isPlaying && playingId != null && playlist.tracks.any { it.id == playingId }) return
+        controller.playQueue(playlist.tracks, 0)
     }
 
     fun recordActiveReadingSeconds(seconds: Long) {
@@ -940,6 +985,7 @@ internal class KissaBooksCoordinator(
                     statusBanner = null
                 )
             }
+            repository.setLastOpenBookId(resolved.id)
             controller.playQueue(
                 tracks = chapterTracks,
                 startIndex = safeIdx,
@@ -947,6 +993,20 @@ internal class KissaBooksCoordinator(
                 speedOverride = audiobookSpeed.value
             )
             saveAudiobookProgressInternal(resolved, safeIdx, positionMs.coerceAtLeast(0L), resolved.chapters[safeIdx].durationMs)
+            val totalDur = resolved.totalDurationMs.coerceAtLeast(1L)
+            val progFrac = ((safeIdx.toFloat() / resolved.chapters.size.coerceAtLeast(1)) +
+                ((positionMs.toFloat() / resolved.chapters[safeIdx].durationMs.coerceAtLeast(1L)) / resolved.chapters.size.coerceAtLeast(1)))
+                .coerceIn(0f, 1f)
+            ShabekiWidgetProvider.updateBookState(
+                appContext,
+                resolved,
+                BookProgress(
+                    bookId = resolved.id,
+                    chapterIndex = safeIdx,
+                    positionMs = positionMs.coerceAtLeast(0L),
+                    progressFraction = progFrac
+                )
+            )
         }
     }
 

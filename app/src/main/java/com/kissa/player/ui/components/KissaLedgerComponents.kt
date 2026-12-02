@@ -134,6 +134,9 @@ fun KissaTrackOverflowMenu(
     isFavorite: Boolean,
     onToggleFavorite: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
+    onShareCard: (() -> Unit)? = null,
     isSavedToCrate: Boolean? = null,
     onToggleSaveToCrate: (() -> Unit)? = null,
     removeLabel: String? = null,
@@ -211,6 +214,54 @@ fun KissaTrackOverflowMenu(
                     onClick = {
                         expanded = false
                         onAddToPlaylist()
+                    }
+                )
+            }
+
+            if (onPlayNext != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Play next",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onPlayNext()
+                    }
+                )
+            }
+
+            if (onAddToQueue != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Add to queue",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onAddToQueue()
+                    }
+                )
+            }
+
+            if (onShareCard != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Share card",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onShareCard()
                     }
                 )
             }

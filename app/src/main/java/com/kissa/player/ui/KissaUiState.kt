@@ -18,11 +18,13 @@ import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PlatterDeckMode
+import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.DictionaryResult
+import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.data.source.OpdsBooksProvider
 
 data class KissaUiState(
@@ -116,5 +118,13 @@ data class KissaUiState(
     val isLoadingDictionary: Boolean = false,
     // Audiobook Fullscreen Deck
     val activeAudiobook: BookItem? = null,
-    val isAudiobookDeckExpanded: Boolean = false
+    val isAudiobookDeckExpanded: Boolean = false,
+    // Phase 4: Pairing, Vinyl Crackle, Scrobbling & Monthly Ledger
+    val bookMusicPairings: Map<String, String> = emptyMap(),
+    val vinylCrackleEnabled: Boolean = false,
+    val vinylCrackleVolume: Float = 0.25f,
+    val scrobbleConfig: ScrobbleConfig = ScrobbleConfig(),
+    val scrobbleStatusMessage: String? = null,
+    val pendingScrobbleCount: Int = 0,
+    val selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth()
 )
