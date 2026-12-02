@@ -165,12 +165,19 @@ fun LoungeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.primaryContainer.copy(alpha = 0.55f))
-                        .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .height(28.dp)
+                            .background(colors.primary)
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
@@ -697,20 +704,6 @@ private fun SquareTrackCard(
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.inverseSurface.copy(alpha = 0.78f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = badgeOverride ?: if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs),
-                    style = typo.monoMicro,
-                    color = colors.surfaceContainerLowest
-                )
-            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -720,9 +713,11 @@ private fun SquareTrackCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val badgeText = badgeOverride ?: if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs)
+        val metaSub = "${track.artist} · $badgeText"
         Text(
-            text = stylizeScriptText(track.artist),
-            style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
+            text = stylizeScriptText(metaSub),
+            style = typo.body.copy(fontSize = 12.sp).forScript(metaSub),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -759,20 +754,6 @@ private fun SquareCrateCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.inverseSurface.copy(alpha = 0.78f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "${crate.tracks.size} TRK",
-                    style = typo.monoMicro,
-                    color = colors.surfaceContainerLowest
-                )
-            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -782,9 +763,10 @@ private fun SquareCrateCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val crateSub = "${crate.artist} · ${crate.tracks.size} trk"
         Text(
-            text = stylizeScriptText(crate.artist),
-            style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
+            text = stylizeScriptText(crateSub),
+            style = typo.body.copy(fontSize = 12.sp).forScript(crateSub),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

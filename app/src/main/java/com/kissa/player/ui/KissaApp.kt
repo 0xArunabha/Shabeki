@@ -1260,12 +1260,7 @@ private fun PlaylistPickerDialog(
                                     .fillMaxWidth()
                                     .kissaTactilePress(pressedScale = 0.97f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (alreadyIn) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceContainer)
-                                    .border(
-                                        1.dp,
-                                        if (alreadyIn) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
-                                        RoundedCornerShape(8.dp)
-                                    )
+                                    .background(if (alreadyIn) colors.surfaceContainerHigh else colors.surfaceContainer)
                                     .clickable { onSelectPlaylist(pl.id) }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically

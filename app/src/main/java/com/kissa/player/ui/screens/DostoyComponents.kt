@@ -226,28 +226,6 @@ fun DostoyBookCard(
                 book = book,
                 modifier = Modifier.fillMaxSize()
             )
-            val pillLabel = when {
-                isFinished -> "DONE"
-                isOffline -> "OFFLINE"
-                book.isPreviewOnly -> "PREVIEW"
-                book.mediaType == BookMediaType.AUDIOBOOK ->
-                    if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else "${book.chapterCount} CH"
-                else -> book.sourceFormat.ifBlank { "EPUB" }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(5.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isFinished) colors.primary else colors.inverseSurface.copy(alpha = 0.82f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = pillLabel,
-                    style = typo.monoMicro.copy(fontSize = 12.sp),
-                    color = if (isFinished) colors.onPrimary else colors.surfaceContainerLowest
-                )
-            }
             if (progress != null && progress.progressFraction > 0.01f) {
                 Box(
                     modifier = Modifier
@@ -280,21 +258,28 @@ fun DostoyBookCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (timeLeftLabel != null) {
-            val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
-            val statusLine = when {
-                isFinished -> "Finished"
-                pct > 0 -> "$pct% · $timeLeftLabel"
-                else -> timeLeftLabel
-            }
-            Text(
-                text = statusLine,
-                style = typo.body.copy(fontSize = 12.sp),
-                color = colors.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        val badgeLabel = when {
+            isFinished -> "Finished"
+            isOffline -> "Offline"
+            book.isPreviewOnly -> "Preview"
+            book.mediaType == BookMediaType.AUDIOBOOK ->
+                if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else "${book.chapterCount} ch"
+            else -> book.sourceFormat.ifBlank { "EPUB" }
         }
+        val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
+        val statusLine = when {
+            isFinished -> "Finished"
+            pct > 0 && timeLeftLabel != null -> "$pct% · $timeLeftLabel"
+            timeLeftLabel != null -> "$timeLeftLabel · $badgeLabel"
+            else -> badgeLabel
+        }
+        Text(
+            text = statusLine,
+            style = typo.body.copy(fontSize = 12.sp),
+            color = colors.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

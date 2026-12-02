@@ -305,9 +305,8 @@ fun PlatterScreen(
                     Row(
                         modifier = Modifier
                             .kissaTactilePress(pressedScale = 0.94f)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(colors.surfaceContainer)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(99.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainerHigh)
                             .clickable(
                                 role = Role.Button,
                                 onClickLabel = "Switch to $toggleLabel view",
@@ -360,17 +359,22 @@ fun PlatterScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.primaryContainer)
-                    .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .height(14.dp)
+                        .background(colors.primary)
+                )
                 Text(
                     text = displayBanner.orEmpty(),
                     style = typo.uiMicro,
-                    color = colors.onPrimaryContainer,
+                    color = colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -378,7 +382,7 @@ fun PlatterScreen(
                 Icon(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = "Dismiss",
-                    tint = colors.onPrimaryContainer,
+                    tint = colors.onSurfaceVariant,
                     modifier = Modifier
                         .size(15.dp)
                         .clickable(onClick = onDismissBanner)
@@ -473,25 +477,23 @@ fun PlatterScreen(
                     )
                     if (track != null) {
                         val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
-                        Row(
-                            modifier = Modifier.padding(top = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (playback.queue.size > 1 && queueIdx >= 0) {
-                                val indexText = "TRK ${(queueIdx + 1).toString().padStart(2, '0')}/${playback.queue.size.toString().padStart(2, '0')}"
-                                PlatterTelemetryTag(text = indexText, highlighted = true)
-                            }
-                            val formatTag = if (track.isLiveStream) {
-                                "LIVE FLAC"
-                            } else {
-                                track.codecLabel.ifBlank { track.formatShort.ifBlank { "AUDIO" } }
-                            }
-                            PlatterTelemetryTag(text = formatTag, highlighted = false)
-                            if (track.sideCode.isNotBlank()) {
-                                PlatterTelemetryTag(text = "SIDE ${track.sideCode}", highlighted = false)
-                            }
+                        val trackNumberText = if (playback.queue.size > 1 && queueIdx >= 0) {
+                            "NO. ${(queueIdx + 1).toString().padStart(2, '0')}/${playback.queue.size.toString().padStart(2, '0')}"
+                        } else {
+                            null
                         }
+                        val formatTag = if (track.isLiveStream) {
+                            "LIVE FLAC"
+                        } else {
+                            track.codecLabel.ifBlank { track.formatShort.ifBlank { "AUDIO" } }
+                        }
+                        val sideText = track.sideCode.takeIf { it.isNotBlank() }?.let { "SIDE $it" }
+                        PlatterSpecLedger(
+                            trackNumberText = trackNumberText,
+                            formatTag = formatTag,
+                            isLiveStream = track.isLiveStream,
+                            sideText = sideText
+                        )
                     }
                 }
             }
@@ -829,33 +831,70 @@ fun PlatterScreen(
 }
 
 @Composable
-private fun PlatterTelemetryTag(
-    text: String,
-    highlighted: Boolean
+private fun PlatterSpecLedger(
+    trackNumberText: String?,
+    formatTag: String,
+    isLiveStream: Boolean,
+    sideText: String?
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    Row(
+        modifier = Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (trackNumberText != null) {
+            Text(
+                text = trackNumberText,
+                style = typo.monoBold,
+                color = colors.primary,
+                maxLines = 1,
+                softWrap = false
+            )
+            PlatterSpecDivider()
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isLiveStream) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary)
+                )
+            }
+            Text(
+                text = formatTag,
+                style = typo.monoLabel,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        if (sideText != null) {
+            PlatterSpecDivider()
+            Text(
+                text = sideText,
+                style = typo.monoLabel,
+                color = colors.outline,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlatterSpecDivider() {
+    val colors = LocalKissaColors.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainerLow)
-            .border(
-                width = 0.8.dp,
-                color = if (highlighted) {
-                    colors.primary.copy(alpha = 0.4f)
-                } else {
-                    colors.outlineVariant.copy(alpha = 0.55f)
-                },
-                shape = RoundedCornerShape(4.dp)
-            )
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = text,
-            style = typo.monoMicro,
-            color = if (highlighted) colors.primary else colors.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
+            .width(1.dp)
+            .height(10.dp)
+            .background(colors.outlineVariant.copy(alpha = 0.75f))
+    )
 }

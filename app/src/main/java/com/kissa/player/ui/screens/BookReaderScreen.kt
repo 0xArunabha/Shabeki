@@ -568,14 +568,13 @@ fun BookReaderScreen(
                     if (activeChapter != null) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(chipBg)
-                                .border(1.dp, rule, RoundedCornerShape(99.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = "Display and Voice options"
                                 ) { showSettings = true }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {

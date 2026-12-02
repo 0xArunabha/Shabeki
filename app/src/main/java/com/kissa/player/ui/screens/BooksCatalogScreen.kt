@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -209,48 +210,50 @@ internal fun DostoyCatalogScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             DostoyCatalogFilter.entries.forEach { tab ->
                 val selected = tab == filter
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
-                    animationSpec = tween(180),
-                    label = "dostoyFilterBg"
-                )
-                val pillBorder by animateColorAsState(
-                    targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                    animationSpec = tween(180),
-                    label = "dostoyFilterBorder"
-                )
-                val pillFg by animateColorAsState(
-                    targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                val tabFg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
                     animationSpec = tween(180),
                     label = "dostoyFilterFg"
                 )
-                Box(
+                Column(
                     modifier = Modifier
-                        .kissaTactilePress(pressedScale = 0.94f)
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .border(1.dp, pillBorder, CircleShape)
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clickable { onSelectFilter(tab) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
                     Text(
                         text = tab.label.uppercase(),
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = pillFg,
+                        color = tabFg,
                         maxLines = 1,
                         softWrap = false
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(20.dp)
+                            .height(2.dp)
+                            .background(if (selected) colors.primary else Color.Transparent)
                     )
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .height(1.dp)
+                .background(colors.outlineVariant.copy(alpha = 0.45f))
+        )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         // Language Filter Row
         Row(
@@ -258,19 +261,14 @@ internal fun DostoyCatalogScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             BookLanguageFilter.entries.forEach { lang ->
                 val selected = lang == language
                 val langBg by animateColorAsState(
-                    targetValue = if (selected) colors.primary else colors.surfaceContainerLow,
+                    targetValue = if (selected) colors.primary else colors.surfaceContainer,
                     animationSpec = tween(180),
                     label = "dostoyLangBg"
-                )
-                val langBorder by animateColorAsState(
-                    targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
-                    animationSpec = tween(180),
-                    label = "dostoyLangBorder"
                 )
                 val langFg by animateColorAsState(
                     targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
@@ -280,14 +278,13 @@ internal fun DostoyCatalogScreen(
                 Box(
                     modifier = Modifier
                         .kissaTactilePress(pressedScale = 0.94f)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(langBg)
-                        .border(1.dp, langBorder, CircleShape)
                         .clickable(
                             role = Role.RadioButton,
                             onClickLabel = "Filter language ${lang.label}"
                         ) { onSelectLanguage(lang) }
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = lang.label,
@@ -495,8 +492,7 @@ internal fun DostoyCatalogScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 8.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.primaryContainer)
-                                    .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerHigh)
                                     .clickable(
                                         enabled = !isLoadingMore,
                                         role = Role.Button,

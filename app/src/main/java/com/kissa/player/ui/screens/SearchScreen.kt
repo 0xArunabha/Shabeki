@@ -267,52 +267,54 @@ fun SearchScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Catalog Source Filter Row (All Sources | YT Music | Hi-Res Archive | FLAC Radio)
+        // Catalog Source Filter Tabs (All Sources | YT Music | Hi-Res Archive | FLAC Radio)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             SearchCatalogSource.entries.forEach { source ->
                 val selected = source == searchSourceTab
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
-                    animationSpec = tween(180),
-                    label = "searchSrcBg"
-                )
-                val pillBorder by animateColorAsState(
-                    targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                    animationSpec = tween(180),
-                    label = "searchSrcBorder"
-                )
-                val pillFg by animateColorAsState(
-                    targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                val tabFg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
                     animationSpec = tween(180),
                     label = "searchSrcFg"
                 )
-                Box(
+                Column(
                     modifier = Modifier
-                        .kissaTactilePress(pressedScale = 0.94f)
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .border(1.dp, pillBorder, CircleShape)
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clickable { onSelectSourceTab(source) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
                     Text(
                         text = source.label.uppercase(),
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = pillFg,
+                        color = tabFg,
                         maxLines = 1,
                         softWrap = false
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(20.dp)
+                            .height(2.dp)
+                            .background(if (selected) colors.primary else Color.Transparent)
                     )
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .height(1.dp)
+                .background(colors.outlineVariant.copy(alpha = 0.45f))
+        )
 
         Spacer(Modifier.height(8.dp))
 
@@ -461,34 +463,29 @@ fun SearchScreen(
                 }
             } else {
                 if (trimmed.isEmpty()) {
-                    // Quick artist pills
+                    // Quick artist prompts (unbordered stoneware tiles)
                     item(key = "discover_quick_artists") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ARTIST_CHIPS.forEach { artist ->
                                 val selected = trimmed.equals(artist, ignoreCase = true)
                                 Box(
                                     modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-                                        .border(
-                                            1.dp,
-                                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                                            CircleShape
-                                        )
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) colors.primary else colors.surfaceContainer)
                                         .clickable { onSelectQuickQuery(artist) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) {
                                     Text(
                                         text = artist,
                                         style = typo.uiMicro.copy(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         ).forScript(artist),
-                                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                                         maxLines = 1,
                                         softWrap = false
                                     )

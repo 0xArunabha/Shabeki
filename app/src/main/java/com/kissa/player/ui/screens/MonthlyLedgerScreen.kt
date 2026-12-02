@@ -123,17 +123,16 @@ fun MonthlyLedgerScreen(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primaryContainer)
-                        .border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .background(colors.primary)
                         .clickable(role = Role.Button, onClickLabel = "Share monthly ledger picture") {
                             onShareLedger(summary)
                         }
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                    Text("SHARE CARD", style = typo.uiMicro.copy(fontWeight = FontWeight.Bold), color = colors.primary)
+                    Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                    Text("SHARE CARD", style = typo.uiMicro.copy(fontWeight = FontWeight.Bold), color = colors.onPrimary)
                 }
             }
         }

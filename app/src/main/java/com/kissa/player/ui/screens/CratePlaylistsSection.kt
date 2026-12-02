@@ -269,8 +269,7 @@ internal fun PlaylistsLibrarySection(
                                     modifier = Modifier
                                         .kissaTactilePress(pressedScale = 0.95f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(colors.primaryContainer)
-                                        .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                        .background(colors.surfaceContainerHigh)
                                         .clickable(role = Role.Button, onClickLabel = "Play as Side A and Side B") {
                                             onPlayWithSides(activePlaylist.tracks)
                                         }
@@ -420,10 +419,10 @@ internal fun PlaylistsLibrarySection(
                         .animateItem()
                         .kissaTactilePress(pressedScale = 0.98f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (containsActiveTrack) colors.primaryContainer.copy(alpha = 0.25f) else colors.surfaceContainerLowest)
+                        .background(if (containsActiveTrack) colors.surfaceContainerLow else colors.surfaceContainerLowest)
                         .border(
                             1.dp,
-                            if (containsActiveTrack) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.55f),
+                            colors.outlineVariant.copy(alpha = 0.5f),
                             RoundedCornerShape(12.dp)
                         )
                         .clickable { onSelectPlaylist(playlist) }
@@ -546,18 +545,13 @@ internal fun OfflineCollectionSyncButton(
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(if (allCached || isSyncing) colors.primaryContainer else colors.surfaceContainer)
-                .border(
-                    1.dp,
-                    if (allCached || isSyncing) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.45f),
-                    RoundedCornerShape(6.dp)
-                )
+                .background(if (allCached || isSyncing) colors.inverseSurface else colors.surfaceContainer)
                 .clickable(enabled = !isSyncing, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             if (isSyncing) {
                 CircularProgressIndicator(
-                    color = colors.primary,
+                    color = colors.surfaceContainerLowest,
                     strokeWidth = 1.8.dp,
                     modifier = Modifier.size(15.dp)
                 )
@@ -565,7 +559,7 @@ internal fun OfflineCollectionSyncButton(
                 Icon(
                     imageVector = if (allCached) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
                     contentDescription = if (allCached) "Remove offline playlist cache" else "Download playlist offline",
-                    tint = if (allCached) colors.primary else colors.onSurfaceVariant,
+                    tint = if (allCached) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -574,12 +568,7 @@ internal fun OfflineCollectionSyncButton(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (allCached || isSyncing) colors.primaryContainer else colors.surfaceContainer)
-                .border(
-                    1.dp,
-                    if (allCached || isSyncing) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.6f),
-                    RoundedCornerShape(8.dp)
-                )
+                .background(if (allCached || isSyncing) colors.inverseSurface else colors.surfaceContainer)
                 .clickable(enabled = !isSyncing, onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -587,27 +576,27 @@ internal fun OfflineCollectionSyncButton(
         ) {
             if (syncProgress != null) {
                 CircularProgressIndicator(
-                    color = colors.primary,
+                    color = colors.surfaceContainerLowest,
                     strokeWidth = 1.6.dp,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = "${syncProgress.first}/${syncProgress.second}",
                     style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
-                    color = colors.primary,
+                    color = colors.surfaceContainerLowest,
                     maxLines = 1
                 )
             } else {
                 Icon(
                     imageVector = if (allCached) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
                     contentDescription = if (allCached) "Remove offline copies" else "Download offline",
-                    tint = if (allCached) colors.primary else colors.onSurface,
+                    tint = if (allCached) colors.surfaceContainerLowest else colors.onSurface,
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = if (allCached) "OFFLINE ✓" else "OFFLINE ($cachedCount/${ytmIds.size})",
                     style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
-                    color = if (allCached) colors.primary else colors.onSurface,
+                    color = if (allCached) colors.surfaceContainerLowest else colors.onSurface,
                     maxLines = 1
                 )
             }

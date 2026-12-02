@@ -916,12 +916,12 @@ private fun StudioStampToggle(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val bg by animateColorAsState(
-        targetValue = if (active) colors.primaryContainer else colors.surfaceContainer,
+        targetValue = if (active) colors.primary else colors.surfaceContainer,
         animationSpec = tween(180),
         label = "studioStampBg"
     )
     val fg by animateColorAsState(
-        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+        targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
         animationSpec = tween(180),
         label = "studioStampFg"
     )
@@ -930,12 +930,8 @@ private fun StudioStampToggle(
             .kissaTactilePress(pressedScale = 0.94f)
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .then(
-                if (active) Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                else Modifier
-            )
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,

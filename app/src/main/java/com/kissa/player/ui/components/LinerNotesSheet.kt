@@ -125,7 +125,6 @@ fun LinerNotesSheet(
     val typo = LocalKissaTypography.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val tabs = listOf("LYRICS", "LINER NOTES", "UP NEXT [${queue.size}]")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -172,23 +171,18 @@ fun LinerNotesSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Hairline tab strip
+            // Editorial underline tab strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                tabs.forEachIndexed { idx, label ->
+                val tabLabels = listOf(
+                    "LYRICS",
+                    "LINER NOTES",
+                    "UP NEXT · ${queue.size}"
+                )
+                tabLabels.forEachIndexed { idx, label ->
                     val active = selectedTab == idx
-                    val tabBg by animateColorAsState(
-                        targetValue = if (active) colors.surfaceContainerHigh else colors.surfaceContainer,
-                        animationSpec = tween(180),
-                        label = "linerTabBg"
-                    )
-                    val tabBorder by animateColorAsState(
-                        targetValue = if (active) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.5f),
-                        animationSpec = tween(180),
-                        label = "linerTabBorder"
-                    )
                     val tabFg by animateColorAsState(
                         targetValue = if (active) colors.primary else colors.onSurfaceVariant,
                         animationSpec = tween(180),
@@ -196,23 +190,27 @@ fun LinerNotesSheet(
                     )
                     Column(
                         modifier = Modifier
-                            .kissaTactilePress(pressedScale = 0.94f)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(tabBg)
-                            .border(1.dp, tabBorder, RoundedCornerShape(4.dp))
+                            .kissaTactilePress(pressedScale = 0.95f)
                             .clickable { selectedTab = idx }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.Start
                     ) {
                         Text(
                             text = label,
                             style = typo.uiMicro,
                             color = tabFg
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .height(2.dp)
+                                .background(if (active) colors.primary else Color.Transparent)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.55f))
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -454,20 +452,15 @@ private fun OffsetBadge(
     val typo = LocalKissaTypography.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainer)
-            .border(
-                1.dp,
-                if (highlighted) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.5f),
-                RoundedCornerShape(4.dp)
-            )
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (highlighted) colors.primary else colors.surfaceContainer)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
         Text(
             text = label,
             style = typo.monoMicro,
-            color = if (highlighted) colors.primary else colors.onSurfaceVariant
+            color = if (highlighted) colors.onPrimary else colors.onSurfaceVariant
         )
     }
 }
@@ -689,20 +682,24 @@ private fun QueueTabContent(
                     .shadow(if (isDragging) 6.dp else 0.dp, RoundedCornerShape(6.dp))
                     .kissaTactilePress(pressedScale = 0.98f, enabled = !isDragging)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (isCurrent) colors.primaryContainer else colors.surfaceContainer)
-                    .border(
-                        1.dp,
-                        when {
-                            isDragging -> colors.primary
-                            isCurrent -> colors.primary.copy(alpha = 0.45f)
-                            else -> colors.outlineVariant.copy(alpha = 0.4f)
-                        },
-                        RoundedCornerShape(6.dp)
+                    .background(if (isCurrent) colors.surfaceContainerHigh else colors.surfaceContainer)
+                    .then(
+                        if (isDragging) Modifier.border(1.dp, colors.primary, RoundedCornerShape(6.dp))
+                        else Modifier
                     )
                     .clickable { onSelectTrack(item) }
                     .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .height(26.dp)
+                            .background(colors.primary)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
                     text = item.sideCode.ifBlank { "${idx + 1}" },
                     style = typo.monoBold,
@@ -713,7 +710,7 @@ private fun QueueTabContent(
                     Text(
                         text = stylizeScriptText(item.title),
                         style = typo.ledgerTitle.forScript(item.title),
-                        color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
+                        color = if (isCurrent) colors.primary else colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -807,12 +804,12 @@ private fun QueueModePill(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val pillBg by animateColorAsState(
-        targetValue = if (active) colors.primaryContainer else colors.surfaceContainer,
+        targetValue = if (active) colors.primary else colors.surfaceContainer,
         animationSpec = tween(180),
         label = "queueModePillBg"
     )
     val pillFg by animateColorAsState(
-        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+        targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
         animationSpec = tween(180),
         label = "queueModePillFg"
     )
@@ -821,11 +818,6 @@ private fun QueueModePill(
             .kissaTactilePress(pressedScale = 0.94f)
             .clip(RoundedCornerShape(8.dp))
             .background(pillBg)
-            .border(
-                1.dp,
-                if (active) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
-                RoundedCornerShape(8.dp)
-            )
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,

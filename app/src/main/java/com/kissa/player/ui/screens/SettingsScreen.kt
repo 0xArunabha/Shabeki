@@ -630,16 +630,20 @@ private fun SettingsHubRow(
             )
         }
         if (badge != null) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.primaryContainer)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = badge,
-                    style = typo.uiMicro,
+                    style = typo.monoBold,
                     color = colors.primary
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         } else {
@@ -700,12 +704,11 @@ private fun SettingsReaderBody(
                             Text(
                                 text = "RESET",
                                 style = typo.uiMicro,
-                                color = colors.onSurfaceVariant,
+                                color = colors.primary,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(colors.surfaceContainer)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .clickable(role = Role.Button, onClickLabel = "Reset reading pace") { onResetReadingPace() }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -1265,16 +1268,15 @@ private fun SettingsBackupBody(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.primaryContainer)
-                            .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .background(colors.primary)
                             .clickable(role = Role.Button, onClickLabel = "Export JSON backup") { onExportBackup() }
                             .padding(vertical = 11.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.FileUpload, contentDescription = null, tint = colors.primary, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Outlined.FileUpload, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("EXPORT JSON", style = typo.uiMicro, color = colors.primary)
+                        Text("EXPORT JSON", style = typo.uiMicro, color = colors.onPrimary)
                     }
                     Row(
                         modifier = Modifier

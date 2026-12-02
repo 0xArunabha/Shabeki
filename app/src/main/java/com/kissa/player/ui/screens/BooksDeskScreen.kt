@@ -221,18 +221,17 @@ internal fun DostoyDeskScreen(
                 items(DOSTOY_TOPICS, key = { it.title }) { topic ->
                     Row(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainer)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), CircleShape)
                             .clickable { onOpenQuickTopic(topic.query, topic.filter) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
+                                .width(3.dp)
+                                .height(12.dp)
                                 .background(topic.tint)
                         )
                         Text(
