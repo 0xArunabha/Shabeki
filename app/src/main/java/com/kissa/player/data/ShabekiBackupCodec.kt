@@ -1,5 +1,6 @@
 package com.kissa.player.data
 
+import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.db.FavoriteTrackEntity
 import com.kissa.player.data.db.ListeningLogEntity
 import com.kissa.player.data.db.PlaylistEntity
@@ -9,13 +10,14 @@ import com.kissa.player.data.db.SavedYtmTrackEntity
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class SabekiBackupPayload(
+data class ShabekiBackupPayload(
     val playlists: List<PlaylistEntity>,
     val playlistTracks: List<PlaylistTrackEntity>,
     val favorites: List<FavoriteTrackEntity>,
     val savedYtmTracks: List<SavedYtmTrackEntity>,
     val listeningLogs: List<ListeningLogEntity>,
-    val savedHiResTracks: List<SavedHiResTrackEntity> = emptyList()
+    val savedHiResTracks: List<SavedHiResTrackEntity> = emptyList(),
+    val bookHighlights: List<BookHighlightEntity> = emptyList()
 )
 
 data class BackupRestoreSummary(
@@ -23,18 +25,19 @@ data class BackupRestoreSummary(
     val playlistTracksRestored: Int,
     val favoritesRestored: Int,
     val savedYtmRestored: Int,
-    val logsRestored: Int
+    val logsRestored: Int,
+    val highlightsRestored: Int = 0
 )
 
 /**
- * Versioned JSON encoder/decoder for exporting and restoring Sabeki playlists, favorites,
- * saved YT Music crate entries, and studio listening logs across installs or devices.
+ * Versioned JSON encoder/decoder for exporting and restoring Shabeki playlists, favorites,
+ * saved YT Music crate entries, studio listening logs, and book highlights/notes across installs.
  */
-object SabekiBackupCodec {
+object ShabekiBackupCodec {
 
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
 
-    fun encode(payload: SabekiBackupPayload, nowMs: Long = System.currentTimeMillis()): String {
+    fun encode(payload: ShabekiBackupPayload, nowMs: Long = System.currentTimeMillis()): String {
         val tracksByPlaylist = payload.playlistTracks.groupBy { it.playlistId }
         val playlistsArr = JSONArray().apply {
             payload.playlists.forEach { pl ->
@@ -137,6 +140,25 @@ object SabekiBackupCodec {
             }
         }
 
+        val highlightsArr = JSONArray().apply {
+            payload.bookHighlights.forEach { hl ->
+                put(JSONObject().apply {
+                    put("bookId", hl.bookId)
+                    put("chapterIndex", hl.chapterIndex)
+                    put("itemIndex", hl.itemIndex)
+                    put("startChar", hl.startChar)
+                    put("endChar", hl.endChar)
+                    put("endItemIndex", hl.endItemIndex)
+                    put("colorId", hl.colorId)
+                    put("selectedText", hl.selectedText)
+                    put("note", hl.note)
+                    put("chapterTitle", hl.chapterTitle)
+                    put("createdAtMs", hl.createdAtMs)
+                    put("updatedAtMs", hl.updatedAtMs)
+                })
+            }
+        }
+
         return JSONObject().apply {
             put("app", "Shabeki")
             put("version", FORMAT_VERSION)
@@ -146,10 +168,11 @@ object SabekiBackupCodec {
             put("savedYtmTracks", savedYtmArr)
             put("savedHiResTracks", savedHiResArr)
             put("listeningLogs", logsArr)
+            put("bookHighlights", highlightsArr)
         }.toString(2)
     }
 
-    fun decode(rawJson: String): SabekiBackupPayload {
+    fun decode(rawJson: String): ShabekiBackupPayload {
         val root = JSONObject(rawJson)
         val version = root.optInt("version", 0)
         require(version in 1..FORMAT_VERSION) { "Unsupported backup version: $version" }
@@ -268,13 +291,38 @@ object SabekiBackupCodec {
             )
         }
 
-        return SabekiBackupPayload(
+        val highlights = mutableListOf<BookHighlightEntity>()
+        val hlArray = root.optJSONArray("bookHighlights") ?: JSONArray()
+        for (i in 0 until hlArray.length()) {
+            val obj = hlArray.optJSONObject(i) ?: continue
+            val bookId = obj.optString("bookId").takeIf { it.isNotBlank() } ?: continue
+            val selectedText = obj.optString("selectedText").takeIf { it.isNotBlank() } ?: continue
+            val itemIdx = obj.optInt("itemIndex", 0)
+            highlights += BookHighlightEntity(
+                id = 0L,
+                bookId = bookId,
+                chapterIndex = obj.optInt("chapterIndex", 0),
+                itemIndex = itemIdx,
+                startChar = obj.optInt("startChar", 0),
+                endChar = obj.optInt("endChar", selectedText.length),
+                endItemIndex = obj.optInt("endItemIndex", itemIdx),
+                colorId = obj.optString("colorId", "YELLOW"),
+                selectedText = selectedText,
+                note = obj.optString("note", ""),
+                chapterTitle = obj.optString("chapterTitle", ""),
+                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
+            )
+        }
+
+        return ShabekiBackupPayload(
             playlists = playlists,
             playlistTracks = playlistTracks,
             favorites = favorites,
             savedYtmTracks = savedYtm,
             listeningLogs = logs,
-            savedHiResTracks = savedHiRes
+            savedHiResTracks = savedHiRes,
+            bookHighlights = highlights
         )
     }
 

@@ -145,6 +145,8 @@ data class BookProgressEntity(
     val scrollOffset: Int,
     val positionMs: Long,
     val progressFraction: Float,
+    val isFinished: Boolean = false,
+    val totalWords: Int = 0,
     val updatedAtMs: Long
 )
 
@@ -159,6 +161,32 @@ data class BookBookmarkEntity(
     val chapterTitle: String,
     val excerpt: String,
     val createdAtMs: Long
+)
+
+@Entity(tableName = "book_highlights")
+data class BookHighlightEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val bookId: String,
+    val chapterIndex: Int,
+    /** Same coordinate as ReadingPosition.item: 0 is chapter title, n is paragraph n - 1. */
+    val itemIndex: Int,
+    val startChar: Int,
+    val endChar: Int,
+    val endItemIndex: Int = itemIndex,
+    val colorId: String = "YELLOW",
+    val selectedText: String,
+    val note: String = "",
+    val chapterTitle: String = "",
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Entity(tableName = "daily_reading_stats")
+data class DailyReadingEntity(
+    @PrimaryKey val dateIso: String,
+    val readingSeconds: Long,
+    val wordsRead: Long = 0L,
+    val updatedAtMs: Long
 )
 
 @Dao
@@ -353,6 +381,45 @@ interface BookProgressDao {
     suspend fun deleteBookmark(bookId: String, chapterIndex: Int, scrollOffset: Int)
 }
 
+@Dao
+interface BookHighlightDao {
+    @Query("SELECT * FROM book_highlights WHERE bookId = :bookId ORDER BY chapterIndex ASC, itemIndex ASC, startChar ASC")
+    fun observeHighlightsForBook(bookId: String): Flow<List<BookHighlightEntity>>
+
+    @Query("SELECT * FROM book_highlights WHERE bookId = :bookId ORDER BY chapterIndex ASC, itemIndex ASC, startChar ASC")
+    suspend fun getHighlightsForBookOnce(bookId: String): List<BookHighlightEntity>
+
+    @Query("SELECT * FROM book_highlights ORDER BY createdAtMs ASC")
+    suspend fun getAllHighlightsOnce(): List<BookHighlightEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertHighlight(highlight: BookHighlightEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllHighlights(highlights: List<BookHighlightEntity>)
+
+    @Query("UPDATE book_highlights SET note = :note, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updateNote(id: Long, note: String, updatedAtMs: Long)
+
+    @Query("UPDATE book_highlights SET colorId = :colorId, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updateColor(id: Long, colorId: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM book_highlights WHERE id = :id")
+    suspend fun deleteHighlight(id: Long)
+}
+
+@Dao
+interface DailyReadingDao {
+    @Query("SELECT * FROM daily_reading_stats ORDER BY dateIso DESC")
+    fun observeDailyStats(): Flow<List<DailyReadingEntity>>
+
+    @Query("SELECT * FROM daily_reading_stats WHERE dateIso = :dateIso LIMIT 1")
+    suspend fun getByDateOnce(dateIso: String): DailyReadingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: DailyReadingEntity)
+}
+
 private val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
@@ -502,6 +569,42 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE book_progress ADD COLUMN isFinished INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE book_progress ADD COLUMN totalWords INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS book_highlights (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                bookId TEXT NOT NULL,
+                chapterIndex INTEGER NOT NULL,
+                itemIndex INTEGER NOT NULL,
+                startChar INTEGER NOT NULL,
+                endChar INTEGER NOT NULL,
+                endItemIndex INTEGER NOT NULL,
+                colorId TEXT NOT NULL,
+                selectedText TEXT NOT NULL,
+                note TEXT NOT NULL,
+                chapterTitle TEXT NOT NULL,
+                createdAtMs INTEGER NOT NULL,
+                updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS daily_reading_stats (
+                dateIso TEXT NOT NULL PRIMARY KEY,
+                readingSeconds INTEGER NOT NULL,
+                wordsRead INTEGER NOT NULL,
+                updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         ListeningLogEntity::class,
@@ -513,9 +616,11 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
         SavedHiResTrackEntity::class,
         SavedBookEntity::class,
         BookProgressEntity::class,
-        BookBookmarkEntity::class
+        BookBookmarkEntity::class,
+        BookHighlightEntity::class,
+        DailyReadingEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class KissaDatabase : RoomDatabase() {
@@ -527,9 +632,17 @@ abstract class KissaDatabase : RoomDatabase() {
     abstract fun savedHiResTrackDao(): SavedHiResTrackDao
     abstract fun savedBookDao(): SavedBookDao
     abstract fun bookProgressDao(): BookProgressDao
+    abstract fun bookHighlightDao(): BookHighlightDao
+    abstract fun dailyReadingDao(): DailyReadingDao
 
     companion object {
-        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        internal val ALL_MIGRATIONS = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6
+        )
 
         @Volatile
         private var instance: KissaDatabase? = null

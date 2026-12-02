@@ -48,12 +48,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.AcousticsState
+import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -75,7 +77,9 @@ fun AcousticsScreen(
     bottomPadding: Dp = 160.dp,
     crossfadeSeconds: Int = 0,
     onCrossfadeChange: (Int) -> Unit = {},
-    onToggleUsbBitPerfect: (Boolean) -> Unit = {}
+    onToggleUsbBitPerfect: (Boolean) -> Unit = {},
+    onSelectReplayGainMode: (ReplayGainMode) -> Unit = {},
+    onVinylCrackleChange: (Boolean, Float) -> Unit = { _, _ -> }
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -93,7 +97,7 @@ fun AcousticsScreen(
         } else {
             Text(
                 text = "SOUND DESK · ACOUSTICS",
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.onSurfaceVariant
             )
             Text(
@@ -232,7 +236,7 @@ fun AcousticsScreen(
             ) {
                 Text(
                     text = "TURNTABLE MOTOR",
-                    style = typo.monoLabel,
+                    style = typo.uiLabel,
                     color = colors.onSurface,
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
@@ -274,7 +278,7 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "TEMPO SPEED", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TEMPO SPEED", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(text = "${"%.2f".format(acoustics.speedMultiplier)}×", style = typo.monoMicro, color = colors.primary)
             }
             HorizontalStudioFader(
@@ -290,7 +294,7 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "TONE PITCH", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TONE PITCH", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(text = "${"%.2f".format(acoustics.pitchMultiplier)}P", style = typo.monoMicro, color = colors.tertiary)
             }
             HorizontalStudioFader(
@@ -309,7 +313,7 @@ fun AcousticsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "TRANSITION / CROSSFADE", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TRANSITION / CROSSFADE", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(
                     text = if (crossfadeSeconds == 0) "GAPLESS" else "${crossfadeSeconds}s BLEND",
                     style = typo.monoMicro,
@@ -330,6 +334,89 @@ fun AcousticsScreen(
                     )
                 }
             }
+
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "REPLAYGAIN LOUDNESS", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                val rgStatusText = when {
+                    acoustics.usbBitPerfectActive && acoustics.replayGainMode != ReplayGainMode.OFF ->
+                        "BYPASSED · USB BIT-PERFECT"
+                    acoustics.replayGainMode == ReplayGainMode.OFF ->
+                        "OFF"
+                    acoustics.replayGainAppliedDb != null ->
+                        String.format(java.util.Locale.US, "%+.1f dB APPLIED", acoustics.replayGainAppliedDb)
+                    else ->
+                        "${acoustics.replayGainMode.label.uppercase()} · NO TAG"
+                }
+                Text(
+                    text = rgStatusText,
+                    style = typo.monoMicro,
+                    color = if (acoustics.replayGainAppliedDb != null && !acoustics.usbBitPerfectActive) colors.primary else colors.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ReplayGainMode.entries.forEach { mode ->
+                    StudioStampToggle(
+                        label = mode.label.uppercase(),
+                        active = acoustics.replayGainMode == mode,
+                        onClick = { onSelectReplayGainMode(mode) }
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "VINYL CRACKLE LAYER", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    val crackleStatus = when {
+                        acoustics.usbBitPerfectActive && acoustics.vinylCrackleEnabled -> "BYPASSED · USB BIT-PERFECT"
+                        acoustics.vinylCrackleEnabled -> "SOFT SURFACE NOISE · ${(acoustics.vinylCrackleVolume * 100f).roundToInt()}%"
+                        else -> "OFF (PURE DIGITAL)"
+                    }
+                    Text(
+                        text = crackleStatus,
+                        style = typo.monoMicro,
+                        color = if (acoustics.vinylCrackleEnabled && !acoustics.usbBitPerfectActive) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudioStampToggle(
+                        label = "OFF",
+                        active = !acoustics.vinylCrackleEnabled,
+                        onClick = { onVinylCrackleChange(false, acoustics.vinylCrackleVolume) }
+                    )
+                    StudioStampToggle(
+                        label = "ON",
+                        active = acoustics.vinylCrackleEnabled,
+                        onClick = { onVinylCrackleChange(true, acoustics.vinylCrackleVolume.coerceAtLeast(0.15f)) }
+                    )
+                }
+            }
+            if (acoustics.vinylCrackleEnabled) {
+                HorizontalStudioFader(
+                    fraction = acoustics.vinylCrackleVolume.coerceIn(0f, 1f),
+                    enabled = !acoustics.usbBitPerfectActive,
+                    accentColor = colors.primary,
+                    onFractionChange = { frac ->
+                        onVinylCrackleChange(true, frac)
+                    }
+                )
+            }
         }
 
         // Hardware 5-Channel Vertical EQ Rack & Tube Warmth Console
@@ -347,14 +434,14 @@ fun AcousticsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "ANALOG EQ CONSOLE", style = typo.monoLabel, color = colors.onSurface)
+                    Text(text = "ANALOG EQ CONSOLE", style = typo.uiLabel, color = colors.onSurface)
                     Text(
                         text = if (acoustics.eqAvailable) {
                             "DSP ACTIVE · ${acoustics.presetName.uppercase()}"
                         } else {
                             "PRESET STAGED · PLAY AUDIO TO ENGAGE"
                         },
-                        style = typo.monoMicro,
+                        style = typo.uiMicro,
                         color = colors.onSurfaceVariant
                     )
                 }
@@ -439,7 +526,7 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = "TUBE WARMTH / BASS", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text(text = "TUBE WARMTH / BASS", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(text = "${acoustics.bassBoostStrength / 10}%", style = typo.monoBold, color = colors.primary)
             }
             HorizontalStudioFader(
@@ -697,12 +784,12 @@ private fun StudioStampToggle(
                 if (active) Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                 else Modifier
             )
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
-            style = typo.monoMicro,
+            style = typo.uiMicro,
             color = if (active) colors.primary else colors.onSurfaceVariant
         )
     }

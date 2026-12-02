@@ -13,7 +13,9 @@ class MeasuredBlock(
     val textLength: Int,
     val spaceBefore: Float = 0f,
     /** Headings should not be left alone at the bottom of a page. */
-    val keepWithNext: Boolean = false
+    val keepWithNext: Boolean = false,
+    /** Tall pictures occupy a dedicated page on their own. */
+    val soloPage: Boolean = false
 ) {
     val lineCount: Int get() = lineTops.size
 }
@@ -44,6 +46,20 @@ fun paginate(blocks: List<MeasuredBlock>, pageHeight: Float): List<BookPage> {
     }
 
     blocks.forEachIndexed { blockIndex, block ->
+        if (block.soloPage && block.lineCount > 0) {
+            finishPage()
+            current += PageSlice(
+                block = blockIndex,
+                firstLine = 0,
+                endLine = block.lineCount,
+                startChar = block.lineStarts[0],
+                endChar = block.textLength,
+                top = 0f
+            )
+            finishPage()
+            return@forEachIndexed
+        }
+
         var line = 0
         while (line < block.lineCount) {
             val gap = if (current.isEmpty() || line > 0) 0f else block.spaceBefore
@@ -59,7 +75,7 @@ fun paginate(blocks: List<MeasuredBlock>, pageHeight: Float): List<BookPage> {
             // A heading moves to the next page unless some of the following text fits below it.
             if (line == 0 && block.keepWithNext && current.isNotEmpty() && fits == remaining) {
                 val next = blocks.getOrNull(blockIndex + 1)
-                if (next != null && next.lineCount > 0) {
+                if (next != null && next.lineCount > 0 && !next.soloPage) {
                     val needed = minOf(2, next.lineCount)
                     val nextHeight = next.lineBottoms[needed - 1] - next.lineTops[0]
                     val ownHeight = block.lineBottoms[block.lineCount - 1] - origin

@@ -7,6 +7,7 @@ import androidx.room.withTransaction
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -15,7 +16,9 @@ import coil.Coil
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.kissa.player.data.db.BookBookmarkEntity
+import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.db.BookProgressEntity
+import com.kissa.player.data.db.DailyReadingEntity
 import com.kissa.player.data.db.FavoriteTrackEntity
 import com.kissa.player.data.db.KissaDatabase
 import com.kissa.player.data.db.ListeningLogEntity
@@ -29,9 +32,14 @@ import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
+import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LastSessionMode
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.NavidromeConfig
+import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PageTurnStyle
+import com.kissa.player.data.model.PendingScrobble
 import com.kissa.player.data.model.ReaderFont
 import com.kissa.player.data.model.ReaderLayout
 import com.kissa.player.data.model.ReaderMargin
@@ -39,14 +47,20 @@ import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSpacing
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
+import com.kissa.player.data.model.ReplayGainMode
+import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.LocalAudioCoverRequest
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.OpdsBooksProvider
+import com.kissa.player.data.source.ScrobbleClient
+import com.kissa.player.data.source.SessionResumeEngine
 import com.kissa.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +68,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 private val Context.kissaPrefs by preferencesDataStore(name = "kissa_prefs")
@@ -73,6 +89,8 @@ class KissaRepository(
     private val readerThemeKey = stringPreferencesKey("dostoy_reader_theme")
     private val readerFontSizeKey = intPreferencesKey("dostoy_reader_font_sp")
     private val audiobookSpeedKey = stringPreferencesKey("dostoy_audio_speed")
+    private val readAloudSpeedKey = stringPreferencesKey("dostoy_tts_speed")
+    private val measuredWpmKey = intPreferencesKey("dostoy_measured_wpm")
     private val readerFontKey = stringPreferencesKey("reader_font")
     private val readerSpacingKey = stringPreferencesKey("reader_spacing")
     private val readerMarginKey = stringPreferencesKey("reader_margin")
@@ -80,6 +98,235 @@ class KissaRepository(
     private val readerTurnKey = stringPreferencesKey("reader_page_turn")
     private val readerJustifyKey = booleanPreferencesKey("reader_justify")
     private val readerAwakeKey = booleanPreferencesKey("reader_keep_awake")
+    private val readerBrightnessKey = floatPreferencesKey("reader_brightness")
+    private val readerWarmthKey = floatPreferencesKey("reader_warmth")
+    private val readerVolKeysKey = booleanPreferencesKey("reader_volume_keys")
+    private val readerLeftHandedKey = booleanPreferencesKey("reader_left_handed")
+    private val replayGainModeKey = stringPreferencesKey("replay_gain_mode")
+    private val streamCacheLimitMbKey = intPreferencesKey("stream_cache_limit_mb")
+    private val opdsFeedsJsonKey = stringPreferencesKey("opds_feeds_json")
+    private val navidromeUrlKey = stringPreferencesKey("navidrome_url")
+    private val navidromeUserKey = stringPreferencesKey("navidrome_user")
+    private val navidromePassKey = stringPreferencesKey("navidrome_pass")
+    private val navidromeEnabledKey = booleanPreferencesKey("navidrome_enabled")
+    private val lastSessionModeKey = stringPreferencesKey("last_session_mode")
+    private val wifiOnlyDownloadsKey = booleanPreferencesKey("wifi_only_downloads")
+    private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
+    private val trackResumeJsonKey = stringPreferencesKey("track_resume_json")
+    private val lastOpenBookIdKey = stringPreferencesKey("last_open_book_id")
+    private val bookMusicPairingsKey = stringPreferencesKey("book_music_pairings_json")
+    private val vinylCrackleEnabledKey = booleanPreferencesKey("vinyl_crackle_enabled")
+    private val vinylCrackleVolumeKey = floatPreferencesKey("vinyl_crackle_volume")
+    private val scrobbleEnabledKey = booleanPreferencesKey("scrobble_enabled")
+    private val scrobbleLbTokenKey = stringPreferencesKey("scrobble_lb_token")
+    private val scrobbleLfmKeyKey = stringPreferencesKey("scrobble_lfm_key")
+    private val scrobbleLfmSecretKey = stringPreferencesKey("scrobble_lfm_secret")
+    private val scrobbleLfmSessionKey = stringPreferencesKey("scrobble_lfm_session")
+    private val pendingScrobblesJsonKey = stringPreferencesKey("pending_scrobbles_json")
+
+    val lastSessionModeFlow: Flow<LastSessionMode> = context.kissaPrefs.data.map { prefs ->
+        LastSessionMode.entries.firstOrNull { it.name == prefs[lastSessionModeKey] } ?: LastSessionMode.NONE
+    }
+
+    val trackResumeStateFlow: Flow<TrackResumeState?> = context.kissaPrefs.data.map { prefs ->
+        prefs[trackResumeJsonKey]?.let(SessionResumeEngine::decodeTrackResume)
+    }
+
+    val lastOpenBookIdFlow: Flow<String?> = context.kissaPrefs.data.map { prefs ->
+        prefs[lastOpenBookIdKey]?.takeIf { it.isNotBlank() }
+    }
+
+    val bookMusicPairingsFlow: Flow<Map<String, String>> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[bookMusicPairingsKey].orEmpty()
+        if (raw.isBlank()) emptyMap()
+        else runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k)
+                    if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    val vinylCrackleEnabledFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[vinylCrackleEnabledKey] ?: false
+    }
+
+    val vinylCrackleVolumeFlow: Flow<Float> = context.kissaPrefs.data.map { prefs ->
+        (prefs[vinylCrackleVolumeKey] ?: 0.25f).coerceIn(0f, 1f)
+    }
+
+    val scrobbleConfigFlow: Flow<ScrobbleConfig> = context.kissaPrefs.data.map { prefs ->
+        ScrobbleConfig(
+            enabled = prefs[scrobbleEnabledKey] ?: false,
+            listenBrainzToken = prefs[scrobbleLbTokenKey].orEmpty(),
+            lastFmApiKey = prefs[scrobbleLfmKeyKey].orEmpty(),
+            lastFmSecret = prefs[scrobbleLfmSecretKey].orEmpty(),
+            lastFmSessionKey = prefs[scrobbleLfmSessionKey].orEmpty()
+        )
+    }
+
+    val pendingScrobblesFlow: Flow<List<PendingScrobble>> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[pendingScrobblesJsonKey].orEmpty()
+        if (raw.isBlank()) emptyList() else ScrobbleClient.decodePendingScrobbles(raw)
+    }
+
+    suspend fun setLastSessionMode(mode: LastSessionMode) {
+        context.kissaPrefs.edit { it[lastSessionModeKey] = mode.name }
+    }
+
+    suspend fun saveTrackResumeState(state: TrackResumeState) {
+        val json = SessionResumeEngine.encodeTrackResume(state)
+        context.kissaPrefs.edit {
+            it[trackResumeJsonKey] = json
+            it[lastSessionModeKey] = LastSessionMode.TRACK.name
+        }
+    }
+
+    suspend fun setLastOpenBookId(bookId: String?) {
+        context.kissaPrefs.edit {
+            if (bookId.isNullOrBlank()) {
+                it.remove(lastOpenBookIdKey)
+            } else {
+                it[lastOpenBookIdKey] = bookId
+                it[lastSessionModeKey] = LastSessionMode.BOOK.name
+            }
+        }
+    }
+
+    suspend fun setBookPlaylistPairing(bookId: String, playlistId: String?) {
+        context.kissaPrefs.edit { prefs ->
+            val current = runCatching { JSONObject(prefs[bookMusicPairingsKey] ?: "{}") }.getOrElse { JSONObject() }
+            if (playlistId.isNullOrBlank()) {
+                current.remove(bookId)
+            } else {
+                current.put(bookId, playlistId)
+            }
+            prefs[bookMusicPairingsKey] = current.toString()
+        }
+    }
+
+    suspend fun setVinylCrackle(enabled: Boolean, volume: Float) {
+        context.kissaPrefs.edit {
+            it[vinylCrackleEnabledKey] = enabled
+            it[vinylCrackleVolumeKey] = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setScrobbleConfig(config: ScrobbleConfig) {
+        context.kissaPrefs.edit {
+            it[scrobbleEnabledKey] = config.enabled
+            it[scrobbleLbTokenKey] = config.listenBrainzToken.trim()
+            it[scrobbleLfmKeyKey] = config.lastFmApiKey.trim()
+            it[scrobbleLfmSecretKey] = config.lastFmSecret.trim()
+            it[scrobbleLfmSessionKey] = config.lastFmSessionKey.trim()
+        }
+    }
+
+    suspend fun setPendingScrobbles(items: List<PendingScrobble>) {
+        context.kissaPrefs.edit {
+            it[pendingScrobblesJsonKey] = ScrobbleClient.encodePendingScrobbles(items)
+        }
+    }
+
+    val replayGainModeFlow: Flow<ReplayGainMode> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[replayGainModeKey]
+        ReplayGainMode.entries.firstOrNull { it.name == raw } ?: ReplayGainMode.TRACK
+    }
+
+    val streamCacheLimitMbFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
+        (prefs[streamCacheLimitMbKey] ?: 512).coerceIn(64, 4096)
+    }
+
+    val wifiOnlyDownloadsFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[wifiOnlyDownloadsKey] ?: true
+    }
+
+    val onboardingCompletedFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[onboardingCompletedKey] ?: false
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.kissaPrefs.edit { it[wifiOnlyDownloadsKey] = enabled }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.kissaPrefs.edit { it[onboardingCompletedKey] = completed }
+    }
+
+    val opdsFeedsFlow: Flow<List<OpdsFeedConfig>> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[opdsFeedsJsonKey]
+        if (raw.isNullOrBlank()) {
+            OpdsBooksProvider.DEFAULT_PRESET_FEEDS
+        } else {
+            runCatching { decodeOpdsFeedsJson(raw) }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: OpdsBooksProvider.DEFAULT_PRESET_FEEDS
+        }
+    }
+
+    val navidromeConfigFlow: Flow<NavidromeConfig> = context.kissaPrefs.data.map { prefs ->
+        NavidromeConfig(
+            serverUrl = prefs[navidromeUrlKey].orEmpty(),
+            username = prefs[navidromeUserKey].orEmpty(),
+            password = prefs[navidromePassKey].orEmpty(),
+            enabled = prefs[navidromeEnabledKey] ?: false
+        )
+    }
+
+    suspend fun setReplayGainMode(mode: ReplayGainMode) {
+        context.kissaPrefs.edit { it[replayGainModeKey] = mode.name }
+    }
+
+    suspend fun setStreamCacheLimitMb(limitMb: Int) {
+        context.kissaPrefs.edit { it[streamCacheLimitMbKey] = limitMb.coerceIn(64, 4096) }
+    }
+
+    suspend fun setOpdsFeeds(feeds: List<OpdsFeedConfig>) {
+        val arr = JSONArray().apply {
+            feeds.forEach { f ->
+                put(JSONObject().apply {
+                    put("id", f.id)
+                    put("title", f.title)
+                    put("url", f.url)
+                    put("enabled", f.enabled)
+                    put("isPreset", f.isPreset)
+                })
+            }
+        }
+        context.kissaPrefs.edit { it[opdsFeedsJsonKey] = arr.toString() }
+    }
+
+    suspend fun setNavidromeConfig(config: NavidromeConfig) {
+        context.kissaPrefs.edit {
+            it[navidromeUrlKey] = config.serverUrl.trim()
+            it[navidromeUserKey] = config.username.trim()
+            it[navidromePassKey] = config.password
+            it[navidromeEnabledKey] = config.enabled
+        }
+    }
+
+    private fun decodeOpdsFeedsJson(raw: String): List<OpdsFeedConfig> {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<OpdsFeedConfig>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("url").trim().takeIf { it.isNotBlank() } ?: continue
+            out += OpdsFeedConfig(
+                id = o.optString("id").ifBlank { "opds_${url.hashCode().toUInt()}" },
+                title = o.optString("title").ifBlank { "OPDS Feed" },
+                url = url,
+                enabled = o.optBoolean("enabled", true),
+                isPreset = o.optBoolean("isPreset", false)
+            )
+        }
+        return out
+    }
 
     val surfaceModeFlow: Flow<SurfaceMode> = context.kissaPrefs.data.map { prefs ->
         val raw = prefs[surfaceModeKey]
@@ -107,6 +354,14 @@ class KissaRepository(
         (prefs[audiobookSpeedKey]?.toFloatOrNull() ?: 1.0f).coerceIn(0.8f, 2.2f)
     }
 
+    val readAloudSpeedFlow: Flow<Float> = context.kissaPrefs.data.map { prefs ->
+        (prefs[readAloudSpeedKey]?.toFloatOrNull() ?: 1.0f).coerceIn(0.75f, 2.0f)
+    }
+
+    val measuredWpmFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
+        (prefs[measuredWpmKey] ?: 220).coerceIn(80, 650)
+    }
+
     val readerPrefsFlow: Flow<ReaderPrefs> = context.kissaPrefs.data.map { prefs ->
         val defaults = ReaderPrefs()
         ReaderPrefs(
@@ -116,7 +371,11 @@ class KissaRepository(
             layout = ReaderLayout.entries.firstOrNull { it.name == prefs[readerLayoutKey] } ?: defaults.layout,
             turnStyle = PageTurnStyle.entries.firstOrNull { it.name == prefs[readerTurnKey] } ?: defaults.turnStyle,
             justify = prefs[readerJustifyKey] ?: defaults.justify,
-            keepScreenOn = prefs[readerAwakeKey] ?: defaults.keepScreenOn
+            keepScreenOn = prefs[readerAwakeKey] ?: defaults.keepScreenOn,
+            brightness = (prefs[readerBrightnessKey] ?: defaults.brightness),
+            warmth = (prefs[readerWarmthKey] ?: defaults.warmth).coerceIn(0f, 1f),
+            volumeKeysTurnPages = prefs[readerVolKeysKey] ?: defaults.volumeKeysTurnPages,
+            leftHandedTapZones = prefs[readerLeftHandedKey] ?: defaults.leftHandedTapZones
         )
     }
 
@@ -129,6 +388,10 @@ class KissaRepository(
             it[readerTurnKey] = value.turnStyle.name
             it[readerJustifyKey] = value.justify
             it[readerAwakeKey] = value.keepScreenOn
+            it[readerBrightnessKey] = value.brightness
+            it[readerWarmthKey] = value.warmth.coerceIn(0f, 1f)
+            it[readerVolKeysKey] = value.volumeKeysTurnPages
+            it[readerLeftHandedKey] = value.leftHandedTapZones
         }
     }
 
@@ -168,6 +431,24 @@ class KissaRepository(
 
     suspend fun setAudiobookSpeed(speed: Float) {
         context.kissaPrefs.edit { it[audiobookSpeedKey] = speed.coerceIn(0.8f, 2.2f).toString() }
+    }
+
+    suspend fun setReadAloudSpeed(speed: Float) {
+        context.kissaPrefs.edit { it[readAloudSpeedKey] = speed.coerceIn(0.75f, 2.0f).toString() }
+    }
+
+    suspend fun recordMeasuredReadingPace(sampleWpm: Int) {
+        val clampedSample = sampleWpm.coerceIn(80, 650)
+        context.kissaPrefs.edit { prefs ->
+            val current = (prefs[measuredWpmKey] ?: 220).coerceIn(80, 650)
+            // Exponential smoothing blends recent measured pages without sudden jumps.
+            val blended = ((current * 0.7f) + (clampedSample * 0.3f)).toInt().coerceIn(80, 650)
+            prefs[measuredWpmKey] = blended
+        }
+    }
+
+    suspend fun resetMeasuredReadingPace() {
+        context.kissaPrefs.edit { it[measuredWpmKey] = 220 }
     }
 
     val listeningLogsFlow: Flow<List<ListeningLogEntry>> =
@@ -276,6 +557,8 @@ class KissaRepository(
                     scrollOffset = row.scrollOffset,
                     positionMs = row.positionMs,
                     progressFraction = row.progressFraction,
+                    isFinished = row.isFinished,
+                    totalWords = row.totalWords,
                     updatedAtMs = row.updatedAtMs
                 )
             }
@@ -283,6 +566,21 @@ class KissaRepository(
 
     fun observeBookmarksForBook(bookId: String): Flow<List<BookBookmarkEntity>> =
         db.bookProgressDao().observeBookmarksForBook(bookId)
+
+    fun observeHighlightsForBook(bookId: String): Flow<List<BookHighlightEntity>> =
+        db.bookHighlightDao().observeHighlightsForBook(bookId)
+
+    val dailyReadingStatsFlow: Flow<List<DailyReadingStat>> =
+        db.dailyReadingDao().observeDailyStats().map { rows ->
+            rows.map { row ->
+                DailyReadingStat(
+                    dateIso = row.dateIso,
+                    readingSeconds = row.readingSeconds,
+                    wordsRead = row.wordsRead,
+                    updatedAtMs = row.updatedAtMs
+                )
+            }
+        }
 
     suspend fun upsertSavedBook(book: BookItem) {
         db.savedBookDao().upsertBook(
@@ -320,14 +618,92 @@ class KissaRepository(
     }
 
     suspend fun upsertBookProgress(progress: BookProgress) {
+        val existing = db.bookProgressDao().getProgressOnce(progress.bookId)
+        val totalWords = progress.totalWords.takeIf { it > 0 } ?: (existing?.totalWords ?: 0)
+        val finished = progress.isFinished || (existing?.isFinished == true && progress.progressFraction >= 0.98f)
         db.bookProgressDao().upsertProgress(
             BookProgressEntity(
                 bookId = progress.bookId,
                 chapterIndex = progress.chapterIndex,
                 scrollOffset = progress.scrollOffset,
                 positionMs = progress.positionMs,
-                progressFraction = progress.progressFraction,
+                progressFraction = if (finished) 1f else progress.progressFraction,
+                isFinished = finished,
+                totalWords = totalWords,
                 updatedAtMs = progress.updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun setBookFinished(book: BookItem, finished: Boolean) {
+        val existing = db.bookProgressDao().getProgressOnce(book.id)
+        db.bookProgressDao().upsertProgress(
+            BookProgressEntity(
+                bookId = book.id,
+                chapterIndex = existing?.chapterIndex ?: 0,
+                scrollOffset = existing?.scrollOffset ?: 0,
+                positionMs = existing?.positionMs ?: 0L,
+                progressFraction = if (finished) 1f else (existing?.progressFraction?.coerceAtMost(0.95f) ?: 0f),
+                isFinished = finished,
+                totalWords = existing?.totalWords ?: 0,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun addHighlight(
+        bookId: String,
+        chapterIndex: Int,
+        itemIndex: Int,
+        startChar: Int,
+        endChar: Int,
+        endItemIndex: Int,
+        colorId: String,
+        selectedText: String,
+        note: String,
+        chapterTitle: String
+    ): Long {
+        val now = System.currentTimeMillis()
+        return db.bookHighlightDao().upsertHighlight(
+            BookHighlightEntity(
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                itemIndex = itemIndex,
+                startChar = startChar,
+                endChar = endChar,
+                endItemIndex = endItemIndex,
+                colorId = colorId,
+                selectedText = selectedText,
+                note = note,
+                chapterTitle = chapterTitle,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+        )
+    }
+
+    suspend fun updateHighlightNote(id: Long, note: String) {
+        db.bookHighlightDao().updateNote(id, note, System.currentTimeMillis())
+    }
+
+    suspend fun updateHighlightColor(id: Long, colorId: String) {
+        db.bookHighlightDao().updateColor(id, colorId, System.currentTimeMillis())
+    }
+
+    suspend fun deleteHighlight(id: Long) {
+        db.bookHighlightDao().deleteHighlight(id)
+    }
+
+    suspend fun recordDailyReading(dateIso: String, deltaSeconds: Long, deltaWords: Long = 0L) {
+        if (deltaSeconds <= 0L && deltaWords <= 0L) return
+        val now = System.currentTimeMillis()
+        val existing = db.dailyReadingDao().getByDateOnce(dateIso)
+        db.dailyReadingDao().upsert(
+            DailyReadingEntity(
+                dateIso = dateIso,
+                readingSeconds = (existing?.readingSeconds ?: 0L) + deltaSeconds.coerceAtLeast(0L),
+                wordsRead = (existing?.wordsRead ?: 0L) + deltaWords.coerceAtLeast(0L),
+                updatedAtMs = now
             )
         )
     }
@@ -423,6 +799,49 @@ class KissaRepository(
                 updatedAtMs = now
             )
         )
+        return id
+    }
+
+    suspend fun createPlaylistWithTracks(name: String, note: String = "", tracks: List<Track>): String {
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val cleanName = name.trim().ifBlank { "Untitled Tape" }
+        db.withTransaction {
+            db.playlistDao().upsertPlaylist(
+                PlaylistEntity(
+                    id = id,
+                    name = cleanName,
+                    note = note.trim(),
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+            if (tracks.isNotEmpty()) {
+                val entities = tracks.distinctBy { it.id }.mapIndexed { idx, track ->
+                    PlaylistTrackEntity(
+                        playlistId = id,
+                        trackId = track.id,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        catalogNumber = track.catalogNumber,
+                        sideCode = track.sideCode,
+                        durationMs = track.durationMs,
+                        sourceType = track.sourceType.name,
+                        mediaUri = track.mediaUri,
+                        artworkUri = track.artworkUri,
+                        localCoverRes = track.localCoverRes,
+                        albumId = track.albumId,
+                        folderName = track.folderName,
+                        codecLabel = track.codecLabel,
+                        ytmVideoId = track.ytmVideoId,
+                        positionIndex = idx,
+                        addedAtMs = now
+                    )
+                }
+                db.playlistDao().insertAllPlaylistTracks(entities)
+            }
+        }
         return id
     }
 
@@ -611,7 +1030,7 @@ class KissaRepository(
         when (track.sourceType) {
             SourceType.LOCAL -> localProvider.readTechnicalTelemetry(track.mediaUri)
             SourceType.YTM -> track.ytmVideoId?.let { ytmProvider.resolvedCodecFor(it) }
-            SourceType.ARCHIVE_ORG, SourceType.RADIO, SourceType.AUDIOBOOK -> track.codecLabel
+            SourceType.ARCHIVE_ORG, SourceType.NAVIDROME, SourceType.RADIO, SourceType.AUDIOBOOK -> track.codecLabel
         }
     }
 
@@ -681,20 +1100,22 @@ class KissaRepository(
     fun resolveCoverResId(name: String?): Int = 0
 
     suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
-        val payload = SabekiBackupPayload(
+        val payload = ShabekiBackupPayload(
             playlists = db.playlistDao().getPlaylistsOnce(),
             playlistTracks = db.playlistDao().getAllPlaylistTracksOnce(),
             favorites = db.favoriteTrackDao().getAllFavoritesOnce(),
             savedYtmTracks = db.savedYtmTrackDao().getAllSavedOnce(),
             listeningLogs = db.listeningLogDao().getAllLogsOnce(),
-            savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce()
+            savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce(),
+            bookHighlights = db.bookHighlightDao().getAllHighlightsOnce()
         )
-        SabekiBackupCodec.encode(payload)
+        ShabekiBackupCodec.encode(payload)
     }
 
     suspend fun importBackupJson(rawJson: String): BackupRestoreSummary = withContext(Dispatchers.IO) {
-        val payload = SabekiBackupCodec.decode(rawJson)
+        val payload = ShabekiBackupCodec.decode(rawJson)
         var newLogsInserted = 0
+        var newHighlightsInserted = 0
         db.withTransaction {
             payload.playlists.forEach { db.playlistDao().upsertPlaylist(it) }
             if (payload.playlistTracks.isNotEmpty()) {
@@ -716,13 +1137,23 @@ class KissaRepository(
                 db.listeningLogDao().insertAllLogs(freshLogs)
                 newLogsInserted = freshLogs.size
             }
+            val existingHighlightKeys = db.bookHighlightDao().getAllHighlightsOnce()
+                .mapTo(HashSet()) { Triple(it.bookId, it.chapterIndex, it.itemIndex to it.startChar) }
+            val freshHighlights = payload.bookHighlights.filter {
+                Triple(it.bookId, it.chapterIndex, it.itemIndex to it.startChar) !in existingHighlightKeys
+            }
+            if (freshHighlights.isNotEmpty()) {
+                db.bookHighlightDao().insertAllHighlights(freshHighlights)
+                newHighlightsInserted = freshHighlights.size
+            }
         }
         BackupRestoreSummary(
             playlistsRestored = payload.playlists.size,
             playlistTracksRestored = payload.playlistTracks.size,
             favoritesRestored = payload.favorites.size,
             savedYtmRestored = payload.savedYtmTracks.size,
-            logsRestored = newLogsInserted
+            logsRestored = newLogsInserted,
+            highlightsRestored = newHighlightsInserted
         )
     }
 

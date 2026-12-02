@@ -17,7 +17,11 @@ import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.BookMergeEngine
 import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.QueueManipulator
+import com.kissa.player.data.source.SideSplitEngine
+import com.kissa.player.widget.ShabekiWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +44,12 @@ class KissaController(
     private var tickerJob: Job? = null
     private var sleepJob: Job? = null
     private var fadeInJob: Job? = null
+    private var flipJob: Job? = null
+    private var lastAudiobookPausedAtMs: Long = 0L
+    private var pendingResumePositionMs: Long = 0L
+    private var windowStartIndex: Int = 0
+    private var sideBFirstTrackId: String? = null
+    private var flipPauseDurationMs: Long = 2800L
 
     private var activeQueue: List<Track> = emptyList()
     private val _snapshot = MutableStateFlow(PlaybackSnapshot())
@@ -58,6 +68,8 @@ class KissaController(
     val crossfadeSeconds: StateFlow<Int> = _crossfadeSeconds.asStateFlow()
 
     var onTrackStarted: ((Track) -> Unit)? = null
+    var onSleepTimerExpired: (() -> Unit)? = null
+    var onPlaybackResumed: (() -> Unit)? = null
 
     /** A play request made before the player was ready; run as soon as it connects. */
     private var pendingPlay: ((MediaController) -> Unit)? = null
@@ -84,9 +96,15 @@ class KissaController(
                 .onSuccess { controller ->
                     mediaController = controller
                     controller.addListener(playerListener)
-                    syncFromPlayer(controller)
-                    pendingPlay?.invoke(controller)
+                    val pending = pendingPlay
                     pendingPlay = null
+                    if (pending != null) {
+                        pending.invoke(controller)
+                    } else if (controller.mediaItemCount == 0 && activeQueue.isNotEmpty()) {
+                        prepareStagedQueuePaused(controller)
+                    } else {
+                        syncFromPlayer(controller)
+                    }
                 }
                 .onFailure {
                     // Allow another attempt, and say so if someone was waiting for sound.
@@ -101,20 +119,47 @@ class KissaController(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    fun stageQueue(tracks: List<Track>, startIndex: Int = 0) {
-        if (tracks.isEmpty() || _snapshot.value.currentTrack != null) return
+    fun stageQueue(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        startPositionMs: Long = 0L,
+        forceStage: Boolean = false
+    ) {
+        if (tracks.isEmpty()) return
+        if (!forceStage && _snapshot.value.currentTrack != null) return
         val clamped = startIndex.coerceIn(0, tracks.lastIndex)
         activeQueue = tracks
+        sideBFirstTrackId = null
         val selected = tracks[clamped]
-        _positionMs.value = 0L
+        val safePos = startPositionMs.coerceAtLeast(0L)
+        pendingResumePositionMs = safePos
+        _positionMs.value = safePos
         _snapshot.update {
             it.copy(
                 currentTrack = selected,
                 queue = tracks,
-                positionMs = 0L,
+                positionMs = safePos,
                 durationMs = selected.durationMs
             )
         }
+        val controller = mediaController
+        if (controller != null && (forceStage || controller.mediaItemCount == 0) && !controller.isPlaying) {
+            prepareStagedQueuePaused(controller)
+        }
+    }
+
+    private fun prepareStagedQueuePaused(controller: MediaController) {
+        if (activeQueue.isEmpty()) return
+        val currentId = _snapshot.value.currentTrack?.id
+        val startIdx = activeQueue.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
+        val maxWindow = 100
+        val winStart = if (activeQueue.size <= maxWindow) 0 else (startIdx - 35).coerceIn(0, activeQueue.size - maxWindow)
+        val winEnd = (winStart + maxWindow).coerceAtMost(activeQueue.size)
+        windowStartIndex = winStart
+        val windowedTracks = activeQueue.subList(winStart, winEnd)
+        val windowedStart = (startIdx - winStart).coerceIn(0, windowedTracks.lastIndex)
+        controller.setMediaItems(windowedTracks.map(::trackToMediaItem), windowedStart, pendingResumePositionMs)
+        controller.prepare()
     }
 
     fun playQueue(
@@ -124,9 +169,152 @@ class KissaController(
         speedOverride: Float? = null
     ) {
         if (tracks.isEmpty()) return
+        sideBFirstTrackId = null
+        flipJob?.cancel()
+        playQueueInternal(tracks, startIndex, startPositionMs, speedOverride)
+    }
+
+    fun playWithVinylSides(
+        tracks: List<Track>,
+        startSideB: Boolean = false,
+        flipPauseMs: Long = 2800L
+    ) {
+        val split = SideSplitEngine.splitIntoSides(tracks)
+        if (split == null) {
+            playQueue(tracks, 0)
+            return
+        }
+        flipJob?.cancel()
+        sideBFirstTrackId = split.sideBTracks.firstOrNull()?.id
+        flipPauseDurationMs = flipPauseMs.coerceIn(1200L, 6000L)
+        val startIdx = if (startSideB) split.sideBStartIndex else 0
+        playQueueInternal(split.allTracks, startIdx, 0L, null)
+    }
+
+    fun playNext(track: Track) {
+        val curId = _snapshot.value.currentTrack?.id
+        val curIdx = activeQueue.indexOfFirst { it.id == curId }.coerceAtLeast(0)
+        if (activeQueue.isEmpty()) {
+            playQueue(listOf(track), 0)
+            return
+        }
+        val res = QueueManipulator.playNext(activeQueue, curIdx, track)
+        applyQueueMutation(res.queue, res.currentIndex)
+    }
+
+    fun addToQueue(track: Track) {
+        val curId = _snapshot.value.currentTrack?.id
+        val curIdx = activeQueue.indexOfFirst { it.id == curId }.coerceAtLeast(0)
+        if (activeQueue.isEmpty()) {
+            playQueue(listOf(track), 0)
+            return
+        }
+        val res = QueueManipulator.addToQueue(activeQueue, curIdx, track)
+        applyQueueMutation(res.queue, res.currentIndex)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        if (activeQueue.isEmpty()) return
+        val curId = _snapshot.value.currentTrack?.id
+        val curIdx = activeQueue.indexOfFirst { it.id == curId }.coerceAtLeast(0)
+        val res = QueueManipulator.moveItem(activeQueue, curIdx, fromIndex, toIndex)
+        applyQueueMutation(res.queue, res.currentIndex)
+    }
+
+    fun removeQueueItem(index: Int) {
+        if (activeQueue.isEmpty()) return
+        val curId = _snapshot.value.currentTrack?.id
+        val curIdx = activeQueue.indexOfFirst { it.id == curId }.coerceAtLeast(0)
+        val res = QueueManipulator.removeAt(activeQueue, curIdx, index)
+        if (res.queue.isEmpty()) {
+            clearQueue()
+        } else {
+            applyQueueMutation(res.queue, res.currentIndex)
+        }
+    }
+
+    fun clearQueue() {
+        flipJob?.cancel()
+        sideBFirstTrackId = null
+        activeQueue = emptyList()
+        windowStartIndex = 0
+        pendingResumePositionMs = 0L
+        _positionMs.value = 0L
+        mediaController?.apply {
+            stop()
+            clearMediaItems()
+        }
+        _snapshot.update {
+            it.copy(
+                currentTrack = null,
+                queue = emptyList(),
+                isPlaying = false,
+                positionMs = 0L,
+                durationMs = 0L,
+                flipPauseMessage = null
+            )
+        }
+    }
+
+    private fun applyQueueMutation(newQueue: List<Track>, newCurrentIdx: Int) {
+        val prevCurId = _snapshot.value.currentTrack?.id
+        activeQueue = newQueue
+        val nextTrack = newQueue.getOrNull(newCurrentIdx)
+        val controller = mediaController
+        _snapshot.update {
+            it.copy(
+                queue = newQueue,
+                currentTrack = nextTrack,
+                durationMs = nextTrack?.durationMs ?: it.durationMs
+            )
+        }
+        if (controller != null && newQueue.isNotEmpty()) {
+            if (windowStartIndex == 0 && newQueue.size <= 100 && nextTrack?.id == prevCurId) {
+                val curPlayerIdx = controller.currentMediaItemIndex
+                val pos = controller.currentPosition.coerceAtLeast(0L)
+                val wasPlaying = controller.isPlaying
+                val items = newQueue.map(::trackToMediaItem)
+                if (curPlayerIdx in items.indices) {
+                    // Replace only items before and after current index so audio never interrupts
+                    val countBefore = curPlayerIdx
+                    if (countBefore > 0) controller.removeMediaItems(0, countBefore)
+                    val remainingAfter = controller.mediaItemCount - 1
+                    if (remainingAfter > 0) controller.removeMediaItems(1, 1 + remainingAfter)
+                    if (newCurrentIdx > 0) {
+                        controller.addMediaItems(0, items.subList(0, newCurrentIdx))
+                    }
+                    if (newCurrentIdx < items.lastIndex) {
+                        controller.addMediaItems(items.subList(newCurrentIdx + 1, items.size))
+                    }
+                    return
+                } else {
+                    controller.setMediaItems(items, newCurrentIdx.coerceIn(0, items.lastIndex), pos)
+                    controller.prepare()
+                    if (wasPlaying) controller.play()
+                    return
+                }
+            } else if (nextTrack != null) {
+                val pos = if (nextTrack.id == prevCurId) controller.currentPosition.coerceAtLeast(0L) else 0L
+                val wasPlaying = controller.isPlaying
+                val items = newQueue.take(100).map(::trackToMediaItem)
+                windowStartIndex = 0
+                controller.setMediaItems(items, newCurrentIdx.coerceIn(0, items.lastIndex), pos)
+                controller.prepare()
+                if (wasPlaying) controller.play()
+            }
+        }
+    }
+
+    private fun playQueueInternal(
+        tracks: List<Track>,
+        startIndex: Int,
+        startPositionMs: Long,
+        speedOverride: Float?
+    ) {
         val clamped = startIndex.coerceIn(0, tracks.lastIndex)
         activeQueue = tracks
         val selected = tracks[clamped]
+        pendingResumePositionMs = startPositionMs.coerceAtLeast(0L)
 
         _positionMs.value = startPositionMs.coerceAtLeast(0L)
         _snapshot.update {
@@ -134,7 +322,8 @@ class KissaController(
                 currentTrack = selected,
                 queue = tracks,
                 positionMs = startPositionMs.coerceAtLeast(0L),
-                durationMs = selected.durationMs
+                durationMs = selected.durationMs,
+                flipPauseMessage = null
             )
         }
 
@@ -171,14 +360,16 @@ class KissaController(
         val maxWindow = 100
         val winStart = if (tracks.size <= maxWindow) 0 else (startIndex - 35).coerceIn(0, tracks.size - maxWindow)
         val winEnd = (winStart + maxWindow).coerceAtMost(tracks.size)
+        windowStartIndex = winStart
         val windowedTracks = tracks.subList(winStart, winEnd)
         val windowedStartIndex = (startIndex - winStart).coerceIn(0, windowedTracks.lastIndex)
 
-        activeQueue = windowedTracks
+        activeQueue = tracks
+        lastAudiobookPausedAtMs = 0L
         fadeInJob?.cancel()
         controller.volume = 1f
-        val items = windowedTracks.map(::toMediaItem)
-        _snapshot.update { it.copy(playbackError = null, queue = windowedTracks) }
+        val items = windowedTracks.map(::trackToMediaItem)
+        _snapshot.update { it.copy(playbackError = null, queue = tracks) }
         controller.setMediaItems(items, windowedStartIndex, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
         controller.play()
@@ -200,12 +391,14 @@ class KissaController(
             return
         }
         if (controller.mediaItemCount == 0 && activeQueue.isNotEmpty()) {
-            playQueue(activeQueue, 0)
+            val index = activeQueue.indexOfFirst { it.id == _snapshot.value.currentTrack?.id }.coerceAtLeast(0)
+            playQueue(activeQueue, index, pendingResumePositionMs)
             return
         }
         if (controller.isPlaying) {
             controller.pause()
         } else {
+            applySmartRewindIfNeeded(controller)
             controller.play()
         }
     }
@@ -215,7 +408,22 @@ class KissaController(
     }
 
     fun play() {
-        mediaController?.play()
+        val controller = mediaController ?: return
+        applySmartRewindIfNeeded(controller)
+        controller.play()
+    }
+
+    private fun applySmartRewindIfNeeded(controller: MediaController) {
+        val curr = _snapshot.value.currentTrack ?: return
+        val pausedAt = lastAudiobookPausedAtMs
+        lastAudiobookPausedAtMs = 0L
+        if (curr.sourceType != SourceType.AUDIOBOOK || pausedAt <= 0L) return
+        val rewindMs = BookMergeEngine.computeSmartRewindMs(System.currentTimeMillis() - pausedAt)
+        if (rewindMs > 0L) {
+            val target = (controller.currentPosition - rewindMs).coerceAtLeast(0L)
+            controller.seekTo(target)
+            _positionMs.value = target
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -329,6 +537,7 @@ class KissaController(
                         controller.pause()
                         controller.volume = 1f
                     }
+                    onSleepTimerExpired?.invoke()
                     _sleepTimerOption.value = SleepTimerOption.OFF
                     _sleepRemainingSec.value = null
                 }
@@ -351,12 +560,37 @@ class KissaController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                lastAudiobookPausedAtMs = 0L
+                onPlaybackResumed?.invoke()
+            } else if (_snapshot.value.currentTrack?.sourceType == SourceType.AUDIOBOOK) {
+                if (lastAudiobookPausedAtMs == 0L) {
+                    lastAudiobookPausedAtMs = System.currentTimeMillis()
+                }
+            }
             mediaController?.let(::syncFromPlayer)
             if (isPlaying) startTicker() else stopTicker()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val controller = mediaController ?: return
+            if (sideBFirstTrackId != null &&
+                mediaItem?.mediaId == sideBFirstTrackId &&
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            ) {
+                sideBFirstTrackId = null
+                controller.pause()
+                controller.seekTo(0L)
+                _snapshot.update { it.copy(flipPauseMessage = "Flipping record to Side B...") }
+                flipJob?.cancel()
+                flipJob = scope.launch {
+                    delay(flipPauseDurationMs)
+                    _snapshot.update { it.copy(flipPauseMessage = null) }
+                    controller.play()
+                }
+                syncFromPlayer(controller)
+                return
+            }
             if (_sleepTimerOption.value == SleepTimerOption.END_OF_TRACK &&
                 (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
             ) {
@@ -473,6 +707,7 @@ class KissaController(
                 repeatMode = controller.repeatMode
             )
         }
+        ShabekiWidgetProvider.updateTrackState(context, matched, controller.isPlaying)
     }
 
     private fun startTicker() {
@@ -547,27 +782,45 @@ class KissaController(
         tickerJob = null
     }
 
-    private fun toMediaItem(track: Track): MediaItem {
-        val extras = Bundle().apply {
-            putString("source_type", track.sourceType.name)
-            putString("catalog_number", track.catalogNumber)
-            putString("track_title", track.title)
-            putString("track_artist", track.artist)
+    companion object {
+        fun trackToMediaItem(track: Track): MediaItem {
+            val extras = Bundle().apply {
+                putString("source_type", track.sourceType.name)
+                putString("catalog_number", track.catalogNumber)
+                putString("track_title", track.title)
+                putString("track_artist", track.artist)
+                track.offlineCacheKey?.let { putString("offline_cache_key", it) }
+                track.localFilePath?.let { putString("local_file_path", it) }
+                track.replayGain?.let { rg ->
+                    rg.trackGainDb?.let { putFloat("rg_track_db", it) }
+                    rg.albumGainDb?.let { putFloat("rg_album_db", it) }
+                    putFloat("rg_track_peak", rg.trackPeak)
+                    putFloat("rg_album_peak", rg.albumPeak)
+                }
+            }
+            val artworkUri = track.artworkUri?.let(Uri::parse)
+
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .setArtworkUri(artworkUri)
+                .setExtras(extras)
+                .build()
+
+            val cacheKey = when {
+                track.isLiveStream || track.sourceType == SourceType.RADIO -> "live_${track.id}"
+                !track.ytmVideoId.isNullOrBlank() -> "ytm_${track.ytmVideoId}"
+                track.mediaUri.startsWith("http", true) -> "stream_${track.id}"
+                else -> null
+            }
+
+            return MediaItem.Builder()
+                .setMediaId(track.id)
+                .setUri(track.mediaUri)
+                .apply { if (cacheKey != null) setCustomCacheKey(cacheKey) }
+                .setMediaMetadata(metadata)
+                .build()
         }
-        val artworkUri = track.artworkUri?.let(Uri::parse)
-
-        val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .setArtworkUri(artworkUri)
-            .setExtras(extras)
-            .build()
-
-        return MediaItem.Builder()
-            .setMediaId(track.id)
-            .setUri(track.mediaUri)
-            .setMediaMetadata(metadata)
-            .build()
     }
 }

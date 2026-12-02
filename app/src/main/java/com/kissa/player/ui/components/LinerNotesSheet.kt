@@ -19,49 +19,89 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LinerNotesSheet(
     track: Track?,
     lyrics: List<LyricLine>,
+    lyricsSynced: Boolean = true,
+    lyricsSourceLabel: String = "",
     isLoadingLyrics: Boolean,
     positionMs: Long,
     lyricOffsetMs: Long,
     queue: List<Track>,
+    initialTab: Int = 0,
+    shuffleEnabled: Boolean = false,
+    repeatMode: Int = 0,
+    repeatOne: Boolean = false,
+    isCachedOffline: Boolean = false,
+    isDownloadingOffline: Boolean = false,
+    onToggleShuffle: () -> Unit = {},
+    onToggleRepeatOne: () -> Unit = {},
+    onAddToPlaylist: (() -> Unit)? = null,
+    onToggleOffline: (() -> Unit)? = null,
     onSeekToMs: (Long) -> Unit,
     onNudgeLyrics: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
     onSelectQueueTrack: (Track) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveQueueItem: (Int) -> Unit = {},
+    onClearQueue: () -> Unit = {},
+    onSaveQueueAsPlaylist: (String) -> Unit = {},
+    onPlayVinylSides: () -> Unit = {},
+    onShareTrackCard: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val tabs = listOf("LYRICS", "LINER NOTES", "UP NEXT [${queue.size}]")
 
     ModalBottomSheet(
@@ -98,9 +138,10 @@ fun LinerNotesSheet(
                 style = typo.monoMicro,
                 color = colors.primary
             )
+            val titleText = track?.title ?: "No Record Loaded"
             Text(
-                text = track?.title ?: "No Record Loaded",
-                style = typo.editorialSubhead,
+                text = stylizeScriptText(titleText, useSerif = true),
+                style = typo.editorialSubhead.forScript(titleText, useSerif = true),
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -129,7 +170,7 @@ fun LinerNotesSheet(
                     ) {
                         Text(
                             text = label,
-                            style = typo.monoMicro,
+                            style = typo.uiMicro,
                             color = if (active) colors.primary else colors.onSurfaceVariant
                         )
                     }
@@ -143,6 +184,8 @@ fun LinerNotesSheet(
             when (selectedTab) {
                 0 -> LyricsTabContent(
                     lyrics = lyrics,
+                    lyricsSynced = lyricsSynced,
+                    lyricsSourceLabel = lyricsSourceLabel,
                     isLoading = isLoadingLyrics,
                     positionMs = positionMs + lyricOffsetMs,
                     lyricOffsetMs = lyricOffsetMs,
@@ -152,9 +195,25 @@ fun LinerNotesSheet(
                 )
                 1 -> LinerNotesTabContent(track = track)
                 2 -> QueueTabContent(
+                    track = track,
                     queue = queue,
                     activeTrackId = track?.id,
-                    onSelectTrack = onSelectQueueTrack
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
+                    repeatOne = repeatOne,
+                    isCachedOffline = isCachedOffline,
+                    isDownloadingOffline = isDownloadingOffline,
+                    onToggleShuffle = onToggleShuffle,
+                    onToggleRepeatOne = onToggleRepeatOne,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onToggleOffline = onToggleOffline,
+                    onSelectTrack = onSelectQueueTrack,
+                    onMoveQueueItem = onMoveQueueItem,
+                    onRemoveQueueItem = onRemoveQueueItem,
+                    onClearQueue = onClearQueue,
+                    onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
+                    onPlayVinylSides = onPlayVinylSides,
+                    onShareTrackCard = onShareTrackCard
                 )
             }
         }
@@ -164,6 +223,8 @@ fun LinerNotesSheet(
 @Composable
 private fun LyricsTabContent(
     lyrics: List<LyricLine>,
+    lyricsSynced: Boolean,
+    lyricsSourceLabel: String,
     isLoading: Boolean,
     positionMs: Long,
     lyricOffsetMs: Long,
@@ -177,7 +238,7 @@ private fun LyricsTabContent(
     if (isLoading) {
         Text(
             text = "READING SLEEVE LYRICS...",
-            style = typo.monoLabel,
+            style = typo.uiLabel,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 24.dp)
         )
@@ -187,13 +248,13 @@ private fun LyricsTabContent(
     if (lyrics.isEmpty()) {
         Column(modifier = Modifier.padding(vertical = 18.dp)) {
             Text(
-                text = "Instrumental Pressing / No Synced Lyrics Found",
+                text = "Instrumental Pressing / No Lyrics Found",
                 style = typo.editorialSubhead,
                 color = colors.onSurface
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "LRCLIB returned no timed lyrics for this cut. Pure acoustic focus.",
+                text = "No lyrics were returned for this cut. Pure acoustic focus.",
                 style = typo.body,
                 color = colors.onSurfaceVariant
             )
@@ -201,8 +262,51 @@ private fun LyricsTabContent(
         return
     }
 
+    val hasRealTimestamps = lyricsSynced && lyrics.any { it.timeMs >= 0L }
+    if (!hasRealTimestamps) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "NOT SYNCED",
+                    style = typo.uiMicro,
+                    color = colors.primary
+                )
+                if (lyricsSourceLabel.isNotBlank()) {
+                    Text(
+                        text = lyricsSourceLabel.uppercase(),
+                        style = typo.monoMicro,
+                        color = colors.outline
+                    )
+                }
+            }
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                itemsIndexed(lyrics) { _, line ->
+                    Text(
+                        text = stylizeScriptText(line.text, useSerif = true),
+                        style = typo.editorialSubhead.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal
+                        ).forScript(line.text, useSerif = true),
+                        color = colors.onSurface
+                    )
+                }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
+            }
+        }
+        return
+    }
+
     val activeIdx = remember(lyrics, positionMs) {
-        lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+        lyrics.indexOfLast { it.timeMs in 0L..positionMs }.coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
     LaunchedEffect(activeIdx) {
@@ -220,7 +324,7 @@ private fun LyricsTabContent(
         ) {
             Text(
                 text = "SYNC OFFSET",
-                style = typo.monoMicro,
+                style = typo.uiMicro,
                 color = colors.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -236,42 +340,42 @@ private fun LyricsTabContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-        itemsIndexed(lyrics) { idx, line ->
-            val isActive = idx == activeIdx
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { onSeekToMs(line.timeMs) }
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            itemsIndexed(lyrics) { idx, line ->
+                val isActive = idx == activeIdx
+                Row(
                     modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable { onSeekToMs(line.timeMs.coerceAtLeast(0L)) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stylizeScriptText(line.text, useSerif = true),
+                            style = typo.editorialSubhead.copy(
+                                fontSize = if (isActive) 19.sp else 16.sp,
+                                fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
+                                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
+                            ).forScript(line.text, useSerif = true),
+                            color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.72f)
+                        )
+                    }
                     Text(
-                        text = line.text,
-                        style = typo.editorialSubhead.copy(
-                            fontSize = if (isActive) 19.sp else 16.sp,
-                            fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
-                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
-                        ),
-                        color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.72f)
+                        text = formatTimecode(line.timeMs.coerceAtLeast(0L)),
+                        style = typo.monoMicro,
+                        color = if (isActive) colors.primary else colors.outline
                     )
                 }
-                Text(
-                    text = formatTimecode(line.timeMs),
-                    style = typo.monoMicro,
-                    color = if (isActive) colors.primary else colors.outline
-                )
             }
-        }
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }
@@ -337,21 +441,155 @@ private fun NoteBlock(label: String, value: String, modifier: Modifier = Modifie
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
             .padding(12.dp)
     ) {
-        Text(text = label, style = typo.monoMicro, color = colors.primary)
+        Text(text = label, style = typo.uiMicro, color = colors.primary)
         Spacer(modifier = Modifier.height(4.dp))
-        Text(text = value, style = typo.body, color = colors.onSurface)
+        Text(text = stylizeScriptText(value), style = typo.body.forScript(value), color = colors.onSurface)
     }
 }
 
 @Composable
 private fun QueueTabContent(
+    track: Track?,
     queue: List<Track>,
     activeTrackId: String?,
-    onSelectTrack: (Track) -> Unit
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    repeatOne: Boolean,
+    isCachedOffline: Boolean,
+    isDownloadingOffline: Boolean,
+    onToggleShuffle: () -> Unit,
+    onToggleRepeatOne: () -> Unit,
+    onAddToPlaylist: (() -> Unit)?,
+    onToggleOffline: (() -> Unit)?,
+    onSelectTrack: (Track) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
+    onClearQueue: () -> Unit,
+    onSaveQueueAsPlaylist: (String) -> Unit,
+    onPlayVinylSides: () -> Unit,
+    onShareTrackCard: (() -> Unit)?
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val isRepeatActive = repeatMode != 0 || repeatOne
+    val isRepeatSingle = repeatMode == 1 || (repeatMode == 0 && repeatOne)
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Save Queue as Playlist", style = typo.editorialSubhead) },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    placeholder = { Text("Playlist name") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = draftName.trim()
+                        if (clean.isNotEmpty()) {
+                            onSaveQueueAsPlaylist(clean)
+                            draftName = ""
+                            showSaveDialog = false
+                        }
+                    }
+                ) { Text("SAVE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text("CANCEL") }
+            }
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QueueModePill(
+                label = if (shuffleEnabled) "Shuffle On" else "Shuffle",
+                icon = Icons.Outlined.Shuffle,
+                active = shuffleEnabled,
+                onClick = onToggleShuffle,
+                modifier = Modifier.weight(1f)
+            )
+            QueueModePill(
+                label = when {
+                    isRepeatSingle -> "Repeat 1"
+                    isRepeatActive -> "Repeat All"
+                    else -> "Repeat"
+                },
+                icon = if (isRepeatSingle) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                active = isRepeatActive,
+                onClick = onToggleRepeatOne,
+                modifier = Modifier.weight(1f)
+            )
+            if (track != null && onAddToPlaylist != null) {
+                QueueModePill(
+                    label = "Playlist",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    active = false,
+                    onClick = onAddToPlaylist,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (track != null && track.offlineCacheKey != null && onToggleOffline != null) {
+                QueueModePill(
+                    label = if (isCachedOffline) "Offline" else if (isDownloadingOffline) "Saving" else "Download",
+                    icon = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                    active = isCachedOffline || isDownloadingOffline,
+                    onClick = onToggleOffline,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (queue.isNotEmpty()) {
+                QueueModePill(
+                    label = "Save List",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    active = false,
+                    onClick = { showSaveDialog = true },
+                    modifier = Modifier.weight(1f)
+                )
+                QueueModePill(
+                    label = "Clear",
+                    icon = Icons.Outlined.DeleteSweep,
+                    active = false,
+                    onClick = onClearQueue,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (queue.size >= 4) {
+                QueueModePill(
+                    label = "Side A·B",
+                    icon = Icons.Outlined.Album,
+                    active = false,
+                    onClick = onPlayVinylSides,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (onShareTrackCard != null) {
+                QueueModePill(
+                    label = "Share",
+                    icon = Icons.Outlined.Share,
+                    active = false,
+                    onClick = onShareTrackCard,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         itemsIndexed(queue) { idx, item ->
             val isCurrent = item.id == activeTrackId
             Row(
@@ -365,7 +603,7 @@ private fun QueueTabContent(
                         RoundedCornerShape(4.dp)
                     )
                     .clickable { onSelectTrack(item) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -376,15 +614,16 @@ private fun QueueTabContent(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.title,
-                        style = typo.ledgerTitle,
+                        text = stylizeScriptText(item.title),
+                        style = typo.ledgerTitle.forScript(item.title),
                         color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val metaLine = "${item.artist} · ${item.sourceType.badge}"
                     Text(
-                        text = "${item.artist} · ${item.sourceType.badge}",
-                        style = typo.monoMicro,
+                        text = stylizeScriptText(metaLine),
+                        style = typo.body.copy(fontSize = 12.sp).forScript(metaLine),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -395,8 +634,87 @@ private fun QueueTabContent(
                     style = typo.monoLabel,
                     color = if (isCurrent) colors.primary else colors.onSurfaceVariant
                 )
+                if (idx > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Move ${item.title} up") {
+                                onMoveQueueItem(idx, idx - 1)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (idx < queue.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Move ${item.title} down") {
+                                onMoveQueueItem(idx, idx + 1)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Remove ${item.title} from queue") {
+                            onRemoveQueueItem(idx)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Remove from queue", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                }
             }
         }
         item { Spacer(modifier = Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun QueueModePill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+            .border(
+                1.dp,
+                if (active) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
+                RoundedCornerShape(8.dp)
+            )
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = typo.bodyMedium.copy(fontSize = 12.sp),
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,13 +27,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,20 +46,10 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
-import com.kissa.player.ui.components.KissaLedgerDivider
-import com.kissa.player.ui.components.KissaOfflineActionButton
-import com.kissa.player.ui.components.KissaTrackOverflowMenu
-import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
-
-private data class DiscoverCategoryTile(
-    val title: String,
-    val query: String,
-    val tag: String,
-    val tint: Color
-)
+import com.kissa.player.ui.theme.forScript
 
 private val MOOD_TILES = listOf(
     DiscoverCategoryTile("Late Night Jazz", "late night jazz piano trio", "NOCTURNE", Color(0xFF52606D)),
@@ -104,6 +90,13 @@ fun SearchScreen(
     archiveOrgResults: List<Track> = emptyList(),
     isSearchingArchiveOrg: Boolean = false,
     radioStations: List<Track> = emptyList(),
+    radioBrowserResults: List<Track> = emptyList(),
+    navidromeResults: List<Track> = emptyList(),
+    isSearchingRadio: Boolean = false,
+    isSearchingNavidrome: Boolean = false,
+    radioSearchError: String? = null,
+    navidromeError: String? = null,
+    navidromeConfigured: Boolean = false,
     activeTrackId: String?,
     isDarkSurface: Boolean,
     resolveCoverResId: (String?) -> Int,
@@ -119,13 +112,19 @@ fun SearchScreen(
     onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
     onSaveHiResTrack: (Track) -> Unit = {},
     onRemoveSavedHiResTrack: (String) -> Unit = {},
+    onDownloadAlbum: (String, List<Track>, String) -> Unit = { _, _, _ -> },
     onPlayRadioStation: (Track) -> Unit = {},
+    onOpenSourcesSettings: () -> Unit = {},
     favoriteIds: Set<String> = emptySet(),
     cachedVideoIds: Set<String> = emptySet(),
     downloadingVideoIds: Set<String> = emptySet(),
     onToggleFavorite: (String) -> Unit = {},
     onAddToPlaylist: (Track) -> Unit = {},
     onToggleOfflineYtm: (Track) -> Unit = {},
+    onPlayNext: (Track) -> Unit = {},
+    onAddToQueue: (Track) -> Unit = {},
+    onShareTrackCard: (Track) -> Unit = {},
+    onPlayWithVinylSides: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -135,7 +134,11 @@ fun SearchScreen(
         allTracks.filter { it.sourceType == SourceType.YTM }.mapTo(HashSet()) { it.id }
     }
     val savedHiResIds = remember(allTracks) {
-        allTracks.filter { it.sourceType == SourceType.ARCHIVE_ORG }.mapTo(HashSet()) { it.id }
+        allTracks.filter { it.sourceType == SourceType.ARCHIVE_ORG || it.sourceType == SourceType.NAVIDROME }
+            .mapTo(HashSet()) { it.id }
+    }
+    val archiveAlbums = remember(archiveOrgResults) {
+        archiveOrgResults.groupBy { it.folderName.ifBlank { it.catalogNumber } }.entries.toList()
     }
     val trimmed = discoverQuery.trim()
     val queryLower = trimmed.lowercase()
@@ -163,17 +166,22 @@ fun SearchScreen(
             .fillMaxSize()
             .background(colors.surface)
     ) {
-        // Header
-        Row(
+        // Header with plain subtitle
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = "Search",
                 style = typo.crateDisplay,
                 color = colors.onSurface
+            )
+            Text(
+                text = "Find songs, albums & live lossless radio",
+                style = typo.body,
+                color = colors.onSurfaceVariant
             )
         }
 
@@ -200,10 +208,11 @@ fun SearchScreen(
                 if (discoverQuery.isEmpty()) {
                     Text(
                         text = when (searchSourceTab) {
-                            SearchCatalogSource.RADIO -> "Filter live FLAC radio stations..."
-                            SearchCatalogSource.ARCHIVE_ORG -> "Search 24-bit & 16-bit FLAC on Archive.org..."
+                            SearchCatalogSource.RADIO -> "Search Radio Browser or live FLAC radio..."
+                            SearchCatalogSource.ARCHIVE_ORG -> "Search full albums & FLAC on Archive.org..."
                             SearchCatalogSource.YTM -> "Search YouTube Music catalog..."
-                            SearchCatalogSource.ALL -> "Search YT Music, 24-bit Archive FLAC, or Radio..."
+                            SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search your Navidrome server..." else "Configure Navidrome in Settings -> Sources"
+                            SearchCatalogSource.ALL -> "Search YT Music, Archive albums, Navidrome, or Radio..."
                         },
                         style = typo.body,
                         color = colors.outline,
@@ -233,7 +242,7 @@ fun SearchScreen(
                 ) {
                     Text(
                         text = "FIND",
-                        style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                        style = typo.uiMicro,
                         color = colors.onPrimary
                     )
                 }
@@ -277,8 +286,8 @@ fun SearchScreen(
                 ) {
                     Text(
                         text = source.label.uppercase(),
-                        style = typo.monoMicro.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        style = typo.uiMicro.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
                         color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         maxLines = 1,
@@ -301,19 +310,11 @@ fun SearchScreen(
                 item(key = "search_radio_tab_header") {
                     Text(
                         text = "DIRECT HTTPS FLAC RADIO · LIVE CHANNELS (${filteredRadioStations.size})",
-                        style = typo.monoMicro,
+                        style = typo.uiMicro,
                         color = colors.primary
                     )
                 }
-                if (filteredRadioStations.isEmpty()) {
-                    item(key = "search_radio_empty") {
-                        SearchPromptCard(
-                            message = "No radio stations match \"$trimmed\". Clear the filter to show all channels.",
-                            actionLabel = "CLEAR",
-                            onAction = { onQueryChange("") }
-                        )
-                    }
-                } else {
+                if (filteredRadioStations.isNotEmpty()) {
                     items(
                         items = filteredRadioStations,
                         key = { "s_rad_tab_${it.id}" }
@@ -323,6 +324,121 @@ fun SearchScreen(
                             isActive = station.id == activeTrackId,
                             resolveCoverResId = resolveCoverResId,
                             onSpin = { onPlayRadioStation(station) }
+                        )
+                    }
+                }
+                item(key = "search_rb_tab_header") {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "RADIO BROWSER · WORLDWIDE DIRECTORY (${radioBrowserResults.size})",
+                        style = typo.uiMicro,
+                        color = colors.primary
+                    )
+                }
+                when {
+                    isSearchingRadio -> item(key = "search_rb_loading") {
+                        SearchLoadingCard(message = "Searching Radio Browser stations...")
+                    }
+                    !radioSearchError.isNullOrBlank() -> item(key = "search_rb_error") {
+                        SearchPromptCard(
+                            message = radioSearchError,
+                            actionLabel = "RETRY",
+                            onAction = onSubmitSearch
+                        )
+                    }
+                    radioBrowserResults.isEmpty() -> item(key = "search_rb_empty") {
+                        SearchPromptCard(
+                            message = "Search live stations worldwide (e.g. jazz, classical, ambient) or load top-voted streams.",
+                            actionLabel = "LOAD STATIONS",
+                            onAction = onSubmitSearch
+                        )
+                    }
+                    else -> items(
+                        items = radioBrowserResults,
+                        key = { "s_rb_tab_${it.id}" }
+                    ) { station ->
+                        SearchRadioResultRow(
+                            track = station,
+                            isActive = station.id == activeTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onSpin = { onPlayRadioStation(station) }
+                        )
+                    }
+                }
+            } else if (searchSourceTab == SearchCatalogSource.NAVIDROME) {
+                item(key = "search_nd_tab_header") {
+                    Text(
+                        text = "NAVIDROME / SUBSONIC PERSONAL SERVER (${navidromeResults.size})",
+                        style = typo.uiMicro,
+                        color = colors.primary
+                    )
+                }
+                when {
+                    !navidromeConfigured -> item(key = "search_nd_unconfigured") {
+                        SearchPromptCard(
+                            message = "Connect your personal Navidrome / Subsonic music server in Settings -> Catalogs & Servers.",
+                            actionLabel = "CONFIGURE",
+                            onAction = onOpenSourcesSettings
+                        )
+                    }
+                    isSearchingNavidrome -> item(key = "search_nd_loading") {
+                        SearchLoadingCard(message = "Querying Navidrome server...")
+                    }
+                    !navidromeError.isNullOrBlank() -> item(key = "search_nd_error") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SearchPromptCard(
+                                message = navidromeError,
+                                actionLabel = "RETRY",
+                                onAction = onSubmitSearch
+                            )
+                            SearchPromptCard(
+                                message = "Check server URL, username, or password in Catalogs & Servers.",
+                                actionLabel = "SETTINGS",
+                                onAction = onOpenSourcesSettings
+                            )
+                        }
+                    }
+                    navidromeResults.isEmpty() -> item(key = "search_nd_empty") {
+                        SearchPromptCard(
+                            message = if (trimmed.isEmpty()) "Tap REFRESH to list newest albums from your server."
+                            else "No Navidrome tracks matched \"$trimmed\".",
+                            actionLabel = if (trimmed.isEmpty()) "REFRESH" else "SEARCH",
+                            onAction = onSubmitSearch
+                        )
+                    }
+                    else -> items(
+                        items = navidromeResults,
+                        key = { "s_nd_tab_${it.id}" }
+                    ) { track ->
+                        val isSaved = savedHiResIds.contains(track.id)
+                        val cacheKey = track.offlineCacheKey
+                        val isCached = cacheKey != null && cacheKey in cachedVideoIds
+                        val isDownloading = cacheKey != null && cacheKey in downloadingVideoIds
+                        SearchCatalogResultRow(
+                            track = track,
+                            metaLabel = buildString {
+                                if (track.durationMs > 0L) {
+                                    append(formatTimecode(track.durationMs))
+                                    append(" · ")
+                                }
+                                append(track.codecLabel.ifBlank { "NAVIDROME" })
+                                if (isCached) append(" · OFFLINE")
+                            },
+                            isSaved = isSaved,
+                            isActive = track.id == activeTrackId,
+                            showOfflineAction = cacheKey != null,
+                            isCachedOffline = isCached,
+                            isDownloadingOffline = isDownloading,
+                            resolveCoverResId = resolveCoverResId,
+                            onSaveToggle = {
+                                if (isSaved) onRemoveSavedHiResTrack(track.id) else onSaveHiResTrack(track)
+                            },
+                            onOfflineToggle = { onToggleOfflineYtm(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) },
+                            onShareCard = { onShareTrackCard(track) },
+                            onSpin = { onPlayHiResTrack(track, navidromeResults) }
                         )
                     }
                 }
@@ -352,9 +468,9 @@ fun SearchScreen(
                                 ) {
                                     Text(
                                         text = artist,
-                                        style = typo.monoMicro.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                        ),
+                                        style = typo.uiMicro.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ).forScript(artist),
                                         color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                                         maxLines = 1,
                                         softWrap = false
@@ -425,7 +541,7 @@ fun SearchScreen(
                         item(key = "search_local_header") {
                             Text(
                                 text = "IN YOUR LIBRARY (${libraryMatches.size})",
-                                style = typo.monoMicro,
+                                style = typo.uiMicro,
                                 color = colors.primary
                             )
                         }
@@ -440,6 +556,9 @@ fun SearchScreen(
                                 resolveCoverResId = resolveCoverResId,
                                 onToggleFavorite = { onToggleFavorite(track.id) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onShareCard = { onShareTrackCard(track) },
                                 onClick = { onPlayLibraryTrack(track, libraryMatches) }
                             )
                         }
@@ -448,63 +567,114 @@ fun SearchScreen(
                     if (searchSourceTab == SearchCatalogSource.ALL || searchSourceTab == SearchCatalogSource.ARCHIVE_ORG) {
                         item(key = "search_hires_header") {
                             Text(
-                                text = "OPEN HI-RES ARCHIVE · 24-BIT & 16-BIT FLAC",
-                                style = typo.monoMicro,
+                                text = "OPEN HI-RES ARCHIVE · ALBUMS & 24-BIT / 16-BIT FLAC",
+                                style = typo.uiMicro,
                                 color = colors.primary
                             )
                         }
                         when {
                             isSearchingArchiveOrg -> item(key = "search_hires_loading") {
-                                SearchLoadingCard(message = "Searching Archive.org lossless FLAC pressings...")
+                                SearchLoadingCard(message = "Searching Archive.org albums & full tracklists...")
                             }
-                            archiveOrgResults.isEmpty() -> item(key = "search_hires_empty") {
+                            archiveAlbums.isEmpty() -> item(key = "search_hires_empty") {
                                 SearchPromptCard(
-                                    message = "Tap FIND to query Internet Archive 24-bit/16-bit FLAC for \"$trimmed\".",
+                                    message = "Tap FIND to query Internet Archive full albums & FLAC for \"$trimmed\".",
                                     actionLabel = "SEARCH",
                                     onAction = onSubmitSearch
                                 )
                             }
-                            else -> items(
-                                items = archiveOrgResults,
-                                key = { "s_hr_${it.id}" }
-                            ) { track ->
-                                val isSaved = savedHiResIds.contains(track.id)
-                                SearchCatalogResultRow(
-                                    track = track,
-                                    metaLabel = buildString {
-                                        if (track.durationMs > 0L) {
-                                            append(formatTimecode(track.durationMs))
-                                            append(" · ")
-                                        }
-                                        append(track.codecLabel.ifBlank { "HI-RES FLAC" })
-                                    },
-                                    isSaved = isSaved,
-                                    isActive = track.id == activeTrackId,
-                                    showOfflineAction = false,
-                                    isCachedOffline = false,
-                                    isDownloadingOffline = false,
+                            else -> itemsIndexed(
+                                items = archiveAlbums,
+                                key = { _, entry -> "ia_alb_${entry.key}" }
+                            ) { idx, (albumKey, albumTracks) ->
+                                val lead = albumTracks.first()
+                                val albumTitle = lead.album.ifBlank { albumKey }
+                                SearchArchiveAlbumCard(
+                                    albumTitle = albumTitle,
+                                    albumArtist = lead.artist,
+                                    tracks = albumTracks,
+                                    activeTrackId = activeTrackId,
+                                    savedTrackIds = savedHiResIds,
+                                    cachedKeys = cachedVideoIds,
+                                    downloadingKeys = downloadingVideoIds,
                                     resolveCoverResId = resolveCoverResId,
-                                    onSaveToggle = {
-                                        if (isSaved) onRemoveSavedHiResTrack(track.id) else onSaveHiResTrack(track)
-                                    },
-                                    onOfflineToggle = {},
-                                    onAddToPlaylist = { onAddToPlaylist(track) },
-                                    onSpin = { onPlayHiResTrack(track, archiveOrgResults) }
+                                    onPlayAlbum = { onPlayHiResTrack(lead, albumTracks) },
+                                    onPlayTrack = { track -> onPlayHiResTrack(track, albumTracks) },
+                                    onDownloadAlbum = { onDownloadAlbum("ia_$albumKey", albumTracks, albumTitle) },
+                                    onSaveTrack = onSaveHiResTrack,
+                                    onRemoveSavedTrack = onRemoveSavedHiResTrack,
+                                    onToggleOfflineTrack = onToggleOfflineYtm,
+                                    onAddToPlaylist = onAddToPlaylist,
+                                    onPlayWithVinylSides = { onPlayWithVinylSides(albumTracks) },
+                                    onPlayNext = onPlayNext,
+                                    onAddToQueue = onAddToQueue,
+                                    onShareTrackCard = onShareTrackCard,
+                                    initiallyExpanded = idx == 0
                                 )
                             }
                         }
                     }
 
-                    if (searchSourceTab == SearchCatalogSource.ALL && filteredRadioStations.isNotEmpty()) {
+                    if (searchSourceTab == SearchCatalogSource.ALL && navidromeConfigured &&
+                        (navidromeResults.isNotEmpty() || !navidromeError.isNullOrBlank())
+                    ) {
+                        item(key = "search_nd_inline_header") {
+                            Text(
+                                text = "NAVIDROME SERVER (${navidromeResults.size})",
+                                style = typo.uiMicro,
+                                color = colors.primary
+                            )
+                        }
+                        if (!navidromeError.isNullOrBlank()) {
+                            item(key = "search_nd_inline_err") {
+                                SearchPromptCard(
+                                    message = navidromeError,
+                                    actionLabel = "SETTINGS",
+                                    onAction = onOpenSourcesSettings
+                                )
+                            }
+                        } else {
+                            items(
+                                items = navidromeResults.take(8),
+                                key = { "s_nd_in_${it.id}" }
+                            ) { track ->
+                                val isSaved = savedHiResIds.contains(track.id)
+                                val cacheKey = track.offlineCacheKey
+                                val isCached = cacheKey != null && cacheKey in cachedVideoIds
+                                val isDownloading = cacheKey != null && cacheKey in downloadingVideoIds
+                                SearchCatalogResultRow(
+                                    track = track,
+                                    metaLabel = "${track.codecLabel} · NAVIDROME${if (isCached) " · OFFLINE" else ""}",
+                                    isSaved = isSaved,
+                                    isActive = track.id == activeTrackId,
+                                    showOfflineAction = cacheKey != null,
+                                    isCachedOffline = isCached,
+                                    isDownloadingOffline = isDownloading,
+                                    resolveCoverResId = resolveCoverResId,
+                                    onSaveToggle = {
+                                        if (isSaved) onRemoveSavedHiResTrack(track.id) else onSaveHiResTrack(track)
+                                    },
+                                    onOfflineToggle = { onToggleOfflineYtm(track) },
+                                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onShareCard = { onShareTrackCard(track) },
+                                    onSpin = { onPlayHiResTrack(track, navidromeResults) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (searchSourceTab == SearchCatalogSource.ALL && (filteredRadioStations.isNotEmpty() || radioBrowserResults.isNotEmpty())) {
                         item(key = "search_radio_inline_header") {
                             Text(
-                                text = "LOSSLESS FLAC RADIO (${filteredRadioStations.size})",
-                                style = typo.monoMicro,
+                                text = "RADIO BROWSER & FLAC RADIO (${filteredRadioStations.size + radioBrowserResults.size})",
+                                style = typo.uiMicro,
                                 color = colors.outline
                             )
                         }
                         items(
-                            items = filteredRadioStations.take(4),
+                            items = (filteredRadioStations + radioBrowserResults).take(6),
                             key = { "s_rad_in_${it.id}" }
                         ) { station ->
                             SearchRadioResultRow(
@@ -520,7 +690,7 @@ fun SearchScreen(
                         item(key = "search_ytm_header") {
                             Text(
                                 text = "YOUTUBE MUSIC CATALOG",
-                                style = typo.monoMicro,
+                                style = typo.uiMicro,
                                 color = colors.outline
                             )
                         }
@@ -561,6 +731,9 @@ fun SearchScreen(
                                     },
                                     onOfflineToggle = { onToggleOfflineYtm(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onShareCard = { onShareTrackCard(track) },
                                     onSpin = { onPlayYtmTrack(track) }
                                 )
                             }
@@ -569,424 +742,5 @@ fun SearchScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun CategoryMosaicCard(
-    tile: DiscoverCategoryTile,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-
-    Column(
-        modifier = modifier
-            .height(82.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerLow)
-            .background(tile.tint.copy(alpha = 0.10f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(tile.tint)
-            )
-            Text(
-                text = tile.tag,
-                style = typo.monoMicro,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        KissaLedgerDivider()
-        Text(
-            text = tile.title,
-            style = typo.ledgerTitle,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun SearchLibraryRow(
-    track: Track,
-    isActive: Boolean,
-    isFavorite: Boolean,
-    resolveCoverResId: (String?) -> Int,
-    onToggleFavorite: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onClick: () -> Unit
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isActive) Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primaryContainer.copy(alpha = 0.32f))
-                    else Modifier
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-            ) {
-                TrackCoverImage(
-                    track = track,
-                    resolveCoverResId = resolveCoverResId,
-                    contentDescription = track.album,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(colors.inverseSurface.copy(alpha = 0.48f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            tint = colors.primaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
-                    color = if (isActive) colors.primary else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs),
-                style = typo.monoMicro,
-                color = colors.onSurfaceVariant
-            )
-            Spacer(Modifier.width(2.dp))
-            KissaTrackOverflowMenu(
-                isFavorite = isFavorite,
-                onToggleFavorite = onToggleFavorite,
-                onAddToPlaylist = onAddToPlaylist
-            )
-        }
-        KissaLedgerDivider()
-    }
-}
-
-@Composable
-private fun SearchLoadingCard(message: String) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerLow)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        CircularProgressIndicator(
-            color = colors.primary,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = message,
-            style = typo.body,
-            color = colors.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun SearchPromptCard(
-    message: String,
-    actionLabel: String,
-    onAction: () -> Unit
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .padding(14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = message,
-            style = typo.body.copy(fontSize = 12.sp),
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.primary)
-                .clickable(onClick = onAction)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = actionLabel,
-                style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
-                color = colors.onPrimary
-            )
-        }
-    }
-}
-
-@Composable
-private fun SearchRadioResultRow(
-    track: Track,
-    isActive: Boolean,
-    resolveCoverResId: (String?) -> Int,
-    onSpin: () -> Unit
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isActive) Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primaryContainer.copy(alpha = 0.32f))
-                    else Modifier
-                )
-                .clickable(onClick = onSpin)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-            ) {
-                TrackCoverImage(
-                    track = track,
-                    resolveCoverResId = resolveCoverResId,
-                    contentDescription = track.title,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
-                    color = if (isActive) colors.primary else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "LIVE · FLAC",
-                style = typo.monoMicro,
-                color = colors.primary,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.12f))
-                    .clickable(onClick = onSpin),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Tune radio station",
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        KissaLedgerDivider()
-    }
-}
-
-@Composable
-private fun SearchCatalogResultRow(
-    track: Track,
-    metaLabel: String,
-    isSaved: Boolean,
-    isActive: Boolean,
-    showOfflineAction: Boolean,
-    isCachedOffline: Boolean,
-    isDownloadingOffline: Boolean,
-    resolveCoverResId: (String?) -> Int,
-    onSaveToggle: () -> Unit,
-    onOfflineToggle: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onSpin: () -> Unit
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isActive) Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primaryContainer.copy(alpha = 0.32f))
-                    else Modifier
-                )
-                .clickable(onClick = onSpin)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-            ) {
-                TrackCoverImage(
-                    track = track,
-                    resolveCoverResId = resolveCoverResId,
-                    contentDescription = track.album,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(colors.inverseSurface.copy(alpha = 0.48f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Now playing",
-                            tint = colors.primaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = typo.ledgerTitle,
-                    color = if (isActive) colors.primary else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${track.artist} · ${track.album}",
-                    style = typo.body.copy(fontSize = 12.sp),
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = metaLabel,
-                    style = typo.monoMicro,
-                    color = if (isCachedOffline || track.sourceType == SourceType.ARCHIVE_ORG) colors.primary else colors.outline,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(Modifier.width(2.dp))
-
-            if (showOfflineAction) {
-                KissaOfflineActionButton(
-                    isCachedOffline = isCachedOffline,
-                    isDownloadingOffline = isDownloadingOffline,
-                    onClick = onOfflineToggle
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSaved) colors.primaryContainer.copy(alpha = 0.8f) else Color.Transparent)
-                        .clickable(onClick = onSaveToggle),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
-                        contentDescription = if (isSaved) "Remove from crate" else "Save to crate",
-                        tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            KissaTrackOverflowMenu(
-                isFavorite = false,
-                onAddToPlaylist = onAddToPlaylist,
-                isSavedToCrate = isSaved,
-                onToggleSaveToCrate = onSaveToggle,
-                offlineActionLabel = if (showOfflineAction) {
-                    when {
-                        isDownloadingOffline -> "Stop download"
-                        isCachedOffline -> "Remove offline file"
-                        else -> "Download offline"
-                    }
-                } else null,
-                onToggleOffline = if (showOfflineAction) onOfflineToggle else null
-            )
-        }
-        KissaLedgerDivider()
     }
 }

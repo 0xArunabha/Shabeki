@@ -67,14 +67,31 @@ class ArchiveOrgProvider(
 
         val tracks = executeArchiveSearch(
             rawLucasQuery = lucene,
-            maxItems = 6,
-            tracksPerItem = 5,
-            totalLimit = 24
+            maxItems = 8,
+            tracksPerItem = Int.MAX_VALUE,
+            totalLimit = 120
         )
         if (tracks.isNotEmpty()) {
             searchCache[cacheKey] = tracks
         }
         tracks
+    }
+
+    suspend fun loadFullAlbum(identifier: String): Result<List<Track>> = withContext(Dispatchers.IO) {
+        val doc = ArchiveSearchDoc(
+            identifier = identifier,
+            title = identifier,
+            creator = "Archive Artist",
+            yearLabel = "ARCHIVE"
+        )
+        val cached = metadataCache[identifier]
+        if (!cached.isNullOrEmpty()) return@withContext Result.success(cached)
+        executePoliteHttpGet(httpClient, "https://archive.org/metadata/$identifier", "Archive.org")
+            .mapCatching { body ->
+                val tracks = parseArchiveMetadataJson(doc, JSONObject(body))
+                if (tracks.isNotEmpty()) metadataCache[identifier] = tracks
+                tracks
+            }
     }
 
     private suspend fun executeArchiveSearch(
@@ -229,6 +246,7 @@ class ArchiveOrgProvider(
                     sourceType = SourceType.ARCHIVE_ORG,
                     mediaUri = streamUrl,
                     artworkUri = artworkUrl,
+                    folderName = doc.identifier,
                     codecLabel = bitTag,
                     formatShort = bitTag,
                     yearLabel = doc.yearLabel,

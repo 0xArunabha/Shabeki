@@ -10,6 +10,8 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.os.Build
 import com.kissa.player.data.model.AcousticsState
+import com.kissa.player.data.model.ReplayGainInfo
+import com.kissa.player.data.model.ReplayGainMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +25,10 @@ class AcousticsEngine(private val context: Context) {
     private var currentSessionId: Int = 0
     private var currentSourceSampleRateHz: Int = 0
     private var currentSourceBitDepth: Int? = null
+    private var currentReplayGainInfo: ReplayGainInfo? = null
+
+    val replayGainProcessor = ReplayGainAudioProcessor()
+    val vinylCrackleProcessor = VinylCrackleAudioProcessor()
 
     private val _state = MutableStateFlow(AcousticsState())
     val state: StateFlow<AcousticsState> = _state.asStateFlow()
@@ -129,6 +135,44 @@ class AcousticsEngine(private val context: Context) {
                 mixerBehaviorLabel = mixerLabel
             )
         }
+        recomputeReplayGain()
+        syncVinylCrackleProcessor()
+    }
+
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        _state.update { it.copy(replayGainMode = mode) }
+        recomputeReplayGain()
+    }
+
+    fun setVinylCrackle(enabled: Boolean, volume: Float) {
+        val clampedVol = volume.coerceIn(0f, 1f)
+        _state.update { it.copy(vinylCrackleEnabled = enabled, vinylCrackleVolume = clampedVol) }
+        syncVinylCrackleProcessor()
+    }
+
+    private fun syncVinylCrackleProcessor() {
+        val st = _state.value
+        vinylCrackleProcessor.enabled = st.vinylCrackleEnabled
+        vinylCrackleProcessor.crackleVolume = st.vinylCrackleVolume
+        vinylCrackleProcessor.bitPerfectBypass = st.usbBitPerfectActive
+    }
+
+    fun updateActiveTrackReplayGain(info: ReplayGainInfo?) {
+        currentReplayGainInfo = info
+        recomputeReplayGain()
+    }
+
+    private fun recomputeReplayGain() {
+        val st = _state.value
+        val effectiveMode = if (st.usbBitPerfectActive) ReplayGainMode.OFF else st.replayGainMode
+        val scalar = ReplayGainTagParser.computeScalar(currentReplayGainInfo, effectiveMode)
+        replayGainProcessor.gainScalar = scalar
+        val activeDb = when (effectiveMode) {
+            ReplayGainMode.OFF -> null
+            ReplayGainMode.TRACK -> currentReplayGainInfo?.trackGainDb ?: currentReplayGainInfo?.albumGainDb
+            ReplayGainMode.ALBUM -> currentReplayGainInfo?.albumGainDb ?: currentReplayGainInfo?.trackGainDb
+        }
+        _state.update { it.copy(replayGainAppliedDb = activeDb) }
     }
 
     fun setUsbBitPerfectEnabled(enabled: Boolean) {

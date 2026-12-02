@@ -49,5 +49,4 @@ phone-to-phone transfer does carry the books.
 
 ## Licences
 
-No licence has been chosen for the code yet. The bundled fonts are under the SIL Open Font
-License 1.1; see [app/src/main/assets/licenses](app/src/main/assets/licenses).
+No licence has been chosen for the code yet. The bundled fonts (Newsreader, IBM Plex Sans, Space Mono, Noto Serif Bengali, and Hind Siliguri) are under the SIL Open Font License 1.1; see [app/src/main/assets/licenses](app/src/main/assets/licenses).

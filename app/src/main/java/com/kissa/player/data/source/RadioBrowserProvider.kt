@@ -1,0 +1,156 @@
+package com.kissa.player.data.source
+
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+data class RadioSearchResult(
+    val tracks: List<Track> = emptyList(),
+    val errorMessage: String? = null
+)
+
+/**
+ * Community-maintained Internet Radio directory backed by Radio Browser API.
+ * Uses polite Shabeki User-Agent, safe mirror fallback, and non-blocking station click registration.
+ */
+class RadioBrowserProvider(
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+) : MusicProvider {
+
+    override val sourceType: SourceType = SourceType.RADIO
+
+    private val searchCache = ConcurrentHashMap<String, RadioSearchResult>()
+
+    override suspend fun loadCatalog(): List<Track> = loadTopStations().tracks
+
+    suspend fun loadTopStations(limit: Int = 24): RadioSearchResult = withContext(Dispatchers.IO) {
+        searchCache[TOP_KEY]?.let { return@withContext it }
+        val result = queryMirrors("/json/stations/topvote/$limit")
+        if (result.errorMessage == null && result.tracks.isNotEmpty()) {
+            searchCache[TOP_KEY] = result
+        }
+        result
+    }
+
+    override suspend fun search(query: String): List<Track> = searchWithResult(query).tracks
+
+    suspend fun searchWithResult(query: String, limit: Int = 25): RadioSearchResult = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext loadTopStations(limit)
+        val cacheKey = clean.lowercase(Locale.ROOT)
+        searchCache[cacheKey]?.let { return@withContext it }
+
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val path = "/json/stations/search?name=$encoded&tagList=$encoded&hidebroken=true&order=votes&reverse=true&limit=$limit"
+        val res = queryMirrors(path)
+        if (res.errorMessage == null && res.tracks.isNotEmpty()) {
+            searchCache[cacheKey] = res
+        }
+        res
+    }
+
+    suspend fun registerStationClick(stationUuid: String) {
+        if (stationUuid.isBlank()) return
+        executePoliteHttpGet(
+            httpClient = httpClient,
+            url = "${MIRROR_HOSTS.first()}/json/url/$stationUuid",
+            sourceName = "Radio Browser"
+        )
+    }
+
+    private suspend fun queryMirrors(pathAndQuery: String): RadioSearchResult {
+        var lastError: String? = null
+        for (host in MIRROR_HOSTS) {
+            val res = executePoliteHttpGet(httpClient, "$host$pathAndQuery", "Radio Browser")
+            val body = res.getOrNull()
+            if (body != null) {
+                val parsed = runCatching { parseStationsJson(JSONArray(body)) }
+                if (parsed.isSuccess) {
+                    return RadioSearchResult(tracks = parsed.getOrThrow())
+                } else {
+                    lastError = "Radio Browser returned unreadable station data"
+                }
+            } else {
+                lastError = res.exceptionOrNull()?.message
+            }
+        }
+        return RadioSearchResult(errorMessage = lastError ?: "Radio Browser unavailable")
+    }
+
+    companion object {
+        private const val TOP_KEY = "__radio_browser_top__"
+        private val MIRROR_HOSTS = listOf(
+            "https://de1.api.radio-browser.info",
+            "https://fr1.api.radio-browser.info"
+        )
+
+        fun parseStationsJson(arr: JSONArray): List<Track> {
+            val out = mutableListOf<Track>()
+            val seenUrls = HashSet<String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.has("hls") && obj.optInt("hls", 0) == 1) continue
+                if (obj.has("lastcheckok") && obj.optInt("lastcheckok", 1) == 0) continue
+
+                val uuid = obj.optString("stationuuid").trim().ifBlank { "idx_$i" }
+                val name = obj.optString("name").trim().takeIf { it.isNotBlank() } ?: continue
+                val streamUrl = obj.optString("url_resolved").trim()
+                    .ifBlank { obj.optString("url").trim() }
+                if (!streamUrl.startsWith("http://", true) && !streamUrl.startsWith("https://", true)) continue
+                if (!seenUrls.add(streamUrl)) continue
+
+                val codec = obj.optString("codec").trim().uppercase(Locale.ROOT).ifBlank { "STREAM" }
+                val bitrate = obj.optInt("bitrate", 0)
+                val country = obj.optString("country").trim()
+                val tags = obj.optString("tags").trim()
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .take(3)
+                    .joinToString(" · ")
+                val favicon = obj.optString("favicon").trim()
+                    .takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+
+                val codecLabel = if (bitrate > 0) "$codec · ${bitrate} KBPS" else "$codec LIVE"
+                val subline = listOfNotNull(
+                    tags.takeIf { it.isNotBlank() },
+                    country.takeIf { it.isNotBlank() }
+                ).joinToString(" · ").ifBlank { "Community Internet Radio" }
+
+                out += Track(
+                    id = "rb_$uuid",
+                    title = name,
+                    artist = subline,
+                    album = country.ifBlank { "Radio Browser" },
+                    catalogNumber = "RB-${uuid.take(6).uppercase(Locale.ROOT)}",
+                    sideCode = codec.take(4),
+                    durationMs = 0L,
+                    sourceType = SourceType.RADIO,
+                    mediaUri = streamUrl,
+                    artworkUri = favicon,
+                    codecLabel = codecLabel,
+                    formatShort = if (codec == "FLAC") "FLAC LIVE" else codec,
+                    yearLabel = country.ifBlank { "RADIO" },
+                    linerNote = buildString {
+                        append("Radio Browser live directory")
+                        if (tags.isNotBlank()) append(" · Tags: $tags")
+                        if (bitrate > 0) append(" · $bitrate kbps")
+                    },
+                    isLiveStream = true,
+                    streamChannelId = null
+                )
+            }
+            return out
+        }
+    }
+}

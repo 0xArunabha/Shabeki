@@ -1,7 +1,9 @@
 package com.kissa.player.data.lyrics
 
 import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.LyricsResult
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.SHABEKI_USER_AGENT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -18,9 +20,9 @@ class LyricsRepository(
         .readTimeout(12, TimeUnit.SECONDS)
         .build()
 ) {
-    private val cache = ConcurrentHashMap<String, List<LyricLine>>()
+    private val cache = ConcurrentHashMap<String, LyricsResult>()
 
-    suspend fun getLyricsForTrack(track: Track): List<LyricLine> {
+    suspend fun getLyricsResultForTrack(track: Track): LyricsResult {
         cache[track.id]?.let { return it }
 
         // Try sidecar .lrc file first for local tracks
@@ -30,21 +32,25 @@ class LyricsRepository(
             if (lrcFile.exists()) {
                 runCatching { parseLrc(lrcFile.readText()) }.getOrNull()
                     ?.takeIf { it.isNotEmpty() }
-                    ?.let {
-                        cache[track.id] = it
-                        return it
+                    ?.let { lines ->
+                        val res = LyricsResult(lines = lines, isSynced = true, sourceLabel = "Sidecar .lrc")
+                        cache[track.id] = res
+                        return res
                     }
             }
         }
 
         val remote = fetchFromLrcLib(track)
-        if (remote.isNotEmpty()) {
+        if (remote.lines.isNotEmpty()) {
             cache[track.id] = remote
         }
         return remote
     }
 
-    private suspend fun fetchFromLrcLib(track: Track): List<LyricLine> = withContext(Dispatchers.IO) {
+    suspend fun getLyricsForTrack(track: Track): List<LyricLine> =
+        getLyricsResultForTrack(track).lines
+
+    private suspend fun fetchFromLrcLib(track: Track): LyricsResult = withContext(Dispatchers.IO) {
         runCatching {
             val cleanArtist = track.artist.substringBefore("·").trim()
             val cleanTitle = track.title.substringBefore("(").trim()
@@ -58,30 +64,39 @@ class LyricsRepository(
 
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "ShabekiPlayer/1.0.0")
+                .header("User-Agent", SHABEKI_USER_AGENT)
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                val json = JSONObject(resp.body?.string() ?: return@withContext emptyList())
-                val synced = json.optString("syncedLyrics")
-                if (synced.isNotBlank()) {
-                    parseLrc(synced)
-                } else {
-                    val plain = json.optString("plainLyrics")
-                    if (plain.isNotBlank()) {
-                        plain.lines().filter { it.isNotBlank() }.mapIndexed { idx, line ->
-                            LyricLine(timeMs = idx * 4500L, text = line.trim())
-                        }
-                    } else {
-                        emptyList()
-                    }
-                }
+                if (!resp.isSuccessful) return@withContext LyricsResult()
+                val body = resp.body?.string() ?: return@withContext LyricsResult()
+                parseLrcLibJson(JSONObject(body))
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(LyricsResult())
     }
 
     companion object {
+        fun parseLrcLibJson(json: JSONObject): LyricsResult {
+            val synced = json.optString("syncedLyrics")
+            if (synced.isNotBlank()) {
+                val parsedSynced = parseLrc(synced)
+                if (parsedSynced.isNotEmpty()) {
+                    return LyricsResult(lines = parsedSynced, isSynced = true, sourceLabel = "LRCLIB Synced")
+                }
+            }
+            val plain = json.optString("plainLyrics")
+            if (plain.isNotBlank()) {
+                val plainLines = plain.lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { LyricLine(timeMs = -1L, text = it) }
+                if (plainLines.isNotEmpty()) {
+                    return LyricsResult(lines = plainLines, isSynced = false, sourceLabel = "LRCLIB Plain")
+                }
+            }
+            return LyricsResult()
+        }
+
         fun parseLrc(lrcContent: String): List<LyricLine> {
             val regex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)""")
             val lines = mutableListOf<LyricLine>()

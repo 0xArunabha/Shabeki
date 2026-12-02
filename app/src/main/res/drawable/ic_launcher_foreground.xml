@@ -39,7 +39,7 @@
     <path
         android:fillColor="#F4EFE6"
         android:pathData="M54,41.5a12.5,12.5 0 1,0 0.01,0z" />
-    <!-- Terracotta Sabeki kiln seal ring -->
+    <!-- Terracotta Shabeki kiln seal ring -->
     <path
         android:fillColor="#A43C21"
         android:pathData="M54,47.5a6.5,6.5 0 1,0 0.01,0z" />

@@ -2,11 +2,13 @@ package com.kissa.player.data.source
 
 import com.kissa.player.data.model.BlockKind
 import com.kissa.player.data.model.BookChapter
+import com.kissa.player.data.model.BookImage
 import com.kissa.player.data.model.TextEmphasis
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.ZipInputStream
@@ -21,17 +23,30 @@ object EpubTextParser {
     data class ParsedBookContent(
         val title: String?,
         val author: String?,
-        val chapters: List<BookChapter>
+        val chapters: List<BookChapter>,
+        val coverImagePath: String? = null,
+        val totalWords: Int = chapters.sumOf { countChapterWords(it) }
     )
 
     private const val MAX_EPUB_IN_MEMORY_BYTES = 24 * 1024 * 1024
     private const val MAX_EPUB_ENTRY_BYTES = 8 * 1024 * 1024
+    private const val MAX_IMAGE_ENTRY_BYTES = 16 * 1024 * 1024
+    private const val MONOLITHIC_CHAPTER_MAX_WORDS = 12_000
     internal const val TRUNCATED_CHAPTER_TITLE = "Not all of this book loaded"
+    private val WHITESPACE_SPLIT = Regex("\\s+")
 
-    private class ZipContent(val entries: Map<String, ByteArray>, val truncated: Boolean)
+    private class ZipContent(
+        val entries: Map<String, ByteArray>,
+        val images: Map<String, BookImage>,
+        val truncated: Boolean
+    )
 
-    fun parseEpub(input: InputStream, fallbackTitle: String = "Untitled Book"): ParsedBookContent {
-        val zip = readZipEntries(input)
+    fun parseEpub(
+        input: InputStream,
+        fallbackTitle: String = "Untitled Book",
+        imageExtractor: ((zipPath: String, stream: InputStream) -> BookImage?)? = null
+    ): ParsedBookContent {
+        val zip = readZipEntries(input, imageExtractor)
         val entries = zip.entries
         if (entries.isEmpty()) {
             return ParsedBookContent(fallbackTitle, null, emptyList())
@@ -49,9 +64,16 @@ object EpubTextParser {
                 .filter { it.key.endsWith(".xhtml", true) || it.key.endsWith(".html", true) || it.key.endsWith(".htm", true) }
                 .sortedBy { it.key }
                 .mapIndexedNotNull { idx, (name, bytes) ->
-                    htmlToChapter(idx, bytes.toString(Charsets.UTF_8), name.substringAfterLast('/'))
+                    htmlToChapter(
+                        index = idx,
+                        html = bytes.toString(Charsets.UTF_8),
+                        fallbackTitle = name.substringAfterLast('/'),
+                        chapterDir = name.substringBeforeLast('/', ""),
+                        extractedImages = zip.images
+                    )
                 }
-            return ParsedBookContent(fallbackTitle, null, htmlFallback)
+            val normalizedChapters = splitOversizedChapters(htmlFallback)
+            return ParsedBookContent(fallbackTitle, null, normalizedChapters)
         }
 
         val opfDoc = runCatching {
@@ -64,8 +86,10 @@ object EpubTextParser {
         val author = firstTextByLocalName(opfDoc.documentElement, "creator")?.takeIf { it.isNotBlank() }
 
         val manifestHrefById = HashMap<String, String>()
+        val manifestTypeById = HashMap<String, String>()
         var ncxHref: String? = null
         var navHref: String? = null
+        var opfCoverZipPath: String? = null
         val itemNodes = opfDoc.getElementsByTagNameNS("*", "item")
         val fallbackItemNodes = if (itemNodes.length == 0) opfDoc.getElementsByTagName("item") else itemNodes
         for (i in 0 until fallbackItemNodes.length) {
@@ -74,19 +98,50 @@ object EpubTextParser {
             val href = decodeHref(el.getAttribute("href"))
             val mediaType = el.getAttribute("media-type")
             if (id.isNotBlank() && href.isNotBlank()) {
-                val resolved = resolveRelativePath(opfDir, href)
+                val resolved = normalizeZipPath(resolveRelativePath(opfDir, href))
                 manifestHrefById[id] = resolved
+                manifestTypeById[id] = mediaType
                 if (mediaType.contains("dtbncx", ignoreCase = true) || href.endsWith(".ncx", true)) {
                     ncxHref = resolved
                 }
-                if (el.getAttribute("properties").split(' ').contains("nav")) {
+                val props = el.getAttribute("properties").split(WHITESPACE_SPLIT)
+                if ("nav" in props) {
                     navHref = resolved
+                }
+                if ("cover-image" in props && mediaType.startsWith("image/", ignoreCase = true)) {
+                    opfCoverZipPath = resolved
                 }
             }
         }
 
+        if (opfCoverZipPath == null) {
+            val metaNodes = opfDoc.getElementsByTagNameNS("*", "meta")
+            val fallbackMeta = if (metaNodes.length == 0) opfDoc.getElementsByTagName("meta") else metaNodes
+            for (i in 0 until fallbackMeta.length) {
+                val el = fallbackMeta.item(i) as? Element ?: continue
+                if (el.getAttribute("name").equals("cover", ignoreCase = true)) {
+                    val coverId = el.getAttribute("content")
+                    val candidate = manifestHrefById[coverId]
+                    if (candidate != null && isImageEntry(candidate)) {
+                        opfCoverZipPath = candidate
+                        break
+                    }
+                }
+            }
+        }
+        if (opfCoverZipPath == null) {
+            val fallbackCoverId = manifestHrefById.entries.firstOrNull { (id, path) ->
+                (id.equals("cover", ignoreCase = true) || id.equals("cover-image", ignoreCase = true)) &&
+                    (manifestTypeById[id]?.startsWith("image/", ignoreCase = true) == true || isImageEntry(path))
+            }?.value
+            opfCoverZipPath = fallbackCoverId ?: zip.images.keys.firstOrNull { path ->
+                val base = path.substringAfterLast('/').substringBeforeLast('.')
+                base.equals("cover", ignoreCase = true)
+            }
+        }
+
         val ncxTitles = ncxHref?.let { entries[normalizeZipPath(it)] }?.let {
-            parseNcxTitles(it, opfDir)
+            parseNcxTitles(it, ncxHref!!.substringBeforeLast('/', ""))
         }.orEmpty()
         // EPUB 3 books may list their contents only in a navigation document.
         val tocTitlesByPath = ncxTitles.ifEmpty {
@@ -116,7 +171,9 @@ object EpubTextParser {
                 index = chapterIdx,
                 html = bytes.toString(Charsets.UTF_8),
                 fallbackTitle = tocTitle ?: "Section ${chapterIdx + 1}",
-                preferredTitle = tocTitle
+                preferredTitle = tocTitle,
+                chapterDir = cleanPath.substringBeforeLast('/', ""),
+                extractedImages = zip.images
             )
             if (parsed != null && parsed.bodyParagraphs.isNotEmpty()) {
                 rawChapters += parsed
@@ -124,7 +181,7 @@ object EpubTextParser {
             }
         }
 
-        var finalChapters = coalescePageScannedChapters(rawChapters)
+        var finalChapters = splitOversizedChapters(coalescePageScannedChapters(rawChapters))
         if (zip.truncated) {
             finalChapters = finalChapters + BookChapter(
                 index = finalChapters.size,
@@ -135,10 +192,17 @@ object EpubTextParser {
             )
         }
 
+        val resolvedCoverPath = opfCoverZipPath?.let { findExtractedImage(it, zip.images)?.path }
+            ?: rawChapters.firstOrNull { ch ->
+                ch.images.isNotEmpty() && ch.bodyParagraphs.count { p -> p.isNotBlank() } <= 2 &&
+                    (ch.title.contains("cover", ignoreCase = true) || rawChapters.firstOrNull() === ch)
+            }?.images?.values?.firstOrNull()?.path
+
         return ParsedBookContent(
             title = title,
             author = author,
-            chapters = finalChapters
+            chapters = finalChapters,
+            coverImagePath = resolvedCoverPath
         )
     }
 
@@ -160,6 +224,7 @@ object EpubTextParser {
         var kinds = HashMap<Int, BlockKind>()
         var emphasis = HashMap<Int, List<TextEmphasis>>()
         var breaks = HashSet<Int>()
+        var images = HashMap<Int, BookImage>()
 
         for (ch in rawChapters) {
             if (currentTitle == null) {
@@ -170,8 +235,9 @@ object EpubTextParser {
             ch.kinds.forEach { (i, kind) -> kinds[i + shift] = kind }
             ch.emphasis.forEach { (i, runs) -> emphasis[i + shift] = runs }
             ch.sceneBreaks.forEach { breaks.add(it + shift) }
+            ch.images.forEach { (i, img) -> images[i + shift] = img }
             currentParas.addAll(ch.bodyParagraphs)
-            currentWords += ch.bodyParagraphs.sumOf { p -> p.split(Regex("\\s+")).size }
+            currentWords += countChapterWords(ch)
             pagesInBatch++
             if (pagesInBatch >= 15 || currentWords >= 3200) {
                 val idx = grouped.size
@@ -181,11 +247,13 @@ object EpubTextParser {
                     bodyParagraphs = currentParas,
                     kinds = kinds,
                     emphasis = emphasis,
-                    sceneBreaks = breaks
+                    sceneBreaks = breaks,
+                    images = images
                 )
                 kinds = HashMap()
                 emphasis = HashMap()
                 breaks = HashSet()
+                images = HashMap()
                 currentParas = mutableListOf()
                 currentWords = 0
                 pagesInBatch = 0
@@ -200,10 +268,85 @@ object EpubTextParser {
                 bodyParagraphs = currentParas,
                 kinds = kinds,
                 emphasis = emphasis,
-                sceneBreaks = breaks
+                sceneBreaks = breaks,
+                images = images
             )
         }
         return grouped
+    }
+
+    /** Splits giant monolithic spine items so a 1,000-page single-HTML book opens without delay. */
+    private fun splitOversizedChapters(chapters: List<BookChapter>): List<BookChapter> {
+        val needsSplit = chapters.any { countChapterWords(it) > MONOLITHIC_CHAPTER_MAX_WORDS }
+        if (!needsSplit) return chapters
+
+        val out = mutableListOf<BookChapter>()
+        chapters.forEach { ch ->
+            if (countChapterWords(ch) <= MONOLITHIC_CHAPTER_MAX_WORDS) {
+                out += ch.copy(index = out.size)
+                return@forEach
+            }
+            var batch = mutableListOf<String>()
+            var kinds = HashMap<Int, BlockKind>()
+            var emphasis = HashMap<Int, List<TextEmphasis>>()
+            var breaks = HashSet<Int>()
+            var images = HashMap<Int, BookImage>()
+            var words = 0
+            var part = 1
+
+            fun flushBatch() {
+                if (batch.isEmpty()) return
+                val suffix = if (part == 1) "" else " (Part $part)"
+                out += BookChapter(
+                    index = out.size,
+                    title = "${ch.title}$suffix",
+                    bodyParagraphs = batch,
+                    kinds = kinds,
+                    emphasis = emphasis,
+                    sceneBreaks = breaks,
+                    images = images
+                )
+                part++
+                batch = mutableListOf()
+                kinds = HashMap()
+                emphasis = HashMap()
+                breaks = HashSet()
+                images = HashMap()
+                words = 0
+            }
+
+            ch.bodyParagraphs.forEachIndexed { oldIdx, p ->
+                val newIdx = batch.size
+                batch += p
+                ch.kinds[oldIdx]?.let { kinds[newIdx] = it }
+                ch.emphasis[oldIdx]?.let { emphasis[newIdx] = it }
+                if (oldIdx in ch.sceneBreaks) breaks += newIdx
+                ch.images[oldIdx]?.let { images[newIdx] = it }
+                words += countWords(p)
+                if (words >= 3200) flushBatch()
+            }
+            flushBatch()
+        }
+        return out
+    }
+
+    private fun countChapterWords(chapter: BookChapter): Int =
+        chapter.bodyParagraphs.indices.sumOf { idx ->
+            if (chapter.kinds[idx] == BlockKind.IMAGE) 0 else countWords(chapter.bodyParagraphs[idx])
+        }
+
+    private fun countWords(text: String): Int {
+        var count = 0
+        var inWord = false
+        for (ch in text) {
+            if (ch.isWhitespace()) {
+                inWord = false
+            } else if (!inWord) {
+                inWord = true
+                count++
+            }
+        }
+        return count
     }
 
     fun parsePlainTextBook(rawText: String, fallbackTitle: String = "Full Text"): ParsedBookContent {
@@ -360,9 +503,37 @@ object EpubTextParser {
         return out
     }
 
-    /** Reads text entries without ever holding more than the size limits in memory. */
-    private fun readZipEntries(input: InputStream): ZipContent {
+    private class BoundedZipEntryStream(
+        private val inner: InputStream,
+        private var remaining: Long
+    ) : FilterInputStream(inner) {
+        override fun read(): Int {
+            if (remaining <= 0L) return -1
+            val b = inner.read()
+            if (b >= 0) remaining--
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0L) return -1
+            val toRead = minOf(len.toLong(), remaining).toInt()
+            val n = inner.read(b, off, toRead)
+            if (n > 0) remaining -= n
+            return n
+        }
+
+        override fun close() {
+            // Leave underlying ZipInputStream open so caller advances nextEntry cleanly.
+        }
+    }
+
+    /** Reads text entries into memory within strict bounds and streams images out directly. */
+    private fun readZipEntries(
+        input: InputStream,
+        imageExtractor: ((zipPath: String, stream: InputStream) -> BookImage?)?
+    ): ZipContent {
         val map = LinkedHashMap<String, ByteArray>()
+        val images = LinkedHashMap<String, BookImage>()
         var totalBytes = 0
         var truncated = false
         ZipInputStream(input).use { zis ->
@@ -370,14 +541,26 @@ object EpubTextParser {
             while (entry != null) {
                 if (!entry.isDirectory) {
                     val norm = normalizeZipPath(entry.name)
-                    if (isRelevantEpubEntry(norm)) {
-                        val limit = minOf(MAX_EPUB_ENTRY_BYTES, MAX_EPUB_IN_MEMORY_BYTES - totalBytes)
-                        val bytes = readAtMost(zis, limit)
-                        if (bytes == null) {
-                            truncated = true
-                        } else {
-                            totalBytes += bytes.size
-                            map[norm] = bytes
+                    when {
+                        isRelevantEpubEntry(norm) -> {
+                            val limit = minOf(MAX_EPUB_ENTRY_BYTES, MAX_EPUB_IN_MEMORY_BYTES - totalBytes)
+                            val bytes = readAtMost(zis, limit)
+                            if (bytes == null) {
+                                truncated = true
+                            } else {
+                                totalBytes += bytes.size
+                                map[norm] = bytes
+                            }
+                        }
+                        isImageEntry(norm) -> {
+                            if (imageExtractor != null) {
+                                val bounded = BoundedZipEntryStream(zis, MAX_IMAGE_ENTRY_BYTES.toLong())
+                                runCatching { imageExtractor(norm, bounded) }.getOrNull()?.let { img ->
+                                    images[norm] = img
+                                }
+                            } else {
+                                images[norm] = BookImage(path = norm)
+                            }
                         }
                     }
                 }
@@ -385,7 +568,7 @@ object EpubTextParser {
                 entry = zis.nextEntry
             }
         }
-        return ZipContent(map, truncated)
+        return ZipContent(map, images, truncated)
     }
 
     /** The whole stream, or null if it is longer than [limit] bytes. */
@@ -409,6 +592,22 @@ object EpubTextParser {
             lower.endsWith(".html") ||
             lower.endsWith(".htm") ||
             lower.endsWith(".xml")
+    }
+
+    private fun isImageEntry(path: String): Boolean {
+        val lower = path.lowercase()
+        return lower.endsWith(".jpg") ||
+            lower.endsWith(".jpeg") ||
+            lower.endsWith(".png") ||
+            lower.endsWith(".webp") ||
+            lower.endsWith(".gif")
+    }
+
+    private fun findExtractedImage(zipPath: String, images: Map<String, BookImage>): BookImage? {
+        val norm = normalizeZipPath(zipPath)
+        images[norm]?.let { return it }
+        val fileName = norm.substringAfterLast('/')
+        return images.entries.firstOrNull { (k, _) -> k.substringAfterLast('/') == fileName }?.value
     }
 
     private fun findOpfPath(entries: Map<String, ByteArray>): String? {
@@ -464,14 +663,19 @@ object EpubTextParser {
         val text: String,
         val kind: BlockKind,
         val emphasis: List<TextEmphasis>,
-        val sceneBreakBefore: Boolean
+        val sceneBreakBefore: Boolean,
+        val image: BookImage? = null
     )
 
     /**
-     * Walks the markup once, keeping headings, quotations, line breaks, italics, bold
-     * and scene breaks. Inline tags add no space, so "<i>word</i>," stays "word,".
+     * Walks the markup once, keeping headings, quotations, line breaks, italics, bold,
+     * images and scene breaks. Inline tags add no space, so "<i>word</i>," stays "word,".
      */
-    private fun htmlToBlocks(html: String): List<HtmlBlock> {
+    private fun htmlToBlocks(
+        html: String,
+        chapterDir: String = "",
+        extractedImages: Map<String, BookImage> = emptyMap()
+    ): List<HtmlBlock> {
         var source = html.replace(COMMENT_REGEX, "")
         DROPPED_SECTIONS.forEach { source = source.replace(it, "") }
 
@@ -557,8 +761,31 @@ object EpubTextParser {
             }
             val closing = token.groups[1]?.value == "/"
             val selfClosing = token.groups[4]?.value == "/"
+            val attrs = token.groups[3]?.value.orEmpty()
             val step = if (closing) -1 else if (selfClosing) 0 else 1
             when (name) {
+                "img", "image" -> if (!closing) {
+                    val rawSrc = extractAttr(attrs, "src")
+                        ?: extractAttr(attrs, "href")
+                        ?: extractAttr(attrs, "xlink:href")
+                    val decodedSrc = rawSrc?.let(::decodeHtmlEntities)?.let(::decodeHref)?.substringBefore('#')
+                    if (!decodedSrc.isNullOrBlank() && extractedImages.isNotEmpty()) {
+                        val resolved = resolveRelativePath(chapterDir, decodedSrc)
+                        val found = findExtractedImage(resolved, extractedImages)
+                        if (found != null) {
+                            flush()
+                            val alt = extractAttr(attrs, "alt")?.let(::decodeHtmlEntities)?.trim().orEmpty()
+                            blocks += HtmlBlock(
+                                text = alt,
+                                kind = BlockKind.IMAGE,
+                                emphasis = emptyList(),
+                                sceneBreakBefore = pendingBreak && blocks.isNotEmpty(),
+                                image = found.copy(altText = alt)
+                            )
+                            pendingBreak = false
+                        }
+                    }
+                }
                 "br" -> lineBreak()
                 "hr" -> {
                     flush()
@@ -579,13 +806,23 @@ object EpubTextParser {
         return blocks
     }
 
+    private fun extractAttr(attrs: String, attrName: String): String? {
+        if (attrs.isBlank()) return null
+        val escaped = Regex.escape(attrName)
+        val regex = Regex("""(?:^|\s)$escaped\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", RegexOption.IGNORE_CASE)
+        val m = regex.find(attrs) ?: return null
+        return m.groupValues[1].ifEmpty { m.groupValues[2].ifEmpty { m.groupValues[3] } }
+    }
+
     private fun htmlToChapter(
         index: Int,
         html: String,
         fallbackTitle: String,
-        preferredTitle: String? = null
+        preferredTitle: String? = null,
+        chapterDir: String = "",
+        extractedImages: Map<String, BookImage> = emptyMap()
     ): BookChapter? {
-        val blocks = htmlToBlocks(html)
+        val blocks = htmlToBlocks(html, chapterDir, extractedImages)
         if (blocks.isEmpty()) return null
 
         val extractedHeading = blocks.firstOrNull { it.kind == BlockKind.HEADING }
@@ -597,6 +834,7 @@ object EpubTextParser {
         val kinds = HashMap<Int, BlockKind>()
         val emphasis = HashMap<Int, List<TextEmphasis>>()
         val breaks = HashSet<Int>()
+        val images = HashMap<Int, BookImage>()
         blocks.forEachIndexed { i, block ->
             val echoesTitle = i == 0 && block.kind == BlockKind.HEADING &&
                 block.text.replace('\n', ' ').equals(resolvedTitle.trim(), ignoreCase = true)
@@ -604,6 +842,7 @@ object EpubTextParser {
             if (kind != BlockKind.BODY) kinds[i] = kind
             if (block.emphasis.isNotEmpty()) emphasis[i] = block.emphasis
             if (block.sceneBreakBefore) breaks += i
+            if (block.image != null) images[i] = block.image
         }
         return BookChapter(
             index = index,
@@ -611,7 +850,8 @@ object EpubTextParser {
             bodyParagraphs = blocks.map { it.text },
             kinds = kinds,
             emphasis = emphasis,
-            sceneBreaks = breaks
+            sceneBreaks = breaks,
+            images = images
         )
     }
 
@@ -691,10 +931,18 @@ object EpubTextParser {
         return if (baseDir.isBlank()) cleanHref else "$baseDir/$cleanHref"
     }
 
-    private fun normalizeZipPath(path: String): String = path
-        .replace('\\', '/')
-        .trimStart('/')
-        .lowercase()
+    private fun normalizeZipPath(path: String): String {
+        val parts = path.replace('\\', '/').trimStart('/').split('/')
+        val resolved = ArrayDeque<String>(parts.size)
+        for (part in parts) {
+            when (part) {
+                "", "." -> Unit
+                ".." -> if (resolved.isNotEmpty()) resolved.removeLast()
+                else -> resolved.addLast(part.lowercase())
+            }
+        }
+        return resolved.joinToString("/")
+    }
 
     private fun decodeHref(raw: String): String = runCatching {
         URLDecoder.decode(raw, "UTF-8")

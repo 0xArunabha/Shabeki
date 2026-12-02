@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kissa.player.IncomingAudioPlayback
+import com.kissa.player.IncomingBookImport
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateViewMode
@@ -81,27 +84,30 @@ import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
-import com.kissa.player.data.model.SabekiRoom
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SourceType
-import com.kissa.player.data.model.StudioSection
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.KissaBottomBar
 import com.kissa.player.ui.components.LinerNotesSheet
 import com.kissa.player.ui.components.MiniPlatterStrip
-import com.kissa.player.ui.components.SabekiMasthead
+import com.kissa.player.ui.components.ShabekiMasthead
 import com.kissa.player.ui.screens.AudiobookDeckSheet
-import com.kissa.player.ui.screens.BookEditionSheet
+import com.kissa.player.ui.screens.BookDetailPage
 import com.kissa.player.ui.screens.BookReaderScreen
 import com.kissa.player.ui.screens.CrateScreen
 import com.kissa.player.ui.screens.DostoyRoomShell
 import com.kissa.player.ui.screens.LoungeScreen
 import com.kissa.player.ui.screens.PlatterScreen
 import com.kissa.player.ui.screens.SearchScreen
-import com.kissa.player.ui.screens.StudioScreen
+import com.kissa.player.ui.screens.SettingsScreen
+import com.kissa.player.ui.screens.WelcomeOnboardingOverlay
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,7 +118,11 @@ import java.util.Locale
 
 @Composable
 fun KissaApp(
-    viewModel: KissaViewModel = viewModel()
+    viewModel: KissaViewModel = viewModel(),
+    incomingBookImport: IncomingBookImport? = null,
+    onConsumeIncomingBookImport: () -> Unit = {},
+    incomingAudioPlayback: IncomingAudioPlayback? = null,
+    onConsumeIncomingAudioPlayback: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -131,6 +141,12 @@ fun KissaApp(
     val readerPrefs by viewModel.readerPrefs.collectAsStateWithLifecycle()
     val audiobookSpeed by viewModel.audiobookSpeed.collectAsStateWithLifecycle()
     val activeBookBookmarks by viewModel.activeBookBookmarks.collectAsStateWithLifecycle()
+    val activeBookHighlights by viewModel.activeBookHighlights.collectAsStateWithLifecycle()
+    val measuredWpm by viewModel.measuredWpm.collectAsStateWithLifecycle()
+    val dailyReadingStats by viewModel.dailyReadingStats.collectAsStateWithLifecycle()
+    val readAloudState by viewModel.readAloudState.collectAsStateWithLifecycle()
+    val sleepTimerOption by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
+    val sleepRemainingSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -183,13 +199,48 @@ fun KissaApp(
         }
     }
 
-    var pendingAttachBook by remember { mutableStateOf<BookItem?>(null) }
-
-    val importLocalBookLauncher = rememberLauncherForActivityResult(
+    val importPlaylistLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        viewModel.importLocalBook(uri, resolveUriDisplayName(context, uri))
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                        inp.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Unable to open shared playlist file")
+                }
+            }.onSuccess { rawJson ->
+                viewModel.importPlaylistJson(rawJson)
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Import failed: ${err.message ?: "Read error"}")
+            }
+        }
+    }
+
+    var pendingAttachBook by remember { mutableStateOf<BookItem?>(null) }
+
+    val importLocalBookLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val pairs = uris.map { u -> u to resolveUriDisplayName(context, u) }
+        viewModel.importLocalBooks(pairs, openFirstIfSingle = false)
+    }
+
+    LaunchedEffect(incomingBookImport?.token) {
+        val req = incomingBookImport ?: return@LaunchedEffect
+        viewModel.completeWelcomeOnboarding()
+        val pairs = req.uris.map { u -> u to resolveUriDisplayName(context, u) }
+        viewModel.importLocalBooks(pairs, openFirstIfSingle = req.openSingleImmediately)
+        onConsumeIncomingBookImport()
+    }
+
+    LaunchedEffect(incomingAudioPlayback?.token) {
+        val req = incomingAudioPlayback ?: return@LaunchedEffect
+        viewModel.completeWelcomeOnboarding()
+        viewModel.playExternalAudioUris(req.uris)
+        onConsumeIncomingAudioPlayback()
     }
 
     val attachBookEbookLauncher = rememberLauncherForActivityResult(
@@ -210,6 +261,27 @@ fun KissaApp(
         if (uris.isNotEmpty() && target != null) {
             val pairs = uris.map { u -> u to resolveUriDisplayName(context, u) }
             viewModel.attachLocalAudioToBook(target, pairs)
+        }
+    }
+
+    val exportNotesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val book = uiState.activeReadingBook ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = com.kissa.player.ui.reader.formatBookNotesText(book.title, book.author, activeBookHighlights)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to open destination file")
+                }
+            }.onSuccess {
+                viewModel.showStatusMessage("Exported notes for '${book.title}'")
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Export failed: ${err.message ?: "Write error"}")
+            }
         }
     }
 
@@ -281,19 +353,52 @@ fun KissaApp(
             viewModel.closePlatter()
         }
 
+        BackHandler(
+            enabled = uiState.isSettingsOpen &&
+                uiState.activeReadingBook == null &&
+                !uiState.isPlatterExpanded &&
+                !uiState.isAudiobookDeckExpanded
+        ) {
+            if (uiState.settingsSection != SettingsSection.OVERVIEW) {
+                viewModel.setSettingsSection(SettingsSection.OVERVIEW)
+            } else {
+                viewModel.closeSettings()
+            }
+        }
+
+        BackHandler(
+            enabled = uiState.selectedBookForDetail != null &&
+                uiState.activeReadingBook == null &&
+                !uiState.isPlatterExpanded &&
+                !uiState.isSettingsOpen &&
+                !uiState.isAudiobookDeckExpanded
+        ) {
+            viewModel.dismissBookDetail()
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.surface)
         ) {
-            // Dual-room Sabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
-            Column(modifier = Modifier.fillMaxSize()) {
-                SabekiMasthead(
+            val hasFullScreenOverlay = uiState.isSettingsOpen ||
+                uiState.isPlatterExpanded ||
+                uiState.activeReadingBook != null ||
+                uiState.isAudiobookDeckExpanded ||
+                uiState.selectedBookForDetail != null
+            // Dual-room Shabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (hasFullScreenOverlay) Modifier.clearAndSetSemantics {} else Modifier)
+            ) {
+                ShabekiMasthead(
                     activeRoom = uiState.activeRoom,
                     isAudioPlaying = playback.isPlaying,
                     activeAudioLabel = playback.currentTrack?.title,
                     onSelectRoom = viewModel::selectRoom,
-                    onJumpToMusic = viewModel::openActiveDeck
+                    onJumpToMusic = viewModel::openActiveDeck,
+                    onOpenSettings = { viewModel.openSettings() }
                 )
 
                 Box(
@@ -306,11 +411,9 @@ fun KissaApp(
                         transitionSpec = {
                             fadeIn(tween(220)) togetherWith fadeOut(tween(180))
                         },
-                        label = "sabekiRoomTransition"
+                        label = "shabekiRoomTransition"
                     ) { room ->
-                        if (room == SabekiRoom.DOSTOY) {
-                            val sleepTimerOpt by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
-                            val sleepRemSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
+                        if (room == ShabekiRoom.DOSTOY) {
                             DostoyRoomShell(
                                 destination = uiState.dostoyTab,
                                 modernBooks = uiState.modernEssentialBooks,
@@ -319,29 +422,30 @@ fun KissaApp(
                                 isLoadingFeaturedBooks = uiState.isLoadingFeaturedBooks,
                                 bookSearchQuery = uiState.bookSearchQuery,
                                 bookSearchFilter = uiState.bookSearchFilter,
+                                bookSearchLanguage = uiState.bookSearchLanguage,
                                 bookSearchResults = uiState.bookSearchResults,
                                 modernSearchResults = uiState.modernSearchResults,
                                 isSearchingBooks = uiState.isSearchingBooks,
+                                bookSearchHasMore = uiState.bookSearchHasMore,
+                                isLoadingMoreBooks = uiState.isLoadingMoreBooks,
+                                bookSearchErrors = uiState.bookSearchErrors,
                                 savedBooks = savedBooks,
                                 bookProgressMap = bookProgressMap,
                                 offlineBookIds = offlineBookIds,
                                 downloadingBookIds = downloadingBookIds,
-                                surfaceMode = surfaceMode,
-                                readerTheme = readerTheme,
-                                readerFontSizeSp = readerFontSizeSp,
-                                audiobookSpeed = audiobookSpeed,
-                                sleepTimerOption = sleepTimerOpt,
-                                sleepRemainingSec = sleepRemSec,
-                                cachedBooksBytes = uiState.cachedBooksBytes,
+                                measuredWpm = measuredWpm,
                                 onSelectDestination = viewModel::selectDostoyTab,
                                 onQueryChange = viewModel::updateBookSearchQuery,
                                 onSelectCatalogFilter = viewModel::setBookSearchFilter,
+                                onSelectCatalogLanguage = viewModel::setBookSearchLanguage,
                                 onSubmitBookSearch = { viewModel.searchBooks() },
+                                onLoadMoreBooks = viewModel::loadMoreBooks,
                                 onSelectQuickTopic = viewModel::searchBooksQuickTopic,
                                 onImportLocalBook = {
                                     importLocalBookLauncher.launch(
                                         arrayOf(
                                             "application/epub+zip",
+                                            "application/x-epub+zip",
                                             "text/plain",
                                             "application/octet-stream"
                                         )
@@ -351,12 +455,7 @@ fun KissaApp(
                                 onResumeBook = viewModel::resumeBook,
                                 onToggleSaveBook = viewModel::toggleSaveBook,
                                 onToggleOfflineBook = viewModel::toggleOfflineBook,
-                                onSelectSurfaceMode = viewModel::setSurfaceMode,
-                                onSelectReaderTheme = viewModel::setReaderTheme,
-                                onChangeReaderFontSize = viewModel::changeReaderFontSize,
-                                onSelectAudiobookSpeed = viewModel::setAudiobookSpeed,
-                                onSelectSleepTimer = viewModel::setSleepTimer,
-                                onClearBookCache = viewModel::clearBookCache
+                                onOpenSourcesSettings = { viewModel.openSettings(SettingsSection.SOURCES) }
                             )
                         } else {
                             when (uiState.currentTab) {
@@ -379,10 +478,7 @@ fun KissaApp(
                             onOpenSearch = { viewModel.selectTab(MainDestination.SEARCH) },
                             onOpenMoodSearch = viewModel::openMoodInSearch,
                             onOpenCrateSection = viewModel::openCrateWith,
-                            onOpenLogbook = {
-                                viewModel.setStudioSection(StudioSection.LOGBOOK)
-                                viewModel.selectTab(MainDestination.STUDIO)
-                            },
+                            onOpenLogbook = { viewModel.openSettings(SettingsSection.LOGBOOK) },
                             onPlayTrack = { track, list ->
                                 viewModel.playTrack(track, list, openPlatterAfter = false)
                             },
@@ -406,6 +502,13 @@ fun KissaApp(
                             archiveOrgResults = uiState.archiveOrgResults,
                             isSearchingArchiveOrg = uiState.isSearchingArchiveOrg,
                             radioStations = uiState.radioStations,
+                            radioBrowserResults = uiState.radioBrowserResults,
+                            navidromeResults = uiState.navidromeResults,
+                            isSearchingRadio = uiState.isSearchingRadio,
+                            isSearchingNavidrome = uiState.isSearchingNavidrome,
+                            radioSearchError = uiState.radioSearchError,
+                            navidromeError = uiState.navidromeError,
+                            navidromeConfigured = uiState.navidromeConfig.isConfigured && uiState.navidromeConfig.enabled,
                             activeTrackId = playback.currentTrack?.id,
                             isDarkSurface = colors.isDark,
                             resolveCoverResId = viewModel::resolveCoverResId,
@@ -427,15 +530,30 @@ fun KissaApp(
                             },
                             onSaveHiResTrack = viewModel::saveHiResTrackOnly,
                             onRemoveSavedHiResTrack = viewModel::removeSavedHiResTrack,
-                            onPlayRadioStation = { station ->
-                                viewModel.playTrack(station, uiState.radioStations, openPlatterAfter = false)
+                            onDownloadAlbum = { syncKey, tracks, label ->
+                                viewModel.toggleOfflineCollection(syncKey, tracks, label)
                             },
+                            onPlayRadioStation = { station ->
+                                viewModel.playTrack(
+                                    station,
+                                    (uiState.radioStations + uiState.radioBrowserResults).distinctBy { it.id },
+                                    openPlatterAfter = false
+                                )
+                            },
+                            onOpenSourcesSettings = { viewModel.openSettings(SettingsSection.SOURCES) },
                             favoriteIds = uiState.favoriteIds,
                             cachedVideoIds = uiState.cachedVideoIds,
                             downloadingVideoIds = uiState.downloadingVideoIds,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToPlaylist = viewModel::requestAddToPlaylist,
-                            onToggleOfflineYtm = viewModel::toggleOfflineYtmTrack
+                            onToggleOfflineYtm = viewModel::toggleOfflineYtmTrack,
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
+                            onPlayWithVinylSides = { tracks ->
+                                viewModel.playWithVinylSides(tracks)
+                                viewModel.openPlatter()
+                            }
                         )
 
                         MainDestination.CRATE -> CrateScreen(
@@ -457,6 +575,7 @@ fun KissaApp(
                             onToggleSurface = viewModel::cycleSurfaceMode,
                             onRequestAudioPermission = { permLauncher.launch(audioPermission) },
                             onSelectFilter = viewModel::setCrateFilter,
+                            onSelectSort = viewModel::setCrateSort,
                             onCycleSort = viewModel::cycleCrateSort,
                             onSelectViewMode = viewModel::setCrateViewMode,
                             onUpdateLibraryQuery = viewModel::updateLibrarySearchQuery,
@@ -484,55 +603,19 @@ fun KissaApp(
                             onRenamePlaylist = viewModel::renamePlaylist,
                             onDeletePlaylist = viewModel::deletePlaylist,
                             onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
-                            onMovePlaylistTrack = viewModel::movePlaylistTrack
+                            onMovePlaylistTrack = viewModel::movePlaylistTrack,
+                            onPlayWithVinylSides = { tracks ->
+                                viewModel.playWithVinylSides(tracks)
+                                viewModel.openPlatter()
+                            },
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
+                            onSharePlaylist = { pl -> viewModel.sharePlaylist(context, pl) },
+                            onImportPlaylist = {
+                                importPlaylistLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                            }
                         )
-
-                        MainDestination.STUDIO -> {
-                            val sleepTimerOption by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
-                            val sleepRemainingSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
-                            StudioScreen(
-                                studioSection = uiState.studioSection,
-                                acoustics = acoustics,
-                                presets = appContainer.acousticsEngine.presets.keys.toList(),
-                                logs = logs,
-                                surfaceMode = surfaceMode,
-                                totalLibraryCount = uiState.allTracks.size,
-                                localCount = uiState.localTrackCount,
-                                ytmCount = uiState.ytmTrackCount,
-                                hiResCount = uiState.hiResTrackCount,
-                                isDarkSurface = colors.isDark,
-                                onSelectSection = viewModel::setStudioSection,
-                                onSelectSurfaceMode = viewModel::setSurfaceMode,
-                                onToggleSurface = viewModel::cycleSurfaceMode,
-                                onToggleEq = viewModel::setEqEnabled,
-                                onBandLevelChange = viewModel::setBandLevel,
-                                onApplyPreset = viewModel::applyEqPreset,
-                                onBassBoostChange = viewModel::setBassBoost,
-                                onSpeedAndPitchChange = viewModel::setSpeedAndPitch,
-                                onRefreshDevices = viewModel::refreshAudioDevices,
-                                onToggleUsbBitPerfect = viewModel::setUsbBitPerfectEnabled,
-                                onUpdateLogNote = viewModel::updateLogNote,
-                                onRescanLocal = viewModel::rescanLocalLibrary,
-                                cacheSummary = uiState.cacheSummary,
-                                cachedTracks = uiState.cachedTracks,
-                                playlistCount = uiState.playlists.size,
-                                favoriteCount = uiState.favoriteIds.size,
-                                crossfadeSeconds = uiState.crossfadeSeconds,
-                                sleepTimerOption = sleepTimerOption,
-                                sleepRemainingSec = sleepRemainingSec,
-                                onSetSleepTimer = viewModel::setSleepTimer,
-                                onCrossfadeChange = viewModel::setCrossfadeSeconds,
-                                onRemoveCachedTrack = viewModel::removeCachedYtmTrack,
-                                onClearYtmCache = viewModel::clearYtmCache,
-                                onExportBackup = {
-                                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                    exportBackupLauncher.launch("shabeki-backup-$stamp.json")
-                                },
-                                onImportBackup = {
-                                    importBackupLauncher.launch(arrayOf("application/json", "text/*"))
-                                }
-                            )
-                        }
                     }
                         }
                     }
@@ -553,8 +636,8 @@ fun KissaApp(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = banner,
-                                style = typo.monoMicro,
+                                text = stylizeScriptText(banner),
+                                style = typo.uiMicro.forScript(banner),
                                 color = colors.surfaceContainerLowest,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -593,7 +676,7 @@ fun KissaApp(
                 )
             }
 
-            // Full-screen Editorial E-Book Reader (Sabeki music stays playing undisturbed!)
+            // Full-screen Editorial E-Book Reader (Shabeki music stays playing undisturbed!)
             AnimatedVisibility(
                 visible = uiState.activeReadingBook != null,
                 enter = slideInVertically { it / 3 } + fadeIn(),
@@ -615,8 +698,21 @@ fun KissaApp(
                         readerTheme = readerTheme,
                         fontSizeSp = readerFontSizeSp,
                         bookmarks = activeBookBookmarks,
+                        highlights = activeBookHighlights,
+                        measuredWpm = measuredWpm,
+                        isBookFinished = bookProgressMap[readingBook.id]?.isFinished == true,
+                        dictionaryWord = uiState.dictionaryWord,
+                        dictionaryResult = uiState.dictionaryResult,
+                        isLoadingDictionary = uiState.isLoadingDictionary,
+                        readAloudState = readAloudState,
+                        sleepTimerOption = sleepTimerOption,
+                        sleepRemainingSec = sleepRemainingSec,
                         ambientMusicTrack = ambientTrack,
                         isAmbientMusicPlaying = playback.isPlaying && ambientTrack != null,
+                        showCoverTitlePage = uiState.showCoverTitlePage,
+                        onDismissCoverTitlePage = viewModel::dismissCoverTitlePage,
+                        onToggleBookFinished = { finished -> viewModel.setBookFinished(readingBook, finished) },
+                        onRecordReadingSeconds = viewModel::recordActiveReadingSeconds,
                         prefs = readerPrefs,
                         onChangePosition = viewModel::saveReaderProgress,
                         onChangePrefs = viewModel::setReaderPrefs,
@@ -630,6 +726,28 @@ fun KissaApp(
                                 exists = exists
                             )
                         },
+                        onSaveHighlight = viewModel::saveHighlight,
+                        onUpdateHighlight = viewModel::updateHighlight,
+                        onDeleteHighlight = viewModel::deleteHighlight,
+                        onExportNotes = {
+                            val slug = readingBook.title
+                                .replace(Regex("[^a-zA-Z0-9_-]+"), "_")
+                                .trim('_')
+                                .ifBlank { "book" }
+                            exportNotesLauncher.launch("${slug}-notes.txt")
+                        },
+                        onLookupWord = viewModel::lookupDictionaryWord,
+                        onDismissDictionary = viewModel::dismissDictionaryLookup,
+                        onStartReadAloud = viewModel::startReadAloudFromPage,
+                        onToggleReadAloud = viewModel::toggleReadAloudPlayPause,
+                        onPrevSentence = viewModel::previousReadAloudSentence,
+                        onNextSentence = viewModel::nextReadAloudSentence,
+                        onChangeReadAloudSpeed = viewModel::setReadAloudSpeed,
+                        onStopReadAloud = viewModel::stopReadAloud,
+                        onSelectSleepTimer = viewModel::setSleepTimer,
+                        onRecordReadingPace = viewModel::recordReadingPaceSample,
+                        onResetReadingPace = viewModel::resetMeasuredReadingPace,
+                        onCopyMessage = viewModel::showStatusMessage,
                         onSelectReaderTheme = viewModel::setReaderTheme,
                         onChangeFontSize = viewModel::changeReaderFontSize,
                         onRetryLoad = { viewModel.openEbookInReader(readingBook) },
@@ -641,6 +759,100 @@ fun KissaApp(
                 }
             }
 
+            // Unified Settings Overlay (Backup, Acoustics, Reader Defaults, Downloads, Logbook, About)
+            AnimatedVisibility(
+                visible = uiState.isSettingsOpen,
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut()
+            ) {
+                SettingsScreen(
+                    section = uiState.settingsSection,
+                    acoustics = acoustics,
+                    presets = appContainer.acousticsEngine.presets.keys.toList(),
+                    logs = logs,
+                    surfaceMode = surfaceMode,
+                    totalLibraryCount = uiState.allTracks.size,
+                    localCount = uiState.localTrackCount,
+                    ytmCount = uiState.ytmTrackCount,
+                    hiResCount = uiState.hiResTrackCount,
+                    hasAudioPermission = uiState.hasAudioPermission,
+                    cacheSummary = uiState.cacheSummary,
+                    cachedTracks = uiState.cachedTracks,
+                    cachedBooksBytes = uiState.cachedBooksBytes,
+                    playlistCount = uiState.playlists.size,
+                    favoriteCount = uiState.favoriteIds.size,
+                    crossfadeSeconds = uiState.crossfadeSeconds,
+                    sleepTimerOption = sleepTimerOption,
+                    sleepRemainingSec = sleepRemainingSec,
+                    readerTheme = readerTheme,
+                    readerFontSizeSp = readerFontSizeSp,
+                    measuredWpm = measuredWpm,
+                    dailyReadingStats = dailyReadingStats,
+                    audiobookSpeed = audiobookSpeed,
+                    savedBookCount = savedBooks.size,
+                    opdsFeeds = uiState.opdsFeeds,
+                    navidromeConfig = uiState.navidromeConfig,
+                    navidromeStatusMessage = uiState.navidromeStatusMessage,
+                    streamCacheLimitMb = uiState.streamCacheLimitMb,
+                    streamCacheUsedBytes = uiState.streamCacheUsedBytes,
+                    onSelectSection = viewModel::setSettingsSection,
+                    onClose = viewModel::closeSettings,
+                    onSelectSurfaceMode = viewModel::setSurfaceMode,
+                    onToggleEq = viewModel::setEqEnabled,
+                    onToggleUsbBitPerfect = viewModel::setUsbBitPerfectEnabled,
+                    onSelectReplayGainMode = viewModel::setReplayGainMode,
+                    onBandLevelChange = viewModel::setBandLevel,
+                    onApplyPreset = viewModel::applyEqPreset,
+                    onBassBoostChange = viewModel::setBassBoost,
+                    onSpeedAndPitchChange = viewModel::setSpeedAndPitch,
+                    onRefreshDevices = viewModel::refreshAudioDevices,
+                    onCrossfadeChange = viewModel::setCrossfadeSeconds,
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onUpdateLogNote = viewModel::updateLogNote,
+                    onRescanLocal = viewModel::rescanLocalLibrary,
+                    onRemoveCachedTrack = viewModel::removeCachedYtmTrack,
+                    onClearYtmCache = viewModel::clearYtmCache,
+                    onClearBookCache = viewModel::clearBookCache,
+                    onSetStreamCacheLimitMb = viewModel::setStreamCacheLimitMb,
+                    onClearStreamCache = viewModel::clearStreamCache,
+                    onAddOpdsFeed = viewModel::addOpdsFeed,
+                    onToggleOpdsFeed = viewModel::toggleOpdsFeed,
+                    onRemoveOpdsFeed = viewModel::removeOpdsFeed,
+                    onSaveNavidrome = viewModel::saveNavidromeConfig,
+                    onTestNavidrome = viewModel::testNavidromeConnection,
+                    onExportBackup = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        exportBackupLauncher.launch("shabeki-backup-$stamp.json")
+                    },
+                    onImportBackup = {
+                        importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                    },
+                    onSelectReaderTheme = viewModel::setReaderTheme,
+                    onChangeReaderFontSize = viewModel::changeReaderFontSize,
+                    onResetReadingPace = viewModel::resetMeasuredReadingPace,
+                    onSelectAudiobookSpeed = viewModel::setAudiobookSpeed,
+                    savedBooks = savedBooks,
+                    bookProgressMap = bookProgressMap,
+                    selectedLedgerMonth = uiState.selectedLedgerMonth,
+                    scrobbleConfig = uiState.scrobbleConfig,
+                    scrobbleStatusMessage = uiState.scrobbleStatusMessage,
+                    pendingScrobbleCount = uiState.pendingScrobbleCount,
+                    onVinylCrackleChange = viewModel::setVinylCrackle,
+                    onSaveScrobble = viewModel::saveScrobbleConfig,
+                    onTestScrobble = viewModel::testScrobbleConnection,
+                    onFlushScrobbles = viewModel::flushPendingScrobbles,
+                    onShiftLedgerMonth = viewModel::shiftLedgerMonth,
+                    onShareMonthlyLedger = { summary -> viewModel.shareMonthlyLedgerCard(context, summary) },
+                    wifiOnlyDownloads = uiState.wifiOnlyDownloads,
+                    crashReportSummary = uiState.crashReportSummary,
+                    onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
+                    onClearAllCaches = viewModel::clearAllCaches,
+                    onShareCrashReport = { viewModel.shareLastCrashReport(context) },
+                    onClearCrashReport = { viewModel.clearLastCrashReport(context) },
+                    onReplayWelcome = viewModel::replayWelcomeOnboarding
+                )
+            }
+
             // Full-screen Expandable Turntable Platter Sheet (only collects positionMs when open!)
             AnimatedVisibility(
                 visible = uiState.isPlatterExpanded,
@@ -649,7 +861,7 @@ fun KissaApp(
             ) {
                 val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 val activeTrack = playback.currentTrack
-                val activeVid = activeTrack?.ytmVideoId
+                val activeCacheKey = activeTrack?.offlineCacheKey
                 PlatterScreen(
                     playback = playback.copy(positionMs = positionMs),
                     deckMode = uiState.deckMode,
@@ -668,18 +880,25 @@ fun KissaApp(
                     onToggleShuffle = viewModel::toggleShuffle,
                     onToggleRepeatOne = viewModel::toggleRepeatOne,
                     onOpenCrates = { viewModel.openCrateWith(CrateFilter.ALL, CrateViewMode.SONGS) },
-                    onOpenAcoustics = viewModel::openAcousticsInStudio,
-                    onOpenLinerNotes = { viewModel.setLinerNotesVisible(true) },
+                    onOpenAcoustics = viewModel::openAcousticsInSettings,
+                    onOpenLinerNotes = { viewModel.setLinerNotesVisible(true, initialTab = 0) },
                     onDismissBanner = viewModel::dismissBanner,
                     onClosePlatter = viewModel::closePlatter,
                     isFavorite = activeTrack != null && activeTrack.id in uiState.favoriteIds,
-                    isCachedOffline = activeVid != null && activeVid in uiState.cachedVideoIds,
-                    isDownloadingOffline = activeVid != null && activeVid in uiState.downloadingVideoIds,
+                    isCachedOffline = activeCacheKey != null && activeCacheKey in uiState.cachedVideoIds,
+                    isDownloadingOffline = activeCacheKey != null && activeCacheKey in uiState.downloadingVideoIds,
+                    sleepTimerOption = sleepTimerOption,
+                    sleepRemainingSec = sleepRemainingSec,
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onSetPlaybackSpeed = { sp -> viewModel.setSpeedAndPitch(sp, acoustics.pitchMultiplier) },
+                    onOpenLyrics = { viewModel.setLinerNotesVisible(true, initialTab = 0) },
+                    onOpenQueue = { viewModel.setLinerNotesVisible(true, initialTab = 2) },
                     onToggleFavorite = { activeTrack?.id?.let(viewModel::toggleFavorite) },
                     onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
-                    onToggleOffline = activeTrack?.takeIf { it.sourceType == SourceType.YTM }?.let { t ->
+                    onToggleOffline = activeTrack?.takeIf { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO }?.let { t ->
                         { viewModel.toggleOfflineYtmTrack(t) }
-                    }
+                    },
+                    onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } }
                 )
             }
 
@@ -738,19 +957,41 @@ fun KissaApp(
 
             if (uiState.showLinerNotesSheet) {
                 val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
+                val activeTrack = playback.currentTrack
+                val activeCacheKey = activeTrack?.offlineCacheKey
                 LinerNotesSheet(
-                    track = playback.currentTrack,
+                    track = activeTrack,
                     lyrics = uiState.lyrics,
+                    lyricsSynced = uiState.lyricsSynced,
+                    lyricsSourceLabel = uiState.lyricsSourceLabel,
                     isLoadingLyrics = uiState.isLoadingLyrics,
                     positionMs = positionMs,
                     lyricOffsetMs = uiState.lyricOffsetMs,
                     queue = playback.queue,
+                    initialTab = uiState.linerNotesTab,
+                    shuffleEnabled = playback.shuffleEnabled,
+                    repeatMode = playback.repeatMode,
+                    repeatOne = playback.repeatOne,
+                    isCachedOffline = activeCacheKey != null && activeCacheKey in uiState.cachedVideoIds,
+                    isDownloadingOffline = activeCacheKey != null && activeCacheKey in uiState.downloadingVideoIds,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onToggleRepeatOne = viewModel::toggleRepeatOne,
+                    onAddToPlaylist = activeTrack?.let { t -> { viewModel.requestAddToPlaylist(t) } },
+                    onToggleOffline = activeTrack?.takeIf { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO }?.let { t ->
+                        { viewModel.toggleOfflineYtmTrack(t) }
+                    },
                     onSeekToMs = viewModel::seekTo,
                     onNudgeLyrics = viewModel::nudgeLyrics,
                     onResetLyricOffset = viewModel::resetLyricOffset,
                     onSelectQueueTrack = { track ->
                         viewModel.playTrack(track, playback.queue, openPlatterAfter = false)
                     },
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
+                    onClearQueue = viewModel::clearQueue,
+                    onSaveQueueAsPlaylist = { name -> viewModel.saveQueueAsPlaylist(name) },
+                    onPlayVinylSides = { viewModel.playWithVinylSides(playback.queue) },
+                    onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
                     onDismiss = { viewModel.setLinerNotesVisible(false) }
                 )
             }
@@ -766,13 +1007,17 @@ fun KissaApp(
             }
 
             uiState.selectedBookForDetail?.let { detailBook ->
-                BookEditionSheet(
+                BookDetailPage(
                     book = detailBook,
                     progress = bookProgressMap[detailBook.id],
                     isSaved = savedBooks.any { it.id == detailBook.id },
                     isOffline = detailBook.id in offlineBookIds,
                     isDownloading = detailBook.id in downloadingBookIds,
                     isLoadingBook = uiState.isLoadingBookForDetail,
+                    measuredWpm = measuredWpm,
+                    onSelectEdition = { edition ->
+                        viewModel.selectBookEdition(detailBook, edition)
+                    },
                     onReadEbook = { book ->
                         viewModel.openEbookInReader(book)
                     },
@@ -805,9 +1050,45 @@ fun KissaApp(
                         pendingAttachBook = book
                         attachBookAudioLauncher.launch(arrayOf("audio/*"))
                     },
+                    playlists = uiState.playlists,
+                    pairedPlaylistId = uiState.bookMusicPairings[detailBook.id],
                     onToggleSave = viewModel::toggleSaveBook,
                     onToggleOffline = viewModel::toggleOfflineBook,
-                    onDismiss = viewModel::dismissBookDetail
+                    onToggleFinished = viewModel::setBookFinished,
+                    onPairPlaylist = { plId -> viewModel.setBookPlaylistPairing(detailBook.id, plId) },
+                    onShareBookCard = {
+                        viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
+                    },
+                    onBack = viewModel::dismissBookDetail
+                )
+            }
+
+            AnimatedVisibility(
+                visible = uiState.showWelcomeOnboarding,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                BackHandler(enabled = uiState.showWelcomeOnboarding) {
+                    viewModel.completeWelcomeOnboarding()
+                }
+                WelcomeOnboardingOverlay(
+                    hasAudioPermission = uiState.hasAudioPermission,
+                    onRequestAudioPermission = { permLauncher.launch(audioPermission) },
+                    onImportBooks = {
+                        viewModel.completeWelcomeOnboarding()
+                        viewModel.selectRoom(ShabekiRoom.DOSTOY)
+                        importLocalBookLauncher.launch(
+                            arrayOf(
+                                "application/epub+zip",
+                                "text/plain",
+                                "application/octet-stream"
+                            )
+                        )
+                    },
+                    onOpenBackupSettings = {
+                        viewModel.openSettings(SettingsSection.BACKUP)
+                    },
+                    onFinish = viewModel::completeWelcomeOnboarding
                 )
             }
         }
@@ -837,10 +1118,10 @@ private fun PlaylistPickerDialog(
         containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("ADD TO CUSTOM PLAYLIST", style = typo.monoMicro, color = colors.primary)
+                Text("ADD TO CUSTOM PLAYLIST", style = typo.uiMicro, color = colors.primary)
                 Text(
-                    text = track.title,
-                    style = typo.editorialSubhead,
+                    text = stylizeScriptText(track.title, useSerif = true),
+                    style = typo.editorialSubhead.forScript(track.title, useSerif = true),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -916,8 +1197,8 @@ private fun PlaylistPickerDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = pl.name,
-                                        style = typo.ledgerTitle,
+                                        text = stylizeScriptText(pl.name),
+                                        style = typo.ledgerTitle.forScript(pl.name),
                                         color = colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -936,7 +1217,7 @@ private fun PlaylistPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CLOSE", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                Text("CLOSE", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
     )

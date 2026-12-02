@@ -1,7 +1,7 @@
 package com.kissa.player
 
-import com.kissa.player.data.SabekiBackupCodec
-import com.kissa.player.data.SabekiBackupPayload
+import com.kissa.player.data.ShabekiBackupCodec
+import com.kissa.player.data.ShabekiBackupPayload
 import com.kissa.player.data.db.SavedHiResTrackEntity
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.source.ArchiveOrgProvider
@@ -183,7 +183,7 @@ class HiResProvidersAndAudioHeaderTest {
 
     @Test
     fun backupCodecRoundTripsSavedHiResTracks() {
-        val original = SabekiBackupPayload(
+        val original = ShabekiBackupPayload(
             playlists = emptyList(),
             playlistTracks = emptyList(),
             favorites = emptyList(),
@@ -207,9 +207,9 @@ class HiResProvidersAndAudioHeaderTest {
                 )
             )
         )
-        val encoded = SabekiBackupCodec.encode(original, nowMs = 8_000L)
+        val encoded = ShabekiBackupCodec.encode(original, nowMs = 8_000L)
         assertTrue(encoded.contains("Concert Etude"))
-        val decoded = SabekiBackupCodec.decode(encoded)
+        val decoded = ShabekiBackupCodec.decode(encoded)
         assertEquals(1, decoded.savedHiResTracks.size)
         assertEquals("24-BIT FLAC", decoded.savedHiResTracks.first().codecLabel)
         assertEquals("https://archive.org/download/demo/01.flac", decoded.savedHiResTracks.first().mediaUri)

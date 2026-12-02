@@ -1,0 +1,671 @@
+package com.kissa.player.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.TrackCoverImage
+import com.kissa.player.ui.theme.LocalKissaColors
+import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
+
+@Composable
+internal fun AlbumsLibraryGrid(
+    crates: List<AlbumCrate>,
+    selectedCrateId: String?,
+    activeTrackId: String?,
+    queryTrimmed: String,
+    resolveCoverResId: (String?) -> Int,
+    onOpenCrate: (AlbumCrate) -> Unit,
+    onPlayCrate: (AlbumCrate) -> Unit,
+    onClearFilter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val rows = remember(crates) { crates.chunked(2) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (crates.isEmpty()) {
+            item(key = "lib_albums_empty") {
+                CrateEmptyCard(
+                    title = if (queryTrimmed.isNotBlank()) "No albums match \"$queryTrimmed\"" else "No albums here yet",
+                    subtitle = "Switch filters or clear the search filter.",
+                    primaryLabel = if (queryTrimmed.isNotBlank()) "CLEAR FILTER" else null,
+                    onPrimary = onClearFilter
+                )
+            }
+        } else {
+            items(rows, key = { row -> row.joinToString("_") { it.id } }) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    pair.forEach { crate ->
+                        val isPlaying = activeTrackId != null && crate.tracks.any { it.id == activeTrackId }
+                        val selected = crate.id == selectedCrateId
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceContainerLowest)
+                                .border(
+                                    if (isPlaying || selected) 1.5.dp else 1.dp,
+                                    if (isPlaying || selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onOpenCrate(crate) }
+                                .padding(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.surfaceContainer)
+                            ) {
+                                TrackCoverImage(
+                                    track = crate.tracks.firstOrNull(),
+                                    resolveCoverResId = resolveCoverResId,
+                                    contentDescription = crate.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surface.copy(alpha = 0.90f))
+                                        .clickable { onPlayCrate(crate) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play ${crate.title}",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(colors.inverseSurface.copy(alpha = 0.78f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "${crate.tracks.size} TRK",
+                                        style = typo.monoMicro.copy(fontSize = 12.sp),
+                                        color = colors.surfaceContainerLowest
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stylizeScriptText(crate.title),
+                                style = typo.ledgerTitle.forScript(crate.title),
+                                color = if (isPlaying) colors.primary else colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stylizeScriptText(crate.artist),
+                                style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ArtistsLibraryList(
+    groups: List<ArtistGroup>,
+    resolveCoverResId: (String?) -> Int,
+    onSelectArtist: (ArtistGroup) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (groups.isEmpty()) {
+            item(key = "lib_artists_empty") {
+                CrateEmptyCard(
+                    title = "No artists in this filter",
+                    subtitle = "Switch filters or grant local audio access.",
+                    primaryLabel = null,
+                    onPrimary = {}
+                )
+            }
+        } else {
+            items(groups, key = { "art_${it.name}" }) { group ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceContainerLowest)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clickable { onSelectArtist(group) }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                    ) {
+                        TrackCoverImage(
+                            track = group.tracks.firstOrNull(),
+                            resolveCoverResId = resolveCoverResId,
+                            contentDescription = group.name,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stylizeScriptText(group.name),
+                            style = typo.ledgerTitle.forScript(group.name),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${group.albumCount} albums · ${group.tracks.size} songs",
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.outline,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FoldersLibraryList(
+    groups: List<FolderGroup>,
+    onSelectFolder: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (groups.isEmpty()) {
+            item(key = "lib_folders_empty") {
+                CrateEmptyCard(
+                    title = "No folders in this filter",
+                    subtitle = "Grant local audio access to browse device folders.",
+                    primaryLabel = null,
+                    onPrimary = {}
+                )
+            }
+        } else {
+            items(groups, key = { "fld_${it.name}" }) { group ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceContainerLowest)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clickable { onSelectFolder(group.name) }
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.primaryContainer.copy(alpha = 0.6f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stylizeScriptText(group.name),
+                            style = typo.ledgerTitle.forScript(group.name),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${group.tracks.size} audio files",
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.outline,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PhysicalCrateDeckSection(
+    crates: List<AlbumCrate>,
+    activeCrateIndex: Int,
+    activeTrackId: String?,
+    queryTrimmed: String,
+    resolveCoverResId: (String?) -> Int,
+    onSelectCrate: (String) -> Unit,
+    onLoadCrateOnPlatter: (AlbumCrate) -> Unit,
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onClearFilter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val activeCrate = crates.getOrNull(activeCrateIndex)
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (activeCrate == null) {
+            item(key = "deck_empty") {
+                CrateEmptyCard(
+                    title = if (queryTrimmed.isNotBlank()) "No crates match \"$queryTrimmed\"" else "Crate shelf is empty",
+                    subtitle = "Adjust filters or search to browse physical album sleeves.",
+                    primaryLabel = if (queryTrimmed.isNotBlank()) "CLEAR FILTER" else null,
+                    onPrimary = onClearFilter
+                )
+            }
+        } else {
+            if (crates.size > 1) {
+                item(key = "crate_pager") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val prev = (activeCrateIndex - 1 + crates.size) % crates.size
+                                    onSelectCrate(crates[prev].id)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Text("PREV", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                        }
+                        Text(
+                            text = "CRATE ${activeCrateIndex + 1} OF ${crates.size}",
+                            style = typo.uiMicro,
+                            color = colors.onSurface
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val next = (activeCrateIndex + 1) % crates.size
+                                    onSelectCrate(crates[next].id)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("NEXT", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            item(key = "crate_card_${activeCrate.id}") {
+                val backOne = crates.getOrNull((activeCrateIndex + 1).mod(crates.size))
+                val backTwo = crates.getOrNull((activeCrateIndex + 2).mod(crates.size))
+                PhysicalVinylCrateCard(
+                    activeCrate = activeCrate,
+                    midgroundCrate = if (crates.size > 1) backOne else null,
+                    backgroundCrate = if (crates.size > 2) backTwo else null,
+                    resolveCoverResId = resolveCoverResId,
+                    onSwipeNext = {
+                        if (crates.size > 1) {
+                            onSelectCrate(crates[(activeCrateIndex + 1) % crates.size].id)
+                        }
+                    },
+                    onSwipePrevious = {
+                        if (crates.size > 1) {
+                            onSelectCrate(crates[(activeCrateIndex - 1 + crates.size) % crates.size].id)
+                        }
+                    },
+                    onLoadCrate = { onLoadCrateOnPlatter(activeCrate) }
+                )
+            }
+
+            item(key = "crate_cuts_hdr_${activeCrate.id}") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("TRACKLIST · ${activeCrate.tracks.size} CUTS", style = typo.uiMicro, color = colors.outline)
+                    Text(activeCrate.tracks.firstOrNull()?.codecLabel ?: "", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                }
+            }
+
+            itemsIndexed(
+                items = activeCrate.tracks,
+                key = { idx, t -> "c_trk_${activeCrate.id}_${idx}_${t.id}" }
+            ) { idx, track ->
+                LibraryTrackRow(
+                    track = track,
+                    indexLabel = (idx + 1).toString().padStart(2, '0'),
+                    isActive = track.id == activeTrackId,
+                    resolveCoverResId = resolveCoverResId,
+                    onClick = { onPlayTrack(track, activeCrate.tracks) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PhysicalVinylCrateCard(
+    activeCrate: AlbumCrate,
+    midgroundCrate: AlbumCrate?,
+    backgroundCrate: AlbumCrate?,
+    resolveCoverResId: (String?) -> Int,
+    onSwipeNext: () -> Unit,
+    onSwipePrevious: () -> Unit,
+    onLoadCrate: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    var dragAccumulator by remember(activeCrate.id) { mutableFloatStateOf(0f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerHigh)
+            .pointerInput(activeCrate.id, midgroundCrate?.id) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragAccumulator = 0f },
+                    onHorizontalDrag = { _, dragAmount -> dragAccumulator += dragAmount },
+                    onDragEnd = {
+                        when {
+                            dragAccumulator < -70f -> onSwipeNext()
+                            dragAccumulator > 70f -> onSwipePrevious()
+                        }
+                        dragAccumulator = 0f
+                    }
+                )
+            }
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (backgroundCrate != null) {
+            CrateSpineStrip(backgroundCrate, 0.90f, colors.surfaceContainerHighest)
+            Spacer(Modifier.height(3.dp))
+        }
+        if (midgroundCrate != null) {
+            CrateSpineStrip(midgroundCrate, 0.95f, colors.surfaceContainer)
+            Spacer(Modifier.height(4.dp))
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(4.dp, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainerLowest)
+                .padding(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceContainerLow)
+                    .padding(10.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .size(138.dp)
+                        .align(Alignment.CenterEnd)
+                        .offset(x = (-8).dp)
+                ) {
+                    val r = size.minDimension / 2f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(color = colors.vinylBody, radius = r, center = center)
+                    listOf(0.86f, 0.72f, 0.58f, 0.44f).forEach { factor ->
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.08f),
+                            radius = r * factor,
+                            center = center,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                    drawCircle(color = colors.primary, radius = r * 0.28f, center = center)
+                    drawCircle(color = colors.surfaceContainerLowest, radius = 4.dp.toPx(), center = center)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(152.dp)
+                        .shadow(4.dp, RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.surfaceContainer)
+                ) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .fillMaxHeight()
+                                .background(colors.primary)
+                                .padding(vertical = 8.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                activeCrate.catalogTag.ifBlank { "LP" }.take(3).forEach { ch ->
+                                    Text(
+                                        text = ch.toString(),
+                                        style = typo.monoBold,
+                                        color = colors.onPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Text(
+                                text = activeCrate.obiPrice,
+                                style = typo.monoMicro,
+                                color = colors.onPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        TrackCoverImage(
+                            track = activeCrate.tracks.firstOrNull(),
+                            resolveCoverResId = resolveCoverResId,
+                            contentDescription = activeCrate.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("${activeCrate.catalogNumber} · ${activeCrate.year}", style = typo.monoMicro, color = colors.primary)
+                Text("${activeCrate.tracks.size} TRACKS", style = typo.monoMicro, color = colors.outline)
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stylizeScriptText(activeCrate.title, useSerif = true),
+                style = typo.trackHeadline.forScript(activeCrate.title, useSerif = true),
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            val artistLabelLine = "${activeCrate.artist} · ${activeCrate.label}"
+            Text(
+                text = stylizeScriptText(artistLabelLine),
+                style = typo.body.forScript(artistLabelLine),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.primary)
+                    .clickable(onClick = onLoadCrate)
+                    .padding(vertical = 11.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("LOAD CRATE ON PLATTER", style = typo.uiLabel, color = colors.onPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CrateSpineStrip(crate: AlbumCrate, widthFraction: Float, containerColor: Color) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth(widthFraction)
+            .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+            .background(containerColor)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val spineTitle = "${crate.catalogNumber} · ${crate.title.uppercase()}"
+        Text(
+            text = stylizeScriptText(spineTitle),
+            style = typo.monoMicro.copy(fontSize = 12.sp).forScript(spineTitle),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stylizeScriptText(crate.artist),
+            style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
+            color = colors.secondary,
+            maxLines = 1
+        )
+    }
+}
+

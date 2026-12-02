@@ -6,8 +6,9 @@ enum class SourceType(val badge: String) {
     LOCAL("LOCAL"),
     YTM("YT MUSIC"),
     ARCHIVE_ORG("HI-RES"),
-    RADIO("FLAC RADIO"),
-    AUDIOBOOK("AUDIOBOOK")
+    RADIO("RADIO"),
+    AUDIOBOOK("AUDIOBOOK"),
+    NAVIDROME("NAVIDROME")
 }
 
 enum class SurfaceMode(val label: String) {
@@ -16,39 +17,46 @@ enum class SurfaceMode(val label: String) {
     KILN_CHARCOAL("KILN")
 }
 
-enum class CrateFilter(val label: String) {
-    ALL("All"),
-    LOCAL("Local"),
+enum class CrateFilter(val label: String, val isPrimaryPill: Boolean = false) {
+    ALL("All", isPrimaryPill = true),
+    LOCAL("Local", isPrimaryPill = true),
+    FAVORITES("Favorites", isPrimaryPill = true),
+    PLAYLISTS("Playlists", isPrimaryPill = true),
     YTM("YT Music"),
     HI_RES("Hi-Res"),
-    FAVORITES("Favorites"),
-    HISTORY("History")
+    HISTORY("Recently Played")
 }
 
 enum class CrateSort(val label: String) {
-    FILED("FILED"),
-    TITLE("TITLE"),
-    ARTIST("ARTIST")
+    FILED("Recently Added"),
+    TITLE("Title (A–Z)"),
+    ARTIST("Artist")
 }
 
 enum class SearchCatalogSource(val label: String) {
     ALL("All Sources"),
     YTM("YT Music"),
     ARCHIVE_ORG("Hi-Res Archive"),
-    RADIO("FLAC Radio")
+    RADIO("Radio"),
+    NAVIDROME("Navidrome")
 }
 
 enum class MainDestination(val label: String) {
-    LOUNGE("Lounge"),
+    LOUNGE("Home"),
     SEARCH("Search"),
-    CRATE("Crate"),
-    STUDIO("Studio")
+    CRATE("Library")
 }
 
-enum class StudioSection(val label: String) {
-    ACOUSTICS("Acoustics EQ"),
-    LOGBOOK("Logbook"),
-    SYSTEM("System")
+enum class SettingsSection(val title: String) {
+    OVERVIEW("Settings"),
+    ACOUSTICS("Acoustics & Equaliser"),
+    READER("Reader Defaults & Log"),
+    SOURCES("Sources & Servers"),
+    DOWNLOADS("Downloads & Storage"),
+    BACKUP("Backup & Restore"),
+    LOGBOOK("Listening Logbook"),
+    MONTHLY_LEDGER("Monthly Ledger"),
+    ABOUT("About Shabeki")
 }
 
 enum class PlatterDeckMode(val label: String) {
@@ -125,8 +133,16 @@ data class Track(
     val ytmVideoId: String? = null,
     val localFilePath: String? = null,
     val isLiveStream: Boolean = false,
-    val streamChannelId: String? = null
-)
+    val streamChannelId: String? = null,
+    val replayGain: ReplayGainInfo? = null
+) {
+    val offlineCacheKey: String?
+        get() = when {
+            !ytmVideoId.isNullOrBlank() -> ytmVideoId
+            sourceType == SourceType.ARCHIVE_ORG || sourceType == SourceType.NAVIDROME -> id
+            else -> null
+        }
+}
 
 @Immutable
 data class AlbumCrate(
@@ -150,6 +166,47 @@ data class LyricLine(
     val timeMs: Long,
     val text: String
 )
+
+@Immutable
+data class LyricsResult(
+    val lines: List<LyricLine> = emptyList(),
+    val isSynced: Boolean = false,
+    val sourceLabel: String = ""
+)
+
+@Immutable
+data class ReplayGainInfo(
+    val trackGainDb: Float? = null,
+    val albumGainDb: Float? = null,
+    val trackPeak: Float = 1f,
+    val albumPeak: Float = 1f
+)
+
+enum class ReplayGainMode(val label: String) {
+    TRACK("Track"),
+    ALBUM("Album"),
+    OFF("Off")
+}
+
+@Immutable
+data class OpdsFeedConfig(
+    val id: String,
+    val title: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val isPreset: Boolean = false
+)
+
+@Immutable
+data class NavidromeConfig(
+    val serverUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    val enabled: Boolean = false
+) {
+    val isConfigured: Boolean
+        get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+}
 
 @Immutable
 data class ListeningLogEntry(
@@ -187,7 +244,11 @@ data class AcousticsState(
     val usbBitPerfectRequested: Boolean = false,
     val usbBitPerfectActive: Boolean = false,
     val mixerBehaviorLabel: String = "SYSTEM MIXER",
-    val audioSessionId: Int = 0
+    val audioSessionId: Int = 0,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
+    val replayGainAppliedDb: Float? = null,
+    val vinylCrackleEnabled: Boolean = false,
+    val vinylCrackleVolume: Float = 0.25f
 )
 
 @Immutable
@@ -201,19 +262,19 @@ data class PlaybackSnapshot(
     val shuffleEnabled: Boolean = false,
     val repeatOne: Boolean = false,
     val repeatMode: Int = 0,
-    val playbackError: String? = null
+    val playbackError: String? = null,
+    val flipPauseMessage: String? = null
 )
 
-enum class SabekiRoom(val label: String) {
+enum class ShabekiRoom(val label: String) {
     MUSIC("SHABEKI"),
     DOSTOY("DOSTOY")
 }
 
 enum class DostoyDestination(val label: String) {
-    DESK("Desk"),
-    CATALOG("Catalog"),
-    SHELF("Shelf"),
-    STUDY("Study")
+    DESK("Home"),
+    CATALOG("Search"),
+    SHELF("Library")
 }
 
 enum class BookMediaType(val badge: String) {
@@ -228,17 +289,36 @@ enum class ReaderSurfaceTheme(val label: String) {
 }
 
 enum class DostoyCatalogFilter(val label: String) {
-    ALL("All Editions"),
+    ALL("All"),
     AUDIOBOOK("Audiobooks"),
     EBOOK("E-Books"),
     MODERN("Modern")
 }
 
+enum class BookLanguageFilter(val label: String, val isoCodes: Set<String>) {
+    ALL("All Languages", emptySet()),
+    ENGLISH("English", setOf("en", "eng", "english")),
+    BENGALI("Bengali", setOf("bn", "ben", "bengali", "bangla", "বাংলা")),
+    HINDI("Hindi", setOf("hi", "hin", "hindi", "हिन्दी")),
+    RUSSIAN("Russian", setOf("ru", "rus", "russian", "русский")),
+    FRENCH("French", setOf("fr", "fra", "fre", "french", "français")),
+    SPANISH("Spanish", setOf("es", "spa", "spanish", "español")),
+    GERMAN("German", setOf("de", "deu", "ger", "german", "deutsch"))
+}
+
 enum class ShelfFilter(val label: String) {
     ALL("All"),
-    READING("Active"),
-    AUDIOBOOK("Audiobooks"),
-    EBOOK("E-Books")
+    READING("Reading"),
+    EBOOK("Books"),
+    AUDIOBOOK("Audio")
+}
+
+enum class BookShelfSort(val label: String) {
+    RECENT("Recently Read"),
+    TITLE("Title (A–Z)"),
+    AUTHOR("Author"),
+    TIME_LEFT("Shortest Left"),
+    FINISHED("Finished First")
 }
 
 enum class BlockKind {
@@ -249,8 +329,19 @@ enum class BlockKind {
     /** An ornamental break such as "* * *". */
     SEPARATOR,
     /** A heading that only repeats the chapter title. Kept so paragraph indices stay stable. */
-    TITLE_ECHO
+    TITLE_ECHO,
+    /** An inline picture extracted from the book file. */
+    IMAGE
 }
+
+/** Picture metadata for an inline image or cover page. Dimensions may be 0 when unknown (e.g. JVM tests). */
+@Immutable
+data class BookImage(
+    val path: String,
+    val altText: String = "",
+    val width: Int = 0,
+    val height: Int = 0
+)
 
 /** A styled run inside one paragraph. [end] is exclusive. */
 @Immutable
@@ -270,7 +361,9 @@ data class BookChapter(
     val kinds: Map<Int, BlockKind> = emptyMap(),
     val emphasis: Map<Int, List<TextEmphasis>> = emptyMap(),
     /** Paragraph indices that start a new scene. */
-    val sceneBreaks: Set<Int> = emptySet()
+    val sceneBreaks: Set<Int> = emptySet(),
+    /** Paragraph index -> picture metadata for [BlockKind.IMAGE] blocks. */
+    val images: Map<Int, BookImage> = emptyMap()
 )
 
 enum class ReaderFont(val label: String) {
@@ -297,6 +390,7 @@ enum class ReaderLayout(val label: String) {
 
 enum class PageTurnStyle(val label: String) {
     FLIP("Book flip"),
+    CURL("Page curl"),
     SLIDE("Slide")
 }
 
@@ -308,7 +402,13 @@ data class ReaderPrefs(
     val layout: ReaderLayout = ReaderLayout.PAGES,
     val turnStyle: PageTurnStyle = PageTurnStyle.FLIP,
     val justify: Boolean = true,
-    val keepScreenOn: Boolean = true
+    val keepScreenOn: Boolean = true,
+    /** -1f uses system brightness; 0.05f..1.0f overrides window screen brightness inside reader. */
+    val brightness: Float = -1f,
+    /** 0f..1f warm amber night tone filter overlay. */
+    val warmth: Float = 0f,
+    val volumeKeysTurnPages: Boolean = true,
+    val leftHandedTapZones: Boolean = false
 )
 
 /**
@@ -332,6 +432,28 @@ data class AudiobookChapter(
 )
 
 @Immutable
+data class BookEdition(
+    val id: String,
+    val sourceId: String,
+    val sourceName: String,
+    val mediaType: BookMediaType,
+    val format: String,
+    val downloadUrl: String? = null,
+    val externalUrl: String? = null,
+    val language: String = "English",
+    val fileSizeBytes: Long = 0L,
+    val archiveId: String? = null,
+    val availabilityNote: String = ""
+) {
+    val label: String
+        get() = buildString {
+            append(sourceName.ifBlank { sourceId.uppercase() })
+            if (format.isNotBlank()) append(" · $format")
+            if (language.isNotBlank()) append(" · $language")
+        }
+}
+
+@Immutable
 data class BookItem(
     val id: String,
     val archiveId: String? = null,
@@ -352,13 +474,18 @@ data class BookItem(
     val fileSizeBytes: Long = 0L,
     val narrator: String = "",
     val chapters: List<AudiobookChapter> = emptyList(),
-    val addedAtMs: Long = 0L
+    val addedAtMs: Long = 0L,
+    val sourceId: String = "",
+    val sourceName: String = "",
+    val wordCountEstimate: Int = 0,
+    val editions: List<BookEdition> = emptyList()
 ) {
     val hasInAppContent: Boolean
         get() = !downloadUrl.isNullOrBlank() ||
             !localFilePath.isNullOrBlank() ||
             archiveId != null ||
-            chapters.isNotEmpty()
+            chapters.isNotEmpty() ||
+            editions.any { !it.downloadUrl.isNullOrBlank() || it.archiveId != null }
 
     val isPreviewOnly: Boolean
         get() = !hasInAppContent
@@ -371,5 +498,91 @@ data class BookProgress(
     val scrollOffset: Int = 0,
     val positionMs: Long = 0L,
     val progressFraction: Float = 0f,
+    val isFinished: Boolean = false,
+    val totalWords: Int = 0,
     val updatedAtMs: Long = 0L
+)
+
+@Immutable
+data class DailyReadingStat(
+    val dateIso: String,
+    val readingSeconds: Long,
+    val wordsRead: Long = 0L,
+    val updatedAtMs: Long = 0L
+)
+
+enum class LastSessionMode {
+    NONE,
+    TRACK,
+    BOOK
+}
+
+@Immutable
+data class TrackResumeState(
+    val currentTrack: Track,
+    val queue: List<Track>,
+    val positionMs: Long,
+    val updatedAtMs: Long = 0L
+)
+
+@Immutable
+data class VinylSidesSplit(
+    val sideATracks: List<Track>,
+    val sideBTracks: List<Track>,
+    val sideADurationMs: Long,
+    val sideBDurationMs: Long
+) {
+    val allTracks: List<Track>
+        get() = sideATracks + sideBTracks
+    val sideBStartIndex: Int
+        get() = sideATracks.size
+}
+
+@Immutable
+data class MonthlyArtistStat(
+    val artist: String,
+    val totalMs: Long,
+    val sessionCount: Int
+)
+
+@Immutable
+data class MonthlyLedgerSummary(
+    val yearMonth: String,
+    val monthTitle: String,
+    val listeningMinutes: Int,
+    val listeningSessions: Int,
+    val topArtists: List<MonthlyArtistStat>,
+    val topAlbum: String,
+    val readingMinutes: Int,
+    val readingDaysInMonth: Int,
+    val booksFinishedCount: Int,
+    val finishedBookTitles: List<String>,
+    val currentStreakDays: Int,
+    val bestStreakDays: Int
+)
+
+@Immutable
+data class ScrobbleConfig(
+    val enabled: Boolean = false,
+    val listenBrainzToken: String = "",
+    val lastFmApiKey: String = "",
+    val lastFmSecret: String = "",
+    val lastFmSessionKey: String = ""
+) {
+    val hasListenBrainz: Boolean
+        get() = listenBrainzToken.isNotBlank()
+    val hasLastFm: Boolean
+        get() = lastFmApiKey.isNotBlank() && lastFmSecret.isNotBlank() && lastFmSessionKey.isNotBlank()
+    val isReady: Boolean
+        get() = enabled && (hasListenBrainz || hasLastFm)
+}
+
+@Immutable
+data class PendingScrobble(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationSec: Long,
+    val timestampEpochSec: Long
 )

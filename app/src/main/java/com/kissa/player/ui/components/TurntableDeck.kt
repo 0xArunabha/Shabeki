@@ -278,7 +278,7 @@ fun TurntableDeck(
                 // Rotating circular paper center label + cover art
                 Box(
                     modifier = Modifier
-                        .fillMaxSize(0.41f)
+                        .fillMaxSize(0.48f)
                         .graphicsLayer { rotationZ = platterAngle }
                         .clip(CircleShape)
                         .background(colors.surfaceContainerHigh)
@@ -304,19 +304,19 @@ fun TurntableDeck(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(vertical = 8.dp, horizontal = 10.dp),
+                            .padding(vertical = 5.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = "SHABEKI",
-                            style = typo.monoMicro.copy(fontSize = 6.sp, letterSpacing = 1.2.sp),
+                            style = typo.monoMicro.copy(letterSpacing = 0.6.sp),
                             color = Color(0xFFFEF9F0).copy(alpha = 0.92f),
                             maxLines = 1
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
-                            text = track?.sideCode?.let { "SIDE $it · 33⅓" } ?: "33⅓ RPM",
-                            style = typo.monoMicro.copy(fontSize = 6.sp, letterSpacing = 1.sp),
+                            text = track?.sideCode?.let { "$it · 33⅓" } ?: "33⅓",
+                            style = typo.monoMicro.copy(letterSpacing = 0.4.sp),
                             color = Color(0xFFFEF9F0).copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Clip

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +44,8 @@ import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +56,8 @@ fun LogbookScreen(
     onUpdateNote: (Long, String) -> Unit,
     modifier: Modifier = Modifier,
     embeddedHeader: (@Composable () -> Unit)? = null,
-    bottomPadding: Dp = 160.dp
+    bottomPadding: Dp = 160.dp,
+    onOpenMonthlyLedger: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -108,6 +112,25 @@ fun LogbookScreen(
                     LogMetricCard(label = "SESSIONS", value = logs.size.toString(), modifier = Modifier.weight(1f))
                     LogMetricCard(label = "LISTENED", value = totalTimeLabel, modifier = Modifier.weight(1f))
                     LogMetricCard(label = "TOP PRESSING", value = topAlbum, modifier = Modifier.weight(1.4f))
+                }
+                if (onOpenMonthlyLedger != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.primaryContainer.copy(alpha = 0.7f))
+                            .border(1.dp, colors.primary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .clickable { onOpenMonthlyLedger() }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.Insights, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Text("Open Monthly Ledger & Share Card", style = typo.bodyMedium, color = colors.onPrimaryContainer)
+                        }
+                        Text("VIEW", style = typo.uiMicro, color = colors.primary)
+                    }
                 }
                 KissaLedgerDivider()
             }
@@ -170,15 +193,16 @@ fun LogbookScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = entry.title,
-                        style = typo.editorialSubhead.copy(fontSize = 17.sp),
+                        text = stylizeScriptText(entry.title, useSerif = true),
+                        style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(entry.title, useSerif = true),
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val metaArtist = "${entry.artist} — ${entry.album} · ${formatTimecode(entry.durationPlayedMs)}"
                     Text(
-                        text = "${entry.artist} — ${entry.album} · ${formatTimecode(entry.durationPlayedMs)}",
-                        style = typo.body.copy(fontSize = 12.sp),
+                        text = stylizeScriptText(metaArtist),
+                        style = typo.body.copy(fontSize = 12.sp).forScript(metaArtist),
                         color = colors.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -191,9 +215,10 @@ fun LogbookScreen(
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
+                        val noteDisplay = entry.note.ifBlank { "Tap to jot a listening note..." }
                         Text(
-                            text = entry.note.ifBlank { "Tap to jot a listening note..." },
-                            style = typo.body.copy(fontSize = 12.sp),
+                            text = stylizeScriptText(noteDisplay),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(noteDisplay),
                             color = if (entry.note.isBlank()) colors.outline else colors.onSurface,
                             modifier = Modifier.padding(start = 6.dp)
                         )
@@ -213,13 +238,17 @@ fun LogbookScreen(
             onDismissRequest = { editingEntry = null },
             containerColor = colors.surfaceContainerLow,
             title = {
-                Text(text = entry.title, style = typo.editorialSubhead, color = colors.onSurface)
+                Text(
+                    text = stylizeScriptText(entry.title, useSerif = true),
+                    style = typo.editorialSubhead.forScript(entry.title, useSerif = true),
+                    color = colors.onSurface
+                )
             },
             text = {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Listening note", style = typo.monoMicro) },
+                    label = { Text("Listening note", style = typo.uiMicro) },
                     singleLine = false,
                     maxLines = 4
                 )
@@ -231,12 +260,12 @@ fun LogbookScreen(
                         editingEntry = null
                     }
                 ) {
-                    Text("SAVE", style = typo.monoBold, color = colors.primary)
+                    Text("SAVE", style = typo.uiMicro, color = colors.primary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editingEntry = null }) {
-                    Text("CANCEL", style = typo.monoLabel, color = colors.onSurfaceVariant)
+                    Text("CANCEL", style = typo.uiLabel, color = colors.onSurfaceVariant)
                 }
             }
         )
@@ -254,11 +283,11 @@ private fun LogMetricCard(
     Column(
         modifier = modifier.padding(vertical = 4.dp)
     ) {
-        Text(text = label, style = typo.monoMicro, color = colors.onSurfaceVariant)
+        Text(text = label, style = typo.uiMicro, color = colors.onSurfaceVariant)
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = value,
-            style = typo.editorialSubhead.copy(fontSize = 17.sp),
+            text = stylizeScriptText(value, useSerif = true),
+            style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(value, useSerif = true),
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

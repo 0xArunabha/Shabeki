@@ -50,7 +50,11 @@ fun KissaHeaderIconButton(
             .size(40.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceContainer)
-            .clickable(onClick = onClick),
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -130,6 +134,9 @@ fun KissaTrackOverflowMenu(
     isFavorite: Boolean,
     onToggleFavorite: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
+    onShareCard: (() -> Unit)? = null,
     isSavedToCrate: Boolean? = null,
     onToggleSaveToCrate: (() -> Unit)? = null,
     removeLabel: String? = null,
@@ -207,6 +214,54 @@ fun KissaTrackOverflowMenu(
                     onClick = {
                         expanded = false
                         onAddToPlaylist()
+                    }
+                )
+            }
+
+            if (onPlayNext != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Play next",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onPlayNext()
+                    }
+                )
+            }
+
+            if (onAddToQueue != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Add to queue",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onAddToQueue()
+                    }
+                )
+            }
+
+            if (onShareCard != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Share card",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onShareCard()
                     }
                 )
             }

@@ -1,9 +1,11 @@
 package com.kissa.player.data.source
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.kissa.player.data.model.AudiobookChapter
+import com.kissa.player.data.model.BookImage
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,9 +28,13 @@ import java.util.concurrent.TimeUnit
  */
 class BookCacheManager(
     private val context: Context,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val canDownloadNow: () -> String? = { null },
+    private val onCacheMutated: suspend (String?) -> Unit = {}
 ) {
     private val booksDir = File(context.filesDir, "sabeki_books_cache").apply { mkdirs() }
+    val cacheDirectory: File
+        get() = booksDir
 
     private val downloadClient: OkHttpClient by lazy {
         httpClient.newBuilder()
@@ -41,6 +48,42 @@ class BookCacheManager(
     fun getCachedEbookFile(bookId: String, format: String): File {
         val ext = if (format.equals("EPUB", ignoreCase = true)) "epub" else "txt"
         return File(booksDir, "${safeFileKey(bookId)}.$ext")
+    }
+
+    private fun getBookImagesDir(bookId: String): File =
+        File(booksDir, "${safeFileKey(bookId)}_imgs").apply { mkdirs() }
+
+    private fun epubImageExtractor(bookId: String): (String, InputStream) -> BookImage? {
+        val imagesDir = getBookImagesDir(bookId)
+        return { zipPath, stream ->
+            val ext = zipPath.substringAfterLast('.', "img").lowercase()
+                .takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif") } ?: "img"
+            val dest = File(imagesDir, "${zipPath.hashCode().toUInt()}.$ext")
+            if (!dest.exists() || dest.length() == 0L) {
+                val tmp = File(imagesDir, "${dest.name}.part")
+                FileOutputStream(tmp).use { out -> stream.copyTo(out, bufferSize = 8192) }
+                if (tmp.length() > 0L) {
+                    if (dest.exists()) dest.delete()
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                } else {
+                    tmp.delete()
+                }
+            }
+            if (dest.exists() && dest.length() > 0L) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(dest.absolutePath, bounds)
+                BookImage(
+                    path = dest.absolutePath,
+                    width = bounds.outWidth.coerceAtLeast(0),
+                    height = bounds.outHeight.coerceAtLeast(0)
+                )
+            } else {
+                null
+            }
+        }
     }
 
     fun getCachedAudioChapterFile(bookId: String, chapterIndex: Int, streamUrl: String): File? {
@@ -79,11 +122,14 @@ class BookCacheManager(
 
     suspend fun downloadBookOffline(book: BookItem): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            canDownloadNow()?.let { blockedReason -> error(blockedReason) }
             _downloadingBookIds.update { it + book.id }
             try {
                 if (book.mediaType == BookMediaType.EBOOK) {
                     val file = cacheEbookIfNeeded(book)
                         ?: error("No downloadable EPUB/TXT source available for this edition.")
+                    file.setLastModified(System.currentTimeMillis())
+                    onCacheMutated(book.id)
                     file.absolutePath
                 } else {
                     val chapters = book.chapters
@@ -96,7 +142,9 @@ class BookCacheManager(
                         if (!outFile.exists() || outFile.length() < 1024L) {
                             downloadUrlToFile(ch.streamUrl, outFile)
                         }
+                        outFile.setLastModified(System.currentTimeMillis())
                     }
+                    onCacheMutated(book.id)
                     dir.absolutePath
                 }
             } finally {
@@ -106,11 +154,12 @@ class BookCacheManager(
     }
 
     suspend fun parseEbookContent(book: BookItem): EpubTextParser.ParsedBookContent = withContext(Dispatchers.IO) {
+        val extractor = epubImageExtractor(book.id)
         val localUri = book.localFilePath
         if (!localUri.isNullOrBlank() && localUri.startsWith("content://")) {
             context.contentResolver.openInputStream(Uri.parse(localUri))?.use { inp ->
                 return@withContext if (book.sourceFormat.equals("EPUB", true)) {
-                    EpubTextParser.parseEpub(inp, book.title)
+                    EpubTextParser.parseEpub(inp, book.title, extractor)
                 } else {
                     EpubTextParser.parsePlainTextBook(inp.bufferedReader().readText(), book.title)
                 }
@@ -119,9 +168,18 @@ class BookCacheManager(
 
         val file = cacheEbookIfNeeded(book)
             ?: error("Unable to open book file.")
-        return@withContext if (book.sourceFormat.equals("EPUB", true) || file.extension.equals("epub", true)) {
+        file.setLastModified(System.currentTimeMillis())
+        val isZipEpub = FileInputStream(file).use { inp ->
+            val hdr = ByteArray(4)
+            inp.read(hdr) >= 4 &&
+                hdr[0] == 0x50.toByte() &&
+                hdr[1] == 0x4B.toByte() &&
+                hdr[2] == 0x03.toByte() &&
+                hdr[3] == 0x04.toByte()
+        }
+        return@withContext if (isZipEpub || book.sourceFormat.equals("EPUB", true) || file.extension.equals("epub", true)) {
             FileInputStream(file).use { inp ->
-                EpubTextParser.parseEpub(inp, book.title)
+                EpubTextParser.parseEpub(inp, book.title, extractor)
             }
         } else {
             val raw = file.readText(Charsets.UTF_8)
@@ -131,12 +189,15 @@ class BookCacheManager(
 
     suspend fun importLocalBook(uri: Uri, displayName: String?): BookItem? = withContext(Dispatchers.IO) {
         val name = displayName?.ifBlank { null } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported Book"
-        val format = detectEbookFormat(name) ?: return@withContext null
+        val format = resolveEbookFormat(uri, name) ?: return@withContext null
         val id = "local_eb_${uri.toString().hashCode().toUInt()}"
         val destFile = copyAndParseEbook(id, format, uri, name.substringBeforeLast('.').replace('_', ' ').trim())
             ?: return@withContext null
         val parsed = destFile.second
         val targetFile = destFile.first
+        val coverUri = parsed.coverImagePath?.let { path ->
+            File(path).takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
+        }
         BookItem(
             id = id,
             archiveId = null,
@@ -144,6 +205,7 @@ class BookCacheManager(
             author = parsed.author?.takeIf { it.isNotBlank() } ?: "Local Edition",
             mediaType = BookMediaType.EBOOK,
             description = "Imported local $format file · ${parsed.chapters.size} sections.",
+            coverUri = coverUri,
             sourceFormat = format,
             localFilePath = targetFile.absolutePath,
             chapterCount = parsed.chapters.size.coerceAtLeast(1),
@@ -158,12 +220,18 @@ class BookCacheManager(
         displayName: String?
     ): BookItem? = withContext(Dispatchers.IO) {
         val name = displayName?.ifBlank { null } ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
-        val format = detectEbookFormat(name) ?: return@withContext null
+        val format = resolveEbookFormat(uri, name) ?: return@withContext null
         val result = copyAndParseEbook(book.id, format, uri, book.title) ?: return@withContext null
         val destFile = result.first
         val parsed = result.second
+        val extractedCoverUri = if (book.coverUri.isNullOrBlank() && !parsed.coverImagePath.isNullOrBlank()) {
+            File(parsed.coverImagePath).takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
+        } else {
+            book.coverUri
+        }
         book.copy(
             mediaType = BookMediaType.EBOOK,
+            coverUri = extractedCoverUri,
             sourceFormat = format,
             localFilePath = destFile.absolutePath,
             availabilityNote = "",
@@ -228,10 +296,18 @@ class BookCacheManager(
         )
     }
 
-    private fun detectEbookFormat(name: String): String? = when {
-        name.endsWith(".epub", ignoreCase = true) -> "EPUB"
-        name.endsWith(".txt", ignoreCase = true) -> "TXT"
-        else -> null
+    private fun resolveEbookFormat(uri: Uri, name: String): String? {
+        inferLocalBookFormat(name)?.let { return it }
+        val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        inferLocalBookFormat(name, mimeType)?.let { return it }
+        val head = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { inp ->
+                val buf = ByteArray(8)
+                val read = inp.read(buf)
+                if (read > 0) buf.copyOf(read) else null
+            }
+        }.getOrNull()
+        return inferLocalBookFormat(name, mimeType, head)
     }
 
     private fun detectAudioExtension(name: String): String? {
@@ -254,11 +330,15 @@ class BookCacheManager(
 
         val parsed = runCatching {
             if (format == "EPUB") {
-                FileInputStream(destFile).use { EpubTextParser.parseEpub(it, fallbackTitle) }
+                FileInputStream(destFile).use { EpubTextParser.parseEpub(it, fallbackTitle, epubImageExtractor(bookId)) }
             } else {
                 EpubTextParser.parsePlainTextBook(destFile.readText(Charsets.UTF_8), fallbackTitle)
             }
-        }.getOrNull() ?: return null
+        }.getOrNull()
+        if (parsed == null || parsed.chapters.isEmpty()) {
+            removeOfflineBook(bookId)
+            return null
+        }
         return destFile to parsed
     }
 
@@ -276,6 +356,7 @@ class BookCacheManager(
         getCachedEbookFile(bookId, "EPUB").delete()
         getCachedEbookFile(bookId, "TXT").delete()
         File(booksDir, safeFileKey(bookId)).deleteRecursively()
+        File(booksDir, "${safeFileKey(bookId)}_imgs").deleteRecursively()
     }
 
     fun totalCachedBytes(): Long {
@@ -303,7 +384,7 @@ class BookCacheManager(
         val tmp = File(dest.parentFile, "${dest.name}.part")
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "ShabekiPlayer/1.0.0")
+            .header("User-Agent", SHABEKI_USER_AGENT)
             .build()
         downloadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -323,9 +404,50 @@ class BookCacheManager(
 
     fun resolveChapterPlaybackUri(book: BookItem, chapter: AudiobookChapter): String {
         val local = getCachedAudioChapterFile(book.id, chapter.index, chapter.streamUrl)
+        if (local != null) {
+            local.setLastModified(System.currentTimeMillis())
+        }
         return if (local != null) Uri.fromFile(local).toString() else chapter.streamUrl
     }
 
     private fun safeFileKey(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+}
+
+internal fun inferLocalBookFormat(
+    fileName: String?,
+    mimeType: String? = null,
+    headBytes: ByteArray? = null
+): String? {
+    val cleanName = fileName?.trim().orEmpty()
+    when {
+        cleanName.endsWith(".epub", ignoreCase = true) -> return "EPUB"
+        cleanName.endsWith(".txt", ignoreCase = true) -> return "TXT"
+    }
+    val cleanMime = mimeType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+    when (cleanMime) {
+        "application/epub+zip", "application/x-epub+zip" -> return "EPUB"
+        "text/plain" -> return "TXT"
+    }
+    if (headBytes != null &&
+        headBytes.size >= 4 &&
+        headBytes[0] == 0x50.toByte() &&
+        headBytes[1] == 0x4B.toByte() &&
+        headBytes[2] == 0x03.toByte() &&
+        headBytes[3] == 0x04.toByte() &&
+        (cleanMime.isEmpty() || cleanMime == "application/octet-stream" || cleanMime == "application/zip")
+    ) {
+        return "EPUB"
+    }
+    return null
+}
+
+internal fun formatBatchImportSummary(importedTitles: List<String>, skippedCount: Int): String = when {
+    importedTitles.isEmpty() -> "Unsupported file — pick .epub or .txt"
+    importedTitles.size == 1 && skippedCount == 0 -> "Imported '${importedTitles.single()}'"
+    importedTitles.size == 1 && skippedCount > 0 ->
+        "Imported '${importedTitles.single()}' · $skippedCount unsupported skipped"
+    skippedCount > 0 ->
+        "Imported ${importedTitles.size} books to Shelf · $skippedCount unsupported skipped"
+    else -> "Imported ${importedTitles.size} books to Shelf"
 }

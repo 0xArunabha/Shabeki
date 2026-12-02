@@ -1,0 +1,694 @@
+package com.kissa.player.ui
+
+import android.content.Context
+import android.net.Uri
+import com.kissa.player.audio.AcousticsEngine
+import com.kissa.player.audio.KissaController
+import com.kissa.player.data.KissaRepository
+import com.kissa.player.data.lyrics.LyricsRepository
+import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.LastSessionMode
+import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.PendingScrobble
+import com.kissa.player.data.model.PlaybackSnapshot
+import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.Track
+import com.kissa.player.data.model.TrackResumeState
+import com.kissa.player.data.source.ExternalAudioHelper
+import com.kissa.player.data.source.NavidromeProvider
+import com.kissa.player.data.source.NavidromeSearchResult
+import com.kissa.player.data.source.RadioBrowserProvider
+import com.kissa.player.data.source.RadioSearchResult
+import com.kissa.player.data.source.ScrobbleClient
+import com.kissa.player.data.source.YtmCacheManager
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal class KissaMusicCoordinator(
+    private val appContext: Context,
+    private val scope: CoroutineScope,
+    private val uiState: MutableStateFlow<KissaUiState>,
+    private val repository: KissaRepository,
+    private val controller: KissaController,
+    private val acousticsEngine: AcousticsEngine,
+    private val lyricsRepository: LyricsRepository,
+    private val ytmCacheManager: YtmCacheManager,
+    private val radioBrowserProvider: RadioBrowserProvider,
+    private val navidromeProvider: NavidromeProvider,
+    private val scrobbleClient: ScrobbleClient,
+    private val playback: StateFlow<PlaybackSnapshot>,
+    private val rescanTrigger: MutableStateFlow<Int>
+) {
+    private var lastLoggedTrackId: String? = null
+    private var lastScrobbledTrackId: String? = null
+    private var ytmSearchJob: Job? = null
+
+    @Volatile
+    var hasCustomSessionLoaded: Boolean = false
+
+    fun reloadCrates(
+        savedYtm: List<Track> = emptyList(),
+        savedHiRes: List<Track> = emptyList()
+    ) {
+        scope.launch {
+            val crates = repository.loadLocalAndSampleCrates(savedYtm, savedHiRes)
+            val flattened = withContext(Dispatchers.Default) {
+                crates.flatMap { it.tracks }
+            }
+            val localCnt = flattened.count { it.sourceType == SourceType.LOCAL }
+            val ytmCnt = flattened.count { it.sourceType == SourceType.YTM }
+            val hiResCnt = flattened.count { it.sourceType == SourceType.ARCHIVE_ORG }
+            uiState.update { state ->
+                val validSelected = crates.firstOrNull { it.id == state.selectedCrateId }?.id
+                    ?: crates.firstOrNull()?.id
+                    ?: ""
+                state.copy(
+                    crates = crates,
+                    allTracks = flattened,
+                    localTrackCount = localCnt,
+                    ytmTrackCount = ytmCnt,
+                    hiResTrackCount = hiResCnt,
+                    selectedCrateId = validSelected
+                )
+            }
+            if (playback.value.currentTrack == null && !hasCustomSessionLoaded) {
+                val firstTracks = crates.firstOrNull()?.tracks.orEmpty()
+                if (firstTracks.isNotEmpty()) {
+                    stageInitialTrack(firstTracks)
+                }
+            }
+        }
+    }
+
+    fun restoreSavedTrackSession(resumeState: TrackResumeState) {
+        hasCustomSessionLoaded = true
+        val idx = resumeState.queue.indexOfFirst { it.id == resumeState.currentTrack.id }.coerceAtLeast(0)
+        controller.stageQueue(
+            tracks = resumeState.queue,
+            startIndex = idx,
+            startPositionMs = resumeState.positionMs,
+            forceStage = true
+        )
+        onActiveTrackChanged(resumeState.currentTrack)
+    }
+
+    fun playExternalAudioUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        hasCustomSessionLoaded = true
+        scope.launch {
+            val tracks = withContext(Dispatchers.IO) {
+                uris.mapNotNull { ExternalAudioHelper.buildTrackFromUri(appContext, it) }
+            }
+            if (tracks.isEmpty()) {
+                uiState.update { it.copy(statusBanner = "Could not open the selected audio file") }
+                return@launch
+            }
+            controller.playQueue(tracks, 0)
+            repository.saveTrackResumeState(
+                TrackResumeState(
+                    currentTrack = tracks.first(),
+                    queue = tracks,
+                    positionMs = 0L,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            uiState.update {
+                it.copy(
+                    isPlatterExpanded = true,
+                    statusBanner = "Playing '${tracks.first().title}'"
+                )
+            }
+        }
+    }
+
+    private fun stageInitialTrack(tracks: List<Track>) {
+        controller.stageQueue(tracks, 0)
+        onActiveTrackChanged(tracks.first())
+    }
+
+    fun onPermissionUpdated(granted: Boolean) {
+        uiState.update { it.copy(hasAudioPermission = granted) }
+        if (granted) {
+            rescanLocalLibrary()
+        }
+    }
+
+    fun rescanLocalLibrary() {
+        rescanTrigger.update { it + 1 }
+    }
+
+    fun loadTopRadioBrowser() {
+        scope.launch {
+            uiState.update { it.copy(isSearchingRadio = true, radioSearchError = null) }
+            val res = radioBrowserProvider.loadTopStations()
+            uiState.update {
+                it.copy(
+                    radioBrowserResults = res.tracks,
+                    isSearchingRadio = false,
+                    radioSearchError = res.errorMessage
+                )
+            }
+        }
+    }
+
+    fun updateDiscoverQuery(query: String) {
+        uiState.update { it.copy(discoverQuery = query) }
+        ytmSearchJob?.cancel()
+        if (query.trim().length >= 2) {
+            ytmSearchJob = scope.launch {
+                delay(420L)
+                searchYouTubeMusic(query)
+            }
+        } else {
+            uiState.update {
+                it.copy(
+                    ytmResults = emptyList(),
+                    archiveOrgResults = emptyList(),
+                    radioBrowserResults = emptyList(),
+                    navidromeResults = emptyList(),
+                    isSearchingYtm = false,
+                    isSearchingArchiveOrg = false,
+                    isSearchingRadio = false,
+                    isSearchingNavidrome = false,
+                    radioSearchError = null,
+                    navidromeError = null
+                )
+            }
+        }
+    }
+
+    fun searchYouTubeMusic(query: String = uiState.value.discoverQuery) {
+        val trimmed = query.trim()
+        val tab = uiState.value.searchSourceTab
+        if (trimmed.isEmpty()) {
+            if (tab == SearchCatalogSource.RADIO) {
+                loadTopRadioBrowser()
+            } else if (tab == SearchCatalogSource.NAVIDROME) {
+                scope.launch {
+                    uiState.update { it.copy(isSearchingNavidrome = true, navidromeError = null) }
+                    val res = navidromeProvider.loadNewestTracks()
+                    uiState.update {
+                        it.copy(
+                            navidromeResults = res.tracks,
+                            isSearchingNavidrome = false,
+                            navidromeError = res.errorMessage
+                        )
+                    }
+                }
+            }
+            return
+        }
+        ytmSearchJob?.cancel()
+        val runYtm = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.YTM
+        val runArchive = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.ARCHIVE_ORG
+        val runRadio = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.RADIO
+        val ndCfg = uiState.value.navidromeConfig
+        val runNavidrome = (tab == SearchCatalogSource.NAVIDROME) ||
+            (tab == SearchCatalogSource.ALL && ndCfg.enabled && ndCfg.isConfigured)
+
+        uiState.update {
+            it.copy(
+                discoverQuery = query,
+                isSearchingYtm = runYtm,
+                isSearchingArchiveOrg = runArchive,
+                isSearchingRadio = runRadio,
+                isSearchingNavidrome = runNavidrome,
+                radioSearchError = if (runRadio) null else it.radioSearchError,
+                navidromeError = if (runNavidrome) null else it.navidromeError
+            )
+        }
+        ytmSearchJob = scope.launch {
+            coroutineScope {
+                val ytmJob = if (runYtm) async { repository.ytmProvider.search(trimmed) } else null
+                val iaJob = if (runArchive) async { repository.archiveOrgProvider.search(trimmed) } else null
+                val rbJob = if (runRadio) async { radioBrowserProvider.searchWithResult(trimmed) } else null
+                val ndJob = if (runNavidrome) async { navidromeProvider.searchWithResult(trimmed) } else null
+
+                val ytmList = ytmJob?.await() ?: uiState.value.ytmResults
+                val iaList = iaJob?.await() ?: uiState.value.archiveOrgResults
+                val rbRes: RadioSearchResult? = rbJob?.await()
+                val ndRes: NavidromeSearchResult? = ndJob?.await()
+
+                uiState.update {
+                    it.copy(
+                        ytmResults = ytmList,
+                        archiveOrgResults = iaList,
+                        radioBrowserResults = rbRes?.tracks ?: it.radioBrowserResults,
+                        navidromeResults = ndRes?.tracks ?: it.navidromeResults,
+                        isSearchingYtm = false,
+                        isSearchingArchiveOrg = false,
+                        isSearchingRadio = false,
+                        isSearchingNavidrome = false,
+                        radioSearchError = if (runRadio) rbRes?.errorMessage else it.radioSearchError,
+                        navidromeError = if (runNavidrome) ndRes?.errorMessage else it.navidromeError
+                    )
+                }
+            }
+        }
+    }
+
+    fun openMoodInSearch(moodQuery: String, source: SearchCatalogSource = SearchCatalogSource.ALL) {
+        uiState.update {
+            it.copy(
+                currentTab = MainDestination.SEARCH,
+                isPlatterExpanded = false,
+                searchSourceTab = source,
+                discoverQuery = moodQuery
+            )
+        }
+        searchYouTubeMusic(moodQuery)
+    }
+
+    fun playAndSaveHiResTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {
+        scope.launch {
+            repository.saveHiResTrackToCrate(track)
+        }
+        playTrack(track, queueContext, openPlatterAfter = openPlatterAfter)
+    }
+
+    fun saveHiResTrackOnly(track: Track) {
+        scope.launch {
+            repository.saveHiResTrackToCrate(track)
+            uiState.update { it.copy(statusBanner = "Saved '${track.title}' to Hi-Res Crate") }
+        }
+    }
+
+    fun removeSavedHiResTrack(trackId: String) {
+        scope.launch {
+            repository.removeSavedHiResTrack(trackId)
+        }
+    }
+
+    fun refreshFeaturedHiRes() {
+        scope.launch {
+            uiState.update { it.copy(isLoadingFeaturedHiRes = true) }
+            val featured = repository.archiveOrgProvider.loadFeaturedHiResPressings()
+            uiState.update {
+                it.copy(featuredHiResTracks = featured, isLoadingFeaturedHiRes = false)
+            }
+        }
+    }
+
+    fun playCrate(crate: AlbumCrate, startIndex: Int = 0, openPlatterAfter: Boolean = true) {
+        if (crate.tracks.isEmpty()) return
+        hasCustomSessionLoaded = true
+        controller.playQueue(crate.tracks, startIndex)
+        scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
+        uiState.update {
+            it.copy(
+                selectedCrateId = crate.id,
+                isPlatterExpanded = openPlatterAfter,
+                statusBanner = null
+            )
+        }
+    }
+
+    fun playWithVinylSides(tracks: List<Track>, startSideB: Boolean = false) {
+        if (tracks.isEmpty()) return
+        hasCustomSessionLoaded = true
+        controller.playWithVinylSides(tracks, startSideB = startSideB)
+        scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
+        uiState.update {
+            it.copy(
+                statusBanner = if (startSideB) "Dropping needle on Side B" else "Playing Side A & Side B (with flip pause)"
+            )
+        }
+    }
+
+    fun playTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {
+        hasCustomSessionLoaded = true
+        val idx = queueContext.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
+        controller.playQueue(queueContext.ifEmpty { listOf(track) }, idx)
+        scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
+        uiState.update {
+            it.copy(
+                isPlatterExpanded = if (openPlatterAfter) true else it.isPlatterExpanded,
+                statusBanner = null
+            )
+        }
+    }
+
+    fun playNext(track: Track) {
+        hasCustomSessionLoaded = true
+        controller.playNext(track)
+        uiState.update { it.copy(statusBanner = "Playing '${track.title}' next") }
+    }
+
+    fun addToQueue(track: Track) {
+        hasCustomSessionLoaded = true
+        controller.addToQueue(track)
+        uiState.update { it.copy(statusBanner = "Added '${track.title}' to queue") }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        controller.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun removeQueueItem(index: Int) {
+        controller.removeQueueItem(index)
+    }
+
+    fun clearQueue() {
+        controller.clearQueue()
+        uiState.update { it.copy(statusBanner = "Cleared playback queue") }
+    }
+
+    fun saveQueueAsPlaylist(name: String, note: String = "") {
+        val clean = name.trim()
+        val queue = playback.value.queue
+        if (clean.isEmpty() || queue.isEmpty()) return
+        scope.launch {
+            repository.createPlaylistWithTracks(clean, note, queue)
+            uiState.update {
+                it.copy(statusBanner = "Saved ${queue.size} queued tracks as '$clean'")
+            }
+        }
+    }
+
+    fun playAndSaveYtmTrack(track: Track, openPlatterAfter: Boolean = true) {
+        scope.launch {
+            repository.saveYtmTrackToCrate(track)
+        }
+        val list = uiState.value.ytmResults.ifEmpty { listOf(track) }
+        playTrack(track, list, openPlatterAfter = openPlatterAfter)
+    }
+
+    fun saveYtmTrackOnly(track: Track) {
+        scope.launch {
+            repository.saveYtmTrackToCrate(track)
+            uiState.update { it.copy(statusBanner = "Saved '${track.title}' to YT Music Crate") }
+        }
+    }
+
+    fun removeSavedYtmTrack(trackId: String) {
+        scope.launch {
+            repository.removeSavedYtmTrack(trackId)
+        }
+    }
+
+    fun togglePlayPause() {
+        val snap = playback.value
+        if (snap.queue.isEmpty()) {
+            val activeCrate = uiState.value.crates.firstOrNull { it.id == uiState.value.selectedCrateId }
+                ?: uiState.value.crates.firstOrNull()
+            if (activeCrate != null && activeCrate.tracks.isNotEmpty()) {
+                playCrate(activeCrate, 0)
+                return
+            }
+            val firstRadio = uiState.value.radioStations.firstOrNull()
+            if (firstRadio != null) {
+                playTrack(firstRadio, uiState.value.radioStations, openPlatterAfter = false)
+                return
+            }
+        }
+        controller.togglePlayPause()
+    }
+
+    fun updateLogNote(entryId: Long, note: String) {
+        scope.launch {
+            repository.updateLogNote(entryId, note)
+        }
+    }
+
+    fun toggleFavorite(trackId: String) {
+        scope.launch {
+            repository.toggleFavorite(trackId)
+        }
+    }
+
+    fun createPlaylist(name: String, note: String = "", initialTrack: Track? = null) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            val id = repository.createPlaylist(clean, note)
+            if (initialTrack != null) {
+                repository.addTrackToPlaylist(id, initialTrack)
+            }
+            uiState.update {
+                it.copy(
+                    playlistPickerTrack = null,
+                    statusBanner = if (initialTrack != null) {
+                        "Added '${initialTrack.title}' to $clean"
+                    } else {
+                        "Created playlist '$clean'"
+                    }
+                )
+            }
+        }
+    }
+
+    fun renamePlaylist(id: String, name: String, note: String = "") {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            repository.renamePlaylist(id, clean, note)
+        }
+    }
+
+    fun deletePlaylist(id: String) {
+        scope.launch {
+            repository.deletePlaylist(id)
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: Track) {
+        scope.launch {
+            repository.addTrackToPlaylist(playlistId, track)
+            val targetName = uiState.value.playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+            uiState.update {
+                it.copy(
+                    playlistPickerTrack = null,
+                    statusBanner = "Added '${track.title}' to $targetName"
+                )
+            }
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        scope.launch {
+            repository.removeTrackFromPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun movePlaylistTrack(playlistId: String, fromIndex: Int, toIndex: Int) {
+        scope.launch {
+            repository.movePlaylistTrack(playlistId, fromIndex, toIndex)
+        }
+    }
+
+    fun toggleOfflineYtmTrack(track: Track) {
+        val cacheKey = track.offlineCacheKey ?: return
+        scope.launch {
+            when {
+                ytmCacheManager.isDownloading(cacheKey) -> {
+                    ytmCacheManager.cancelDownload(cacheKey)
+                    uiState.update { it.copy(statusBanner = "Stopped downloading '${track.title}'") }
+                }
+                ytmCacheManager.isCached(cacheKey) -> {
+                    ytmCacheManager.removeCachedTrack(cacheKey)
+                    uiState.update { it.copy(statusBanner = "Removed offline cache for '${track.title}'") }
+                }
+                else -> {
+                    if (track.sourceType == SourceType.YTM) {
+                        repository.saveYtmTrackToCrate(track)
+                    } else if (track.sourceType == SourceType.ARCHIVE_ORG) {
+                        repository.saveHiResTrackToCrate(track)
+                    }
+                    uiState.update { it.copy(statusBanner = "Saving '${track.title}' for offline play...") }
+                    when (val result = ytmCacheManager.downloadTrackWithResult(track)) {
+                        is YtmCacheManager.DownloadResult.Success -> {
+                            uiState.update { it.copy(statusBanner = "Offline Ready · '${track.title}'") }
+                        }
+                        is YtmCacheManager.DownloadResult.Cancelled -> Unit
+                        is YtmCacheManager.DownloadResult.Failed -> {
+                            uiState.update {
+                                it.copy(statusBanner = "Download failed for '${track.title}': ${result.reason}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeCachedYtmTrack(videoId: String) {
+        scope.launch {
+            ytmCacheManager.removeCachedTrack(videoId)
+            uiState.update { it.copy(statusBanner = "Removed cached track from offline store") }
+        }
+    }
+
+    fun toggleOfflineCollection(syncKey: String, tracks: List<Track>, label: String) {
+        val remoteTracks = tracks
+            .filter { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO && it.sourceType != SourceType.LOCAL }
+            .distinctBy { it.offlineCacheKey }
+        if (remoteTracks.isEmpty()) {
+            uiState.update { it.copy(statusBanner = "All tracks in '$label' are already local or live-only") }
+            return
+        }
+        if (uiState.value.playlistSyncProgress.containsKey(syncKey)) return
+
+        scope.launch {
+            val cachedIds = uiState.value.cachedVideoIds
+            val uncached = remoteTracks.filter { it.offlineCacheKey !in cachedIds }
+            if (uncached.isEmpty()) {
+                remoteTracks.forEach { t ->
+                    t.offlineCacheKey?.let { ytmCacheManager.removeCachedTrack(it) }
+                }
+                uiState.update {
+                    it.copy(statusBanner = "Removed ${remoteTracks.size} offline cuts for '$label'")
+                }
+                return@launch
+            }
+
+            val total = remoteTracks.size
+            var done = total - uncached.size
+            uiState.update {
+                it.copy(
+                    playlistSyncProgress = it.playlistSyncProgress + (syncKey to (done to total)),
+                    statusBanner = "Downloading '$label' offline ($done/$total)..."
+                )
+            }
+            var successNew = 0
+            try {
+                for (track in uncached) {
+                    if (track.sourceType == SourceType.YTM) {
+                        repository.saveYtmTrackToCrate(track)
+                    } else if (track.sourceType == SourceType.ARCHIVE_ORG) {
+                        repository.saveHiResTrackToCrate(track)
+                    }
+                    val ok = ytmCacheManager.downloadTrack(track)
+                    if (ok) successNew++
+                    done++
+                    uiState.update {
+                        it.copy(playlistSyncProgress = it.playlistSyncProgress + (syncKey to (done to total)))
+                    }
+                }
+                uiState.update {
+                    it.copy(
+                        statusBanner = if (successNew > 0) {
+                            "Offline synced '$label' · $successNew new ($done/$total cached)"
+                        } else {
+                            "Could not cache tracks for '$label'"
+                        }
+                    )
+                }
+            } finally {
+                uiState.update {
+                    it.copy(playlistSyncProgress = it.playlistSyncProgress - syncKey)
+                }
+            }
+        }
+    }
+
+    fun clearYtmCache() {
+        scope.launch {
+            ytmCacheManager.clearCache()
+            uiState.update { it.copy(statusBanner = "Cleared offline track cache") }
+        }
+    }
+
+    fun onActiveTrackChanged(track: Track) {
+        if (track.sourceType == SourceType.AUDIOBOOK) {
+            uiState.update {
+                it.copy(
+                    lyrics = emptyList(),
+                    lyricsSynced = false,
+                    lyricsSourceLabel = "",
+                    isLoadingLyrics = false,
+                    lyricOffsetMs = 0L
+                )
+            }
+            return
+        }
+
+        if (track.sourceType == SourceType.RADIO && track.id.startsWith("rb_")) {
+            scope.launch(Dispatchers.IO) {
+                radioBrowserProvider.registerStationClick(track.id.removePrefix("rb_"))
+            }
+        }
+
+        scope.launch {
+            val seed = repository.extractAlbumSeedColor(track)
+            uiState.update {
+                it.copy(
+                    albumSeedColor = seed,
+                    isLoadingLyrics = true,
+                    lyricOffsetMs = 0L
+                )
+            }
+
+            repository.readTechnicalTelemetry(track)?.let { tech ->
+                controller.updateCurrentTrackCodec(tech)
+                val parsedSr = Regex("""(\d+(?:\.\d+)?)\s*KHZ""", RegexOption.IGNORE_CASE)
+                    .find(tech)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { (it * 1000).toInt() }
+                val parsedBits = Regex("""(\d+)-BIT""", RegexOption.IGNORE_CASE)
+                    .find(tech)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val shortCodec = tech.substringBefore(" ·").trim().takeIf { it.isNotBlank() }
+                acousticsEngine.updateActiveAudioTelemetry(parsedSr, parsedBits, shortCodec)
+            }
+
+            val loadedLyrics = lyricsRepository.getLyricsResultForTrack(track)
+            uiState.update {
+                it.copy(
+                    lyrics = loadedLyrics.lines,
+                    lyricsSynced = loadedLyrics.isSynced,
+                    lyricsSourceLabel = loadedLyrics.sourceLabel,
+                    isLoadingLyrics = false
+                )
+            }
+        }
+
+        if (playback.value.isPlaying && lastLoggedTrackId != track.id) {
+            lastLoggedTrackId = track.id
+            scope.launch {
+                repository.logListeningSession(track, track.durationMs)
+            }
+        }
+    }
+
+    fun maybeScrobbleTrack(track: Track, playedMs: Long) {
+        if (lastScrobbledTrackId == track.id) return
+        val cfg = uiState.value.scrobbleConfig
+        if (!cfg.isReady) return
+        if (!ScrobbleClient.isScrobbleEligible(track, playedMs)) return
+
+        lastScrobbledTrackId = track.id
+        val pending = PendingScrobble(
+            id = "${track.id}_${System.currentTimeMillis()}",
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationSec = (track.durationMs / 1000L).coerceAtLeast(0L),
+            timestampEpochSec = System.currentTimeMillis() / 1000L
+        )
+        scope.launch {
+            val currentPending = repository.pendingScrobblesFlow.first()
+            val combined = (currentPending + pending).takeLast(100)
+            repository.setPendingScrobbles(combined)
+            val result = scrobbleClient.submitScrobbles(cfg, combined)
+            repository.setPendingScrobbles(result.remainingPending)
+            uiState.update {
+                it.copy(
+                    pendingScrobbleCount = result.remainingPending.size,
+                    scrobbleStatusMessage = when {
+                        result.submittedCount > 0 -> "Scrobbled '${track.title}'"
+                        result.lastError != null -> "Queued scrobble (${result.lastError})"
+                        else -> it.scrobbleStatusMessage
+                    }
+                )
+            }
+        }
+    }
+}
