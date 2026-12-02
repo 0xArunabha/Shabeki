@@ -39,6 +39,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class KissaBooksCoordinator(
     private val appContext: Context,
@@ -134,10 +136,14 @@ internal class KissaBooksCoordinator(
         }
     }
 
-    fun refreshOfflineBookSet(books: List<BookItem> = savedBooks.value) {
-        val offIds = books.filter { bookCacheManager.isBookDownloadedOffline(it) }.mapTo(HashSet()) { it.id }
+    suspend fun refreshOfflineBookSet(books: List<BookItem> = savedBooks.value) {
+        val (offIds, cachedBytes) = withContext(Dispatchers.IO) {
+            val ids = books.filter { bookCacheManager.isBookDownloadedOffline(it) }.mapTo(HashSet()) { it.id }
+            val bytes = bookCacheManager.totalCachedBytes()
+            ids to bytes
+        }
         offlineBookIds.value = offIds
-        uiState.update { it.copy(cachedBooksBytes = bookCacheManager.totalCachedBytes()) }
+        uiState.update { it.copy(cachedBooksBytes = cachedBytes) }
     }
 
     fun refreshFeaturedBooks() {
@@ -627,13 +633,15 @@ internal class KissaBooksCoordinator(
     }
 
     fun clearBookCache() {
-        bookCacheManager.clearAllCachedBooks()
-        offlineBookIds.value = emptySet()
-        uiState.update {
-            it.copy(
-                cachedBooksBytes = 0L,
-                statusBanner = "Cleared all offline books and audiobook chapters"
-            )
+        scope.launch {
+            bookCacheManager.clearAllCachedBooks()
+            offlineBookIds.value = emptySet()
+            uiState.update {
+                it.copy(
+                    cachedBooksBytes = 0L,
+                    statusBanner = "Cleared all offline books and audiobook chapters"
+                )
+            }
         }
     }
 

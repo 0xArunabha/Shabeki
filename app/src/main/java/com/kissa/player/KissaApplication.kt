@@ -41,9 +41,7 @@ import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -75,6 +73,7 @@ class KissaApplication : Application(), ImageLoaderFactory {
     }
 }
 
+@OptIn(UnstableApi::class)
 class AppContainer(private val app: Application) {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(Dispatcher().apply {
@@ -168,11 +167,8 @@ class AppContainer(private val app: Application) {
 
     val streamCacheDir = File(app.cacheDir, "shabeki_stream_cache")
 
-    @get:OptIn(UnstableApi::class)
     val streamCache: SimpleCache by lazy {
-        val initialMb = runCatching { runBlocking { repository.streamCacheLimitMbFlow.first() } }
-            .getOrDefault(512)
-        currentStreamCacheLimitMb = initialMb
+        val initialMb = currentStreamCacheLimitMb.coerceIn(64, 4096)
         streamCacheDir.mkdirs()
         SimpleCache(
             streamCacheDir,
@@ -216,10 +212,10 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    fun currentStreamCacheUsedBytes(): Long =
+    suspend fun currentStreamCacheUsedBytes(): Long = withContext(Dispatchers.IO) {
         streamCacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
 
-    @OptIn(UnstableApi::class)
     suspend fun enforceUnifiedCacheLimit(
         limitMb: Int = currentStreamCacheLimitMb,
         protectedKey: String? = null
@@ -259,13 +255,14 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    fun clearStreamCache() {
+    suspend fun clearStreamCache() = withContext(Dispatchers.IO) {
         runCatching {
             val cache = streamCache
             cache.keys.toList().forEach { key ->
                 cache.removeResource(key)
             }
         }
+        Unit
     }
 
     suspend fun clearAllCaches() = withContext(Dispatchers.IO) {

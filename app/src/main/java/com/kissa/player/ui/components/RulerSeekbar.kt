@@ -32,8 +32,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -49,16 +51,18 @@ fun RulerSeekbar(
     positionMs: Long,
     durationMs: Long,
     onSeekToMs: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    positionMsFlow: StateFlow<Long>? = null,
     isLiveStream: Boolean = false,
-    progressLabel: String = "GROOVE",
-    modifier: Modifier = Modifier
+    progressLabel: String = "GROOVE"
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val haptic = LocalHapticFeedback.current
+    val livePositionMs = positionMsFlow?.collectAsStateWithLifecycle()?.value ?: positionMs
 
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val liveFraction = if (isLiveStream) 1f else (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val liveFraction = if (isLiveStream) 1f else (livePositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(liveFraction) }
@@ -72,7 +76,7 @@ fun RulerSeekbar(
     )
 
     val displayedFraction = if (!isLiveStream && isScrubbing) scrubFraction else liveFraction
-    val displayedPositionMs = if (!isLiveStream && isScrubbing) (scrubFraction * safeDuration).toLong() else positionMs
+    val displayedPositionMs = if (!isLiveStream && isScrubbing) (scrubFraction * safeDuration).toLong() else livePositionMs
     val remainingMs = (safeDuration - displayedPositionMs).coerceAtLeast(0L)
     val groovePercent = (displayedFraction * 100f).roundToInt().coerceIn(0, 100)
 

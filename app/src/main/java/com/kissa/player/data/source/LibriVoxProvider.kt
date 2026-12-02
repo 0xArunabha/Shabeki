@@ -17,7 +17,6 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
 
 /**
@@ -236,10 +235,7 @@ class LibriVoxProvider(
         }
 
         fun parseRssFeedXml(xmlContent: String, baseBook: BookItem): BookItem {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            }
+            val factory = newSecureXmlDocumentBuilderFactory(namespaceAware = true, disallowDoctype = true)
             val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xmlContent)))
             val items = doc.getElementsByTagName("item")
             val chapters = mutableListOf<AudiobookChapter>()

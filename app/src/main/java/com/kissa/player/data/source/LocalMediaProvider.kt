@@ -181,9 +181,7 @@ class LocalMediaProvider(private val context: Context) : MusicProvider {
                         } else 44_100
                     val sampleRate = sampleRateHz / 1000.0
                     val bitDepth = headerInfo?.bitDepth
-                        ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-                            format.containsKey(MediaFormat.KEY_PCM_ENCODING)
-                        ) {
+                        ?: if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                             when (format.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
                                 AudioFormat.ENCODING_PCM_FLOAT -> 32
                                 AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24

@@ -15,7 +15,21 @@ import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.PlaylistShareCodec
 import com.kissa.player.data.source.SecretCredentials
 import com.kissa.player.data.source.UnifiedCacheManager
+import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.source.CredentialCipher
+import com.kissa.player.data.source.EpubTextParser
+import com.kissa.player.data.source.LibriVoxProvider
+import com.kissa.player.data.source.OpdsBooksProvider
+import com.kissa.player.ui.KissaMusicCoordinator
 import com.kissa.player.ui.KissaUiState
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.SecureRandom
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -369,5 +383,158 @@ class Phase5ReadinessTest {
         assertTrue(NavidromeProvider.isSafeAuthBaseUrl("http://192.168.1.50:4533"))
         assertTrue(NavidromeProvider.isSafeAuthBaseUrl("http://nas.local:4533"))
         assertFalse(NavidromeProvider.isSafeAuthBaseUrl("http://music.example.org:4533"))
+    }
+
+    @Test
+    fun credentialVaultEncryptsAtRestAndMigratesLegacyPlaintext() {
+        val keyBytes = ByteArray(32) { (it + 11).toByte() }
+        val secretKey = SecretKeySpec(keyBytes, "AES")
+        val testCipher = object : CredentialCipher {
+            private val rng = SecureRandom()
+            override fun encrypt(plainText: String): ByteArray {
+                val iv = ByteArray(12).also { rng.nextBytes(it) }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+                val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+                return ByteArray(1 + iv.size + encrypted.size).apply {
+                    this[0] = iv.size.toByte()
+                    System.arraycopy(iv, 0, this, 1, iv.size)
+                    System.arraycopy(encrypted, 0, this, 1 + iv.size, encrypted.size)
+                }
+            }
+
+            override fun decrypt(cipherBytes: ByteArray): String {
+                val ivLen = cipherBytes[0].toInt() and 0xFF
+                val iv = cipherBytes.copyOfRange(1, 1 + ivLen)
+                val payload = cipherBytes.copyOfRange(1 + ivLen, cipherBytes.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+                return String(cipher.doFinal(payload), Charsets.UTF_8)
+            }
+        }
+
+        val dir = tempFolder.newFolder("encrypted_creds")
+        val legacyFile = File(dir, CredentialVault.FILE_NAME)
+        legacyFile.writeText(
+            """{"navidromePassword":"legacy-nd-pw","listenBrainzToken":"legacy-lb-tok"}""",
+            Charsets.UTF_8
+        )
+
+        // Opening with AES cipher decodes legacy JSON AND upgrades the file on disk to ciphertext
+        val vault = CredentialVault(dir, cipher = testCipher)
+        assertEquals("legacy-nd-pw", vault.current().navidromePassword)
+        assertEquals("legacy-lb-tok", vault.current().listenBrainzToken)
+
+        val upgradedDisk = legacyFile.readText(Charsets.UTF_8)
+        assertTrue(upgradedDisk.startsWith("SHBK_ENC_V1:"))
+        assertFalse(upgradedDisk.contains("legacy-nd-pw"))
+        assertFalse(upgradedDisk.contains("legacy-lb-tok"))
+
+        // Reloading decrypts identically
+        val reloaded = CredentialVault(dir, cipher = testCipher)
+        assertEquals("legacy-nd-pw", reloaded.current().navidromePassword)
+        assertEquals("legacy-lb-tok", reloaded.current().listenBrainzToken)
+    }
+
+    @Test
+    fun xmlParsersRejectDoctypeAndExternalEntities() {
+        val maliciousOpds = """
+            <?xml version="1.0"?>
+            <!DOCTYPE feed [<!ENTITY secret SYSTEM "file:///etc/passwd">]>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title>&secret;</title>
+            </feed>
+        """.trimIndent()
+        assertNull(OpdsBooksProvider.parseFeedResponse(maliciousOpds, "https://example.org/opds", "Test"))
+
+        val maliciousRss = """
+            <?xml version="1.0"?>
+            <!DOCTYPE rss [<!ENTITY pwn SYSTEM "file:///etc/passwd">]>
+            <rss version="2.0"><channel><item><title>&pwn;</title><enclosure url="https://example.org/a.mp3" /></item></channel></rss>
+        """.trimIndent()
+        var librivoxThrew = false
+        try {
+            LibriVoxProvider.parseRssFeedXml(
+                maliciousRss,
+                com.kissa.player.data.model.BookItem(
+                    id = "lv_1",
+                    title = "Book",
+                    author = "Author",
+                    mediaType = com.kissa.player.data.model.BookMediaType.AUDIOBOOK
+                )
+            )
+        } catch (_: Exception) {
+            librivoxThrew = true
+        }
+        assertTrue(librivoxThrew)
+
+        // EPUB with DTD/ENTITY inside OPF must not expand external entities
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zos.write("""<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>""".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("content.opf"))
+            zos.write("""<?xml version="1.0"?><!DOCTYPE package [<!ENTITY ext "INJECTED">]><package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Safe Title</dc:title></metadata><manifest><item id="c1" href="ch1.html" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>""".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("ch1.html"))
+            zos.write("<html><body><p>Hello world reader text.</p></body></html>".toByteArray())
+            zos.closeEntry()
+        }
+        val parsedEpub = EpubTextParser.parseEpub(ByteArrayInputStream(baos.toByteArray()), "Fallback")
+        assertTrue(parsedEpub.chapters.isNotEmpty())
+        assertFalse(parsedEpub.chapters.first().bodyParagraphs.joinToString().contains("INJECTED"))
+        assertFalse((parsedEpub.title ?: "").contains("INJECTED"))
+    }
+
+    @Test
+    fun roomExportedSchemaMatchesVersion6Tables() {
+        val candidates = listOf(
+            File("schemas/com.kissa.player.data.db.KissaDatabase/6.json"),
+            File("app/schemas/com.kissa.player.data.db.KissaDatabase/6.json")
+        )
+        val schemaFile = candidates.firstOrNull { it.exists() }
+        assertNotNull("Expected Room exported schema 6.json", schemaFile)
+        val root = org.json.JSONObject(schemaFile!!.readText(Charsets.UTF_8))
+        val db = root.getJSONObject("database")
+        assertEquals(6, db.getInt("version"))
+        val entities = db.getJSONArray("entities")
+        val tableNames = (0 until entities.length()).map { entities.getJSONObject(it).getString("tableName") }.toSet()
+        assertTrue(tableNames.containsAll(listOf(
+            "listening_log", "playlists", "playlist_tracks", "favorite_tracks",
+            "saved_books", "book_progress", "book_bookmarks", "book_highlights", "daily_reading_stats"
+        )))
+    }
+
+    @Test
+    fun discoverShortQueryResetPreservesRadioAndNavidromeLists() {
+        val radioTrack = Track(
+            id = "rad_1",
+            title = "FIP",
+            artist = "Radio France",
+            album = "Live",
+            catalogNumber = "R1",
+            sideCode = "LIVE",
+            durationMs = 0L,
+            sourceType = SourceType.RADIO,
+            mediaUri = "https://stream.example.org/fip.flac"
+        )
+        val ndTrack = radioTrack.copy(id = "nd_1", title = "Maiden Voyage", sourceType = SourceType.NAVIDROME)
+
+        val radioState = KissaUiState(
+            searchSourceTab = SearchCatalogSource.RADIO,
+            ytmResults = listOf(radioTrack),
+            radioBrowserResults = listOf(radioTrack),
+            navidromeResults = listOf(ndTrack)
+        )
+        val clearedRadio = KissaMusicCoordinator.reduceShortDiscoverQuery(radioState)
+        assertTrue(clearedRadio.ytmResults.isEmpty())
+        assertEquals(1, clearedRadio.radioBrowserResults.size)
+        assertTrue(clearedRadio.navidromeResults.isEmpty())
+
+        val ndState = radioState.copy(searchSourceTab = SearchCatalogSource.NAVIDROME)
+        val clearedNd = KissaMusicCoordinator.reduceShortDiscoverQuery(ndState)
+        assertTrue(clearedNd.radioBrowserResults.isEmpty())
+        assertEquals(1, clearedNd.navidromeResults.size)
     }
 }

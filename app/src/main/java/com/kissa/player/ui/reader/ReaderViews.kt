@@ -169,6 +169,11 @@ internal fun PagedChapter(
     fontSizeSp: Int,
     palette: ReaderPalette,
     state: ReaderViewState,
+    onPositionChange: (ReadingPosition) -> Unit,
+    onChangeChapter: (ReadingPosition) -> Unit,
+    onToggleControls: () -> Unit,
+    onReadingStarted: () -> Unit,
+    modifier: Modifier = Modifier,
     highlights: List<BookHighlightEntity> = emptyList(),
     activeSelection: ReaderSelection? = null,
     speechHighlight: ReaderSelection? = null,
@@ -176,12 +181,7 @@ internal fun PagedChapter(
     leftHandedTapZones: Boolean = false,
     onUpdateSelection: (ReaderSelection?) -> Unit = {},
     onTapHighlight: (BookHighlightEntity) -> Unit = {},
-    onRecordReadingPace: (Int) -> Unit = {},
-    onPositionChange: (ReadingPosition) -> Unit,
-    onChangeChapter: (ReadingPosition) -> Unit,
-    onToggleControls: () -> Unit,
-    onReadingStarted: () -> Unit,
-    modifier: Modifier = Modifier
+    onRecordReadingPace: (Int) -> Unit = {}
 ) {
     val chapterIndex = position.chapter
     val chapter = chapters[chapterIndex]
@@ -963,16 +963,16 @@ internal fun ScrollingChapter(
     palette: ReaderPalette,
     state: ReaderViewState,
     bottomPadding: Int,
-    highlights: List<BookHighlightEntity> = emptyList(),
-    activeSelection: ReaderSelection? = null,
-    speechHighlight: ReaderSelection? = null,
-    onUpdateSelection: (ReaderSelection?) -> Unit = {},
-    onTapHighlight: (BookHighlightEntity) -> Unit = {},
     onPositionChange: (ReadingPosition) -> Unit,
     onChangeChapter: (ReadingPosition) -> Unit,
     onToggleControls: () -> Unit,
     onReadingStarted: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlights: List<BookHighlightEntity> = emptyList(),
+    activeSelection: ReaderSelection? = null,
+    speechHighlight: ReaderSelection? = null,
+    onUpdateSelection: (ReaderSelection?) -> Unit = {},
+    onTapHighlight: (BookHighlightEntity) -> Unit = {}
 ) {
     val chapterIndex = position.chapter
     val chapter = chapters[chapterIndex]

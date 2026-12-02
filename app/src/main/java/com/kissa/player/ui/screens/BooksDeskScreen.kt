@@ -58,13 +58,13 @@ internal fun DostoyDeskScreen(
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
-    measuredWpm: Int = 220,
     onOpenCatalog: (DostoyCatalogFilter) -> Unit,
     onOpenQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    measuredWpm: Int = 220
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

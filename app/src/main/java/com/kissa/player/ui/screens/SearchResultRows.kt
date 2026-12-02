@@ -380,15 +380,18 @@ internal fun SearchCatalogResultRow(
     onSaveToggle: () -> Unit,
     onOfflineToggle: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onSpin: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onPlayNext: () -> Unit = {},
     onAddToQueue: () -> Unit = {},
-    onShareCard: (() -> Unit)? = null,
-    onSpin: () -> Unit
+    onShareCard: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    Column {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -486,7 +489,8 @@ internal fun SearchCatalogResultRow(
             }
 
             KissaTrackOverflowMenu(
-                isFavorite = false,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 isSavedToCrate = isSaved,
                 onToggleSaveToCrate = onSaveToggle,
@@ -524,6 +528,9 @@ internal fun SearchArchiveAlbumCard(
     onRemoveSavedTrack: (String) -> Unit,
     onToggleOfflineTrack: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    modifier: Modifier = Modifier,
+    favoriteIds: Set<String> = emptySet(),
+    onToggleFavorite: ((String) -> Unit)? = null,
     onPlayWithVinylSides: (() -> Unit)? = null,
     onPlayNext: (Track) -> Unit = {},
     onAddToQueue: (Track) -> Unit = {},
@@ -540,7 +547,7 @@ internal fun SearchArchiveAlbumCard(
     val anyDownloading = tracks.any { it.offlineCacheKey != null && it.offlineCacheKey in downloadingKeys }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainerLow)
@@ -737,6 +744,8 @@ internal fun SearchArchiveAlbumCard(
                         },
                         onOfflineToggle = { onToggleOfflineTrack(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        isFavorite = track.id in favoriteIds,
+                        onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track.id) } },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onShareCard = onShareTrackCard?.let { cb -> { cb(track) } },

@@ -166,25 +166,21 @@ internal class KissaMusicCoordinator(
     fun updateDiscoverQuery(query: String) {
         uiState.update { it.copy(discoverQuery = query) }
         ytmSearchJob?.cancel()
-        if (query.trim().length >= 2) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
             ytmSearchJob = scope.launch {
                 delay(420L)
                 searchYouTubeMusic(query)
             }
         } else {
-            uiState.update {
-                it.copy(
-                    ytmResults = emptyList(),
-                    archiveOrgResults = emptyList(),
-                    radioBrowserResults = emptyList(),
-                    navidromeResults = emptyList(),
-                    isSearchingYtm = false,
-                    isSearchingArchiveOrg = false,
-                    isSearchingRadio = false,
-                    isSearchingNavidrome = false,
-                    radioSearchError = null,
-                    navidromeError = null
-                )
+            val activeTab = uiState.value.searchSourceTab
+            uiState.update { reduceShortDiscoverQuery(it) }
+            if (trimmed.isEmpty()) {
+                when (activeTab) {
+                    SearchCatalogSource.RADIO -> if (uiState.value.radioBrowserResults.isEmpty()) loadTopRadioBrowser()
+                    SearchCatalogSource.NAVIDROME -> if (uiState.value.navidromeResults.isEmpty()) searchYouTubeMusic("")
+                    else -> Unit
+                }
             }
         }
     }
@@ -696,6 +692,24 @@ internal class KissaMusicCoordinator(
                     }
                 )
             }
+        }
+    }
+
+    companion object {
+        internal fun reduceShortDiscoverQuery(state: KissaUiState): KissaUiState {
+            val activeTab = state.searchSourceTab
+            return state.copy(
+                ytmResults = emptyList(),
+                archiveOrgResults = emptyList(),
+                radioBrowserResults = if (activeTab == SearchCatalogSource.RADIO) state.radioBrowserResults else emptyList(),
+                navidromeResults = if (activeTab == SearchCatalogSource.NAVIDROME) state.navidromeResults else emptyList(),
+                isSearchingYtm = false,
+                isSearchingArchiveOrg = false,
+                isSearchingRadio = false,
+                isSearchingNavidrome = false,
+                radioSearchError = if (activeTab == SearchCatalogSource.RADIO) state.radioSearchError else null,
+                navidromeError = if (activeTab == SearchCatalogSource.NAVIDROME) state.navidromeError else null
+            )
         }
     }
 }

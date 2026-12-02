@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.PlatterDeckMode
@@ -93,6 +94,7 @@ import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -361,6 +363,8 @@ internal fun MonolithSleeveDeck(
     positionMs: Long,
     resolveCoverResId: (String?) -> Int,
     onOpenLinerNotes: () -> Unit,
+    positionMsFlow: StateFlow<Long>? = null,
+    lyricOffsetMs: Long = 0L,
     isPlaying: Boolean = false,
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {}
@@ -414,11 +418,16 @@ internal fun MonolithSleeveDeck(
     val isUnsyncedOnly = remember(lyrics) {
         lyrics.isNotEmpty() && lyrics.none { it.timeMs >= 0L }
     }
-    val activeLine = remember(lyrics, positionMs, isUnsyncedOnly) {
+    val livePositionMs = if (positionMsFlow != null && lyrics.isNotEmpty() && !isUnsyncedOnly) {
+        positionMsFlow.collectAsStateWithLifecycle().value + lyricOffsetMs
+    } else {
+        positionMs
+    }
+    val activeLine = remember(lyrics, livePositionMs, isUnsyncedOnly) {
         when {
             lyrics.isEmpty() -> null
             isUnsyncedOnly -> lyrics.firstOrNull()
-            else -> lyrics.lastOrNull { it.timeMs >= 0L && it.timeMs <= positionMs } ?: lyrics.first()
+            else -> lyrics.lastOrNull { it.timeMs >= 0L && it.timeMs <= livePositionMs } ?: lyrics.first()
         }
     }
 
@@ -464,7 +473,7 @@ internal fun MonolithSleeveDeck(
             Canvas(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .offset(x = peekingDiscOffset)
+                    .offset { androidx.compose.ui.unit.IntOffset(peekingDiscOffset.roundToPx(), 0) }
                     .padding(end = 4.dp)
                     .size(196.dp)
                     .graphicsLayer { rotationZ = vinylAngle }

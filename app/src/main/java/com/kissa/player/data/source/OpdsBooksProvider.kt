@@ -21,7 +21,6 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Open Publication Distribution System (OPDS 1.2 Atom XML & OPDS 2.0 JSON) provider.
@@ -275,10 +274,7 @@ class OpdsBooksProvider(
         }
 
         fun parseAtomFeedXml(xml: String, baseUrl: String, feedLabel: String = SOURCE_NAME): ParsedOpdsFeed {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            }
+            val factory = newSecureXmlDocumentBuilderFactory(namespaceAware = true, disallowDoctype = true)
             val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
             val rootEl = doc.documentElement
             val feedTitle = directChildText(rootEl, "title")?.takeIf { it.isNotBlank() } ?: feedLabel
@@ -534,10 +530,7 @@ class OpdsBooksProvider(
         }
 
         fun parseOpenSearchTemplate(xml: String, baseUrl: String): String? = runCatching {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            }
+            val factory = newSecureXmlDocumentBuilderFactory(namespaceAware = true, disallowDoctype = true)
             val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
             val urls = doc.getElementsByTagNameNS("*", "Url")
             val candidates = (0 until urls.length).mapNotNull { urls.item(it) as? Element } +

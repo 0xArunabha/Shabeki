@@ -214,7 +214,7 @@ fun ShabekiRoomSwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = pillOffset)
+                .offset { androidx.compose.ui.unit.IntOffset(pillOffset.roundToPx(), 0) }
                 .width(segmentWidth)
                 .height(28.dp)
                 .clip(CircleShape)

@@ -171,6 +171,7 @@ fun SettingsScreen(
     onChangeReaderFontSize: (Int) -> Unit,
     onResetReadingPace: () -> Unit,
     onSelectAudiobookSpeed: (Float) -> Unit,
+    modifier: Modifier = Modifier,
     savedBooks: List<BookItem> = emptyList(),
     bookProgressMap: Map<String, BookProgress> = emptyMap(),
     selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth(),
@@ -189,8 +190,7 @@ fun SettingsScreen(
     onClearAllCaches: () -> Unit = {},
     onShareCrashReport: () -> Unit = {},
     onClearCrashReport: () -> Unit = {},
-    onReplayWelcome: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onReplayWelcome: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

@@ -611,23 +611,12 @@ object EpubTextParser {
     }
 
     private fun newSecureDocumentBuilderFactory(namespaceAware: Boolean): DocumentBuilderFactory =
-        DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = namespaceAware
-            isXIncludeAware = false
-            isExpandEntityReferences = false
-            runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-        }
+        newSecureXmlDocumentBuilderFactory(namespaceAware = namespaceAware, disallowDoctype = false)
 
     private fun findOpfPath(entries: Map<String, ByteArray>): String? {
         val container = entries["meta-inf/container.xml"] ?: return null
         val doc = runCatching {
-            newSecureDocumentBuilderFactory(namespaceAware = false)
-                .apply {
-                    runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                }
+            newSecureXmlDocumentBuilderFactory(namespaceAware = false, disallowDoctype = true)
                 .newDocumentBuilder()
                 .parse(ByteArrayInputStream(container))
         }.getOrNull() ?: return null
@@ -963,4 +952,20 @@ object EpubTextParser {
     private fun decodeHref(raw: String): String = runCatching {
         URLDecoder.decode(raw, "UTF-8")
     }.getOrDefault(raw)
+}
+
+internal fun newSecureXmlDocumentBuilderFactory(
+    namespaceAware: Boolean = true,
+    disallowDoctype: Boolean = false
+): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
+    isNamespaceAware = namespaceAware
+    isXIncludeAware = false
+    isExpandEntityReferences = false
+    runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+    runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+    runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+    if (disallowDoctype) {
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+    }
 }

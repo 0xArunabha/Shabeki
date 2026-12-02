@@ -9,8 +9,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.widget.RemoteViews
+import androidx.core.content.edit
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
 import com.kissa.player.KissaApplication
 import com.kissa.player.MainActivity
 import com.kissa.player.R
@@ -22,6 +24,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.URL
 import kotlin.math.roundToInt
 
@@ -93,7 +97,7 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
 
         fun updateTrackState(context: Context, track: Track?, isPlaying: Boolean) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().apply {
+            prefs.edit {
                 if (track != null) {
                     putString(KEY_TRACK_TITLE, track.title)
                     putString(KEY_TRACK_ARTIST, track.artist)
@@ -101,7 +105,7 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
                     putString(KEY_TRACK_ARTWORK_URI, track.artworkUri)
                 }
                 putBoolean(KEY_IS_PLAYING, isPlaying)
-            }.apply()
+            }
             triggerUpdateAsync(context)
         }
 
@@ -115,11 +119,11 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
                 pct > 0 -> "${book.title} · $pct% · Ch. $chNum"
                 else -> "${book.title} · Ch. $chNum"
             }
-            prefs.edit()
-                .putString(KEY_BOOK_LABEL, label)
-                .putInt(KEY_BOOK_PCT, pct)
-                .putString(KEY_BOOK_COVER, book?.coverUri)
-                .apply()
+            prefs.edit {
+                putString(KEY_BOOK_LABEL, label)
+                putInt(KEY_BOOK_PCT, pct)
+                putString(KEY_BOOK_COVER, book?.coverUri)
+            }
             triggerUpdateAsync(context)
         }
 
@@ -188,6 +192,9 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        private const val WIDGET_COVER_PX = 128
+        private const val MAX_REMOTE_COVER_BYTES = 2 * 1024 * 1024
+
         private fun decodeSmallCoverBitmap(context: Context, artworkUri: String?, mediaUri: String?): Bitmap? {
             if (!artworkUri.isNullOrBlank()) {
                 val bmp = runCatching {
@@ -198,38 +205,98 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
                                 connectTimeout = 4000
                                 readTimeout = 4000
                             }
-                            conn.getInputStream().use { BitmapFactory.decodeStream(it) }
+                            conn.getInputStream().use { stream ->
+                                val bytes = readBoundedBytes(stream, MAX_REMOTE_COVER_BYTES)
+                                if (bytes != null) decodeSampledBitmapFromBytes(bytes, WIDGET_COVER_PX, WIDGET_COVER_PX) else null
+                            }
                         }
                         artworkUri.startsWith("content://", true) -> {
-                            context.contentResolver.openInputStream(Uri.parse(artworkUri))?.use {
-                                BitmapFactory.decodeStream(it)
+                            val parsedUri = artworkUri.toUri()
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            context.contentResolver.openInputStream(parsedUri)?.use {
+                                BitmapFactory.decodeStream(it, null, bounds)
+                            }
+                            val sampleSize = calculateInSampleSize(bounds, WIDGET_COVER_PX, WIDGET_COVER_PX)
+                            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                            context.contentResolver.openInputStream(parsedUri)?.use {
+                                BitmapFactory.decodeStream(it, null, opts)
                             }
                         }
                         artworkUri.startsWith("file://", true) -> {
-                            BitmapFactory.decodeFile(Uri.parse(artworkUri).path)
+                            val path = artworkUri.toUri().path ?: return@runCatching null
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(path, bounds)
+                            val opts = BitmapFactory.Options().apply {
+                                inSampleSize = calculateInSampleSize(bounds, WIDGET_COVER_PX, WIDGET_COVER_PX)
+                            }
+                            BitmapFactory.decodeFile(path, opts)
                         }
                         else -> null
                     }
                 }.getOrNull()
-                if (bmp != null) return Bitmap.createScaledBitmap(bmp, 128, 128, true)
+                if (bmp != null) return scaleAndRecycleSource(bmp, WIDGET_COVER_PX)
             }
             if (!mediaUri.isNullOrBlank() && mediaUri.startsWith("content://", true)) {
                 val embedded = runCatching {
                     val mmr = MediaMetadataRetriever()
                     try {
-                        mmr.setDataSource(context, Uri.parse(mediaUri))
+                        mmr.setDataSource(context, mediaUri.toUri())
                         mmr.embeddedPicture
                     } finally {
                         mmr.release()
                     }
                 }.getOrNull()
                 if (embedded != null) {
-                    BitmapFactory.decodeByteArray(embedded, 0, embedded.size)?.let {
-                        return Bitmap.createScaledBitmap(it, 128, 128, true)
+                    decodeSampledBitmapFromBytes(embedded, WIDGET_COVER_PX, WIDGET_COVER_PX)?.let { decoded ->
+                        return scaleAndRecycleSource(decoded, WIDGET_COVER_PX)
                     }
                 }
             }
             return null
+        }
+
+        private fun readBoundedBytes(stream: InputStream, maxBytes: Int): ByteArray? {
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+            return out.toByteArray()
+        }
+
+        private fun decodeSampledBitmapFromBytes(bytes: ByteArray, reqWidth: Int, reqHeight: Int): Bitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds, reqWidth, reqHeight)
+            }
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }
+
+        private fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
+            val height = options.outHeight
+            val width = options.outWidth
+            var inSampleSize = 1
+            if (height > reqHeight || width > reqWidth) {
+                val halfHeight = height / 2
+                val halfWidth = width / 2
+                while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
+                    inSampleSize *= 2
+                }
+            }
+            return inSampleSize.coerceAtLeast(1)
+        }
+
+        private fun scaleAndRecycleSource(src: Bitmap, targetPx: Int): Bitmap {
+            if (src.width == targetPx && src.height == targetPx) return src
+            val scaled = src.scale(targetPx, targetPx)
+            if (scaled !== src) src.recycle()
+            return scaled
         }
     }
 }

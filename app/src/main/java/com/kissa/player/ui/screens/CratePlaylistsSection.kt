@@ -94,12 +94,12 @@ internal fun PlaylistsLibrarySection(
     onTogglePlaylistOffline: (KissaPlaylist) -> Unit,
     onRemoveTrack: (String, String) -> Unit,
     onMoveTrack: (String, Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
     onPlayWithSides: (List<Track>) -> Unit = {},
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
-    onSharePlaylist: (KissaPlaylist) -> Unit = {},
-    modifier: Modifier = Modifier
+    onSharePlaylist: (KissaPlaylist) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

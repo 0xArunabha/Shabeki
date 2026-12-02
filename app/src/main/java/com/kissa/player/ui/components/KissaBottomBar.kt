@@ -107,7 +107,7 @@ fun KissaBottomBar(
 
             Box(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
+                    .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
                     .width(slotWidth)
                     .height(42.dp)
                     .clip(RoundedCornerShape(10.dp))

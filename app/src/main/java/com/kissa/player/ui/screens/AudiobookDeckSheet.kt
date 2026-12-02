@@ -70,7 +70,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.db.BookBookmarkEntity
+import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SleepTimerOption
@@ -84,6 +86,7 @@ import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 private val DECK_SPEED_OPTIONS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -111,7 +114,8 @@ fun AudiobookDeckSheet(
     onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit,
     onJumpToBookmark: (Int, Long) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    positionMsFlow: StateFlow<Long>? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -131,20 +135,6 @@ fun AudiobookDeckSheet(
         ?: currentChapter?.durationMs
         ?: 300_000L
     val safePosMs = if (isThisAudiobookLoaded) positionMs.coerceIn(0L, safeDurationMs) else 0L
-
-    val remainingTotalMs = remember(book.chapters, currentChapterIdx, safePosMs, safeDurationMs) {
-        if (book.chapters.isEmpty()) 0L
-        else {
-            val currentLeft = (safeDurationMs - safePosMs).coerceAtLeast(0L)
-            val laterMs = book.chapters.drop(currentChapterIdx + 1).sumOf { it.durationMs }
-            currentLeft + laterMs
-        }
-    }
-
-    val currentSec = (safePosMs / 1000L).toInt()
-    val matchingBookmark = remember(bookmarks, currentChapterIdx, currentSec) {
-        bookmarks.firstOrNull { it.chapterIndex == currentChapterIdx && abs(it.scrollOffset - currentSec) <= 5 }
-    }
 
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -249,40 +239,30 @@ fun AudiobookDeckSheet(
                             color = colors.primary
                         )
                     }
-                    if (remainingTotalMs > 0L) {
-                        Text(
-                            text = "${formatHoursMinutes(remainingTotalMs)} LEFT",
-                            style = typo.monoMicro,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
+                    AudiobookRemainingHeaderLabel(
+                        book = book,
+                        currentChapterIdx = currentChapterIdx,
+                        isThisAudiobookLoaded = isThisAudiobookLoaded,
+                        fallbackPosMs = safePosMs,
+                        safeDurationMs = safeDurationMs,
+                        positionMsFlow = positionMsFlow
+                    )
                 }
 
                 if (currentChapter != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .kissaTactilePress(pressedScale = 0.90f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleBookmark(
-                                    currentChapterIdx,
-                                    matchingBookmark?.scrollOffset ?: currentSec,
-                                    currentChapter.title,
-                                    "At ${formatHoursMinutesSeconds(safePosMs)}",
-                                    matchingBookmark != null
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (matchingBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                            contentDescription = "Bookmark timestamp",
-                            tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    AudiobookHeaderBookmarkButton(
+                        currentChapter = currentChapter,
+                        currentChapterIdx = currentChapterIdx,
+                        isThisAudiobookLoaded = isThisAudiobookLoaded,
+                        fallbackPosMs = safePosMs,
+                        safeDurationMs = safeDurationMs,
+                        positionMsFlow = positionMsFlow,
+                        bookmarks = bookmarks,
+                        onToggleBookmark = { chIdx, offsetSec, chTitle, excerpt, exists ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleBookmark(chIdx, offsetSec, chTitle, excerpt, exists)
+                        }
+                    )
                 }
 
                 KissaOfflineActionButton(
@@ -371,6 +351,7 @@ fun AudiobookDeckSheet(
                     positionMs = safePosMs,
                     durationMs = safeDurationMs,
                     onSeekToMs = onSeekToMs,
+                    positionMsFlow = if (isThisAudiobookLoaded) positionMsFlow else null,
                     isLiveStream = false,
                     progressLabel = "CHAPTER"
                 )
@@ -671,5 +652,84 @@ fun AudiobookDeckSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AudiobookRemainingHeaderLabel(
+    book: BookItem,
+    currentChapterIdx: Int,
+    isThisAudiobookLoaded: Boolean,
+    fallbackPosMs: Long,
+    safeDurationMs: Long,
+    positionMsFlow: StateFlow<Long>?
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val livePosMs = if (isThisAudiobookLoaded && positionMsFlow != null) {
+        positionMsFlow.collectAsStateWithLifecycle().value.coerceIn(0L, safeDurationMs)
+    } else {
+        fallbackPosMs
+    }
+    val remainingTotalMs = remember(book.chapters, currentChapterIdx, livePosMs, safeDurationMs) {
+        if (book.chapters.isEmpty()) 0L
+        else {
+            val currentLeft = (safeDurationMs - livePosMs).coerceAtLeast(0L)
+            val laterMs = book.chapters.drop(currentChapterIdx + 1).sumOf { it.durationMs }
+            currentLeft + laterMs
+        }
+    }
+    if (remainingTotalMs > 0L) {
+        Text(
+            text = "${formatHoursMinutes(remainingTotalMs)} LEFT",
+            style = typo.monoMicro,
+            color = colors.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun AudiobookHeaderBookmarkButton(
+    currentChapter: AudiobookChapter,
+    currentChapterIdx: Int,
+    isThisAudiobookLoaded: Boolean,
+    fallbackPosMs: Long,
+    safeDurationMs: Long,
+    positionMsFlow: StateFlow<Long>?,
+    bookmarks: List<BookBookmarkEntity>,
+    onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val livePosMs = if (isThisAudiobookLoaded && positionMsFlow != null) {
+        positionMsFlow.collectAsStateWithLifecycle().value.coerceIn(0L, safeDurationMs)
+    } else {
+        fallbackPosMs
+    }
+    val currentSec = (livePosMs / 1000L).toInt()
+    val matchingBookmark = remember(bookmarks, currentChapterIdx, currentSec) {
+        bookmarks.firstOrNull { it.chapterIndex == currentChapterIdx && abs(it.scrollOffset - currentSec) <= 5 }
+    }
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .kissaTactilePress(pressedScale = 0.90f)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                onToggleBookmark(
+                    currentChapterIdx,
+                    matchingBookmark?.scrollOffset ?: currentSec,
+                    currentChapter.title,
+                    "At ${formatHoursMinutesSeconds(livePosMs)}",
+                    matchingBookmark != null
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (matchingBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+            contentDescription = "Bookmark timestamp",
+            tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(19.dp)
+        )
     }
 }

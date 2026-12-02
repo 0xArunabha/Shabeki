@@ -1,7 +1,7 @@
 package com.kissa.player.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -168,4 +168,4 @@ fun KissaColors.withAlbumTint(seedColor: Color?): KissaColors {
     )
 }
 
-val LocalKissaColors = staticCompositionLocalOf { DaylightStoneColors }
+val LocalKissaColors = compositionLocalOf { DaylightStoneColors }

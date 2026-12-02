@@ -71,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -160,6 +161,19 @@ fun BookReaderScreen(
     fontSizeSp: Int,
     prefs: ReaderPrefs,
     bookmarks: List<BookBookmarkEntity>,
+    ambientMusicTrack: Track?,
+    isAmbientMusicPlaying: Boolean,
+    onChangePosition: (ReadingPosition) -> Unit,
+    onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit,
+    onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
+    onChangeFontSize: (Int) -> Unit,
+    onChangePrefs: (ReaderPrefs) -> Unit,
+    onRetryLoad: () -> Unit,
+    onToggleAmbientMusic: () -> Unit,
+    onSkipNextAmbientMusic: () -> Unit,
+    onOpenMusicPlatter: () -> Unit,
+    onCloseReader: () -> Unit,
+    modifier: Modifier = Modifier,
     highlights: List<BookHighlightEntity> = emptyList(),
     measuredWpm: Int = 220,
     isBookFinished: Boolean = false,
@@ -169,14 +183,10 @@ fun BookReaderScreen(
     readAloudState: ReadAloudState = ReadAloudState(),
     sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     sleepRemainingSec: Int? = null,
-    ambientMusicTrack: Track?,
-    isAmbientMusicPlaying: Boolean,
     showCoverTitlePage: Boolean = false,
     onDismissCoverTitlePage: () -> Unit = {},
     onToggleBookFinished: (Boolean) -> Unit = {},
     onRecordReadingSeconds: (Long) -> Unit = {},
-    onChangePosition: (ReadingPosition) -> Unit,
-    onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit,
     onSaveHighlight: (ReaderSelection, String, String, String) -> Unit = { _, _, _, _ -> },
     onUpdateHighlight: (Long, String, String) -> Unit = { _, _, _ -> },
     onDeleteHighlight: (Long) -> Unit = {},
@@ -192,16 +202,7 @@ fun BookReaderScreen(
     onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
     onRecordReadingPace: (Int) -> Unit = {},
     onResetReadingPace: () -> Unit = {},
-    onCopyMessage: (String) -> Unit = {},
-    onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
-    onChangeFontSize: (Int) -> Unit,
-    onChangePrefs: (ReaderPrefs) -> Unit,
-    onRetryLoad: () -> Unit,
-    onToggleAmbientMusic: () -> Unit,
-    onSkipNextAmbientMusic: () -> Unit,
-    onOpenMusicPlatter: () -> Unit,
-    onCloseReader: () -> Unit,
-    modifier: Modifier = Modifier
+    onCopyMessage: (String) -> Unit = {}
 ) {
     val typo = LocalKissaTypography.current
     val target = paletteFor(readerTheme)
@@ -1280,7 +1281,7 @@ private fun CoverTitlePage(
 ) {
     val context = LocalContext.current
     val typo = LocalKissaTypography.current
-    var dragAccum by remember { mutableStateOf(0f) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = Modifier

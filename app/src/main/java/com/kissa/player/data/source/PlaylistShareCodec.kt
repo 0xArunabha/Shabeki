@@ -6,6 +6,8 @@ import androidx.core.content.FileProvider
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -164,6 +166,9 @@ object PlaylistShareCodec {
             metadataOnlyLocalTracks = metadataOnlyLocals
         )
     }
+
+    suspend fun buildShareIntentAsync(context: Context, playlist: KissaPlaylist): Result<Intent> =
+        withContext(Dispatchers.IO) { buildShareIntent(context, playlist) }
 
     fun buildShareIntent(context: Context, playlist: KissaPlaylist): Result<Intent> = runCatching {
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }

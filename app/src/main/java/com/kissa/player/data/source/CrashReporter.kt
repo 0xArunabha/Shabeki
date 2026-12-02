@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
 import com.kissa.player.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,6 +106,16 @@ object CrashReporter {
             sizeBytes = file.length()
         )
     }
+
+    suspend fun readLastCrashReportAsync(context: Context): CrashReportSummary? =
+        withContext(Dispatchers.IO) { readLastCrashReport(context) }
+
+    suspend fun clearLastCrashReportAsync(context: Context) {
+        withContext(Dispatchers.IO) { clearLastCrashReport(context) }
+    }
+
+    suspend fun buildShareIntentAsync(context: Context): Result<Intent> =
+        withContext(Dispatchers.IO) { buildShareIntent(context) }
 
     fun readLastCrashReport(context: Context): CrashReportSummary? =
         readSummary(crashFile(context))

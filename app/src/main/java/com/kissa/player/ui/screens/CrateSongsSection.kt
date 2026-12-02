@@ -86,14 +86,14 @@ internal fun SongsLibraryList(
     onAddToPlaylist: (Track) -> Unit,
     onToggleOffline: (Track) -> Unit,
     onRemoveYtm: (String) -> Unit,
-    onRemoveHiRes: (String) -> Unit = {},
     onClearFilter: () -> Unit,
     onRescanLocal: () -> Unit,
     onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRemoveHiRes: (String) -> Unit = {},
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
-    onShareCard: ((Track) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onShareCard: ((Track) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -339,6 +339,8 @@ internal fun LibraryTrackRow(
     track: Track,
     isActive: Boolean,
     resolveCoverResId: (String?) -> Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     indexLabel: String? = null,
     isFavorite: Boolean = false,
     isCachedOffline: Boolean = false,
@@ -349,9 +351,7 @@ internal fun LibraryTrackRow(
     onAddToQueue: (() -> Unit)? = null,
     onShareCard: (() -> Unit)? = null,
     onToggleOffline: (() -> Unit)? = null,
-    trailingDelete: (() -> Unit)? = null,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    trailingDelete: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

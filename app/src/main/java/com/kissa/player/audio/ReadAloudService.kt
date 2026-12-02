@@ -174,18 +174,16 @@ class ReadAloudService : Service() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Read Aloud",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Controls for reading books aloud"
-                setShowBadge(false)
-            }
-            nm.createNotificationChannel(channel)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Read Aloud",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Controls for reading books aloud"
+            setShowBadge(false)
         }
+        nm.createNotificationChannel(channel)
     }
 
     private fun syncWakeLock(active: Boolean) {

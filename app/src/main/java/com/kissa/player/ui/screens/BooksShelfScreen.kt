@@ -57,13 +57,13 @@ internal fun DostoyShelfScreen(
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
-    measuredWpm: Int = 220,
     onImportLocalBook: () -> Unit,
     onBrowseCatalog: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    measuredWpm: Int = 220
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

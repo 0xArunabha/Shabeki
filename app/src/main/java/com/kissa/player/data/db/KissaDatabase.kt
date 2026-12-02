@@ -621,7 +621,7 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
         DailyReadingEntity::class
     ],
     version = 6,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class KissaDatabase : RoomDatabase() {
     abstract fun listeningLogDao(): ListeningLogDao

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Allows plain http:// for self-hosted Navidrome / Subsonic, LAN OPDS catalogs, and custom
-    local radio servers running on private IPs or .local hostnames on Android 9+.
+    Allows plain http:// for self-hosted LAN Navidrome / Subsonic servers (rfc1918 / .local),
+    LAN OPDS catalogs, and external Icecast/Shoutcast radio streams that do not offer HTTPS.
+    Auth-bearing Subsonic connections to public non-LAN hosts are explicitly blocked in code by
+    NavidromeProvider.isSafeAuthBaseUrl.
 -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

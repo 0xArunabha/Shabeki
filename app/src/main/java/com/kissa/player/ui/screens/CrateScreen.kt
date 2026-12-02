@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +91,6 @@ fun CrateScreen(
     allTracks: List<Track>,
     localTrackCount: Int,
     ytmTrackCount: Int,
-    hiResTrackCount: Int = 0,
     logs: List<ListeningLogEntry>,
     selectedCrateId: String,
     crateFilter: CrateFilter,
@@ -104,7 +104,6 @@ fun CrateScreen(
     onToggleSurface: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onSelectFilter: (CrateFilter) -> Unit,
-    onSelectSort: (CrateSort) -> Unit = {},
     onCycleSort: () -> Unit,
     onSelectViewMode: (CrateViewMode) -> Unit,
     onUpdateLibraryQuery: (String) -> Unit,
@@ -112,9 +111,12 @@ fun CrateScreen(
     onLoadCrateOnPlatter: (AlbumCrate) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onRemoveSavedYtmTrack: (String) -> Unit,
-    onRemoveSavedHiResTrack: (String) -> Unit = {},
     onRescanLocal: () -> Unit,
     onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    hiResTrackCount: Int = 0,
+    onSelectSort: (CrateSort) -> Unit = {},
+    onRemoveSavedHiResTrack: (String) -> Unit = {},
     favoriteIds: Set<String> = emptySet(),
     playlists: List<KissaPlaylist> = emptyList(),
     cachedVideoIds: Set<String> = emptySet(),
@@ -134,8 +136,7 @@ fun CrateScreen(
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
     onSharePlaylist: (KissaPlaylist) -> Unit = {},
-    onImportPlaylist: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onImportPlaylist: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -145,7 +146,12 @@ fun CrateScreen(
     var selectedPlaylistDrill by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamePlaylistTarget by remember { mutableStateOf<KissaPlaylist?>(null) }
-    var showLibrarySearch by remember(librarySearchQuery) { mutableStateOf(librarySearchQuery.isNotBlank()) }
+    var showLibrarySearch by rememberSaveable { mutableStateOf(librarySearchQuery.isNotBlank()) }
+    LaunchedEffect(librarySearchQuery) {
+        if (librarySearchQuery.isNotBlank()) {
+            showLibrarySearch = true
+        }
+    }
 
     // Clear artist/folder/playlist drill-downs cleanly when switching filters or modes
     LaunchedEffect(crateFilter, crateViewMode) {

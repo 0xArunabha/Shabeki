@@ -27,8 +27,10 @@ class ModernBooksProvider(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    baseUrl: String = OPEN_LIBRARY_BASE_URL
 ) : BookSourceProvider {
+    private val apiBaseUrl: String = baseUrl.trimEnd('/')
     override val sourceId: String = SOURCE_ID
     override val sourceName: String = SOURCE_NAME
     override val supportedMediaTypes: Set<BookMediaType> = setOf(BookMediaType.EBOOK)
@@ -133,7 +135,7 @@ class ModernBooksProvider(
     suspend fun loadModernBookDetails(book: BookItem): BookItem = loadDetails(book).book
 
     private suspend fun fetchTrendingModernBooks(limit: Int): List<BookItem> {
-        val url = "https://openlibrary.org/trending/now.json?limit=$limit"
+        val url = "$apiBaseUrl/trending/now.json?limit=$limit"
         val body = executePoliteHttpGet(httpClient, url, sourceName).getOrNull() ?: return emptyList()
         return runCatching {
             parseOpenLibraryWorksArray(
@@ -154,7 +156,7 @@ class ModernBooksProvider(
         val offset = (page - 1) * pageSize
         val langQuery = openLibraryLanguageParam(language)
         val fields = "key,title,author_name,first_publish_year,cover_i,ebook_access,language,first_sentence"
-        val url = "https://openlibrary.org/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
+        val url = "$apiBaseUrl/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
         return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 10L).mapCatching { body ->
             parseOpenLibraryWorksArray(
                 root = JSONObject(body),
@@ -168,13 +170,14 @@ class ModernBooksProvider(
 
     private suspend fun fetchWorkDescription(workKey: String): Result<String?> {
         val normalized = if (workKey.startsWith("/")) workKey else "/works/$workKey"
-        return executePoliteHttpGet(httpClient, "https://openlibrary.org$normalized.json", sourceName)
+        return executePoliteHttpGet(httpClient, "$apiBaseUrl$normalized.json", sourceName)
             .mapCatching { body -> parseWorkDescriptionJson(JSONObject(body)) }
     }
 
     companion object {
         const val SOURCE_ID = "openlibrary"
         const val SOURCE_NAME = "Open Library"
+        const val OPEN_LIBRARY_BASE_URL = "https://openlibrary.org"
 
         private val EXCLUDED_TRENDING_TERMS = setOf(
             "workbook", "study guide", "summary of", "exam", "test prep", "textbook",

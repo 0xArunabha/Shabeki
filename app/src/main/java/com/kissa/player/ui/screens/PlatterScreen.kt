@@ -92,6 +92,7 @@ import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +119,7 @@ fun PlatterScreen(
     onDismissBanner: () -> Unit,
     modifier: Modifier = Modifier,
     onClosePlatter: (() -> Unit)? = null,
+    positionMsFlow: StateFlow<Long>? = null,
     isFavorite: Boolean = false,
     isCachedOffline: Boolean = false,
     isDownloadingOffline: Boolean = false,
@@ -137,7 +139,7 @@ fun PlatterScreen(
     val typo = LocalKissaTypography.current
     val track = playback.currentTrack
     val safeDuration = playback.durationMs.coerceAtLeast(track?.durationMs ?: 1L).coerceAtLeast(1L)
-    val progress = (playback.positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val fallbackFraction = (playback.positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     var showSleepSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
 
@@ -408,12 +410,15 @@ fun PlatterScreen(
                 PlatterDeckMode.TURNTABLE -> TurntableDeck(
                     track = track,
                     isPlaying = playback.isPlaying,
-                    progressFraction = progress,
+                    progressFraction = fallbackFraction,
+                    positionMsFlow = positionMsFlow,
+                    durationMs = safeDuration,
                     speedMultiplier = speedMultiplier,
                     resolveCoverResId = resolveCoverResId,
                     onTogglePlayPause = onTogglePlayPause,
                     onScrubDeltaFraction = { deltaFrac ->
-                        val targetMs = (playback.positionMs + (deltaFrac * safeDuration).toLong())
+                        val curPos = positionMsFlow?.value ?: playback.positionMs
+                        val targetMs = (curPos + (deltaFrac * safeDuration).toLong())
                             .coerceIn(0L, safeDuration)
                         onSeekToMs(targetMs)
                     },
@@ -426,6 +431,8 @@ fun PlatterScreen(
                     positionMs = playback.positionMs + lyricOffsetMs,
                     resolveCoverResId = resolveCoverResId,
                     onOpenLinerNotes = onOpenLinerNotes,
+                    positionMsFlow = positionMsFlow,
+                    lyricOffsetMs = lyricOffsetMs,
                     isPlaying = playback.isPlaying,
                     onSkipPrevious = onSkipPrevious,
                     onSkipNext = onSkipNext
@@ -542,8 +549,9 @@ fun PlatterScreen(
         RulerSeekbar(
             positionMs = playback.positionMs,
             durationMs = safeDuration,
-            isLiveStream = track?.isLiveStream == true,
-            onSeekToMs = onSeekToMs
+            onSeekToMs = onSeekToMs,
+            positionMsFlow = positionMsFlow,
+            isLiveStream = track?.isLiveStream == true
         )
 
         Spacer(modifier = Modifier.height(18.dp))

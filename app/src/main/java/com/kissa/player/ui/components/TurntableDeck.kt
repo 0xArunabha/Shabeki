@@ -57,9 +57,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -84,6 +86,8 @@ fun TurntableDeck(
     onTogglePlayPause: () -> Unit,
     onScrubDeltaFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    positionMsFlow: StateFlow<Long>? = null,
+    durationMs: Long = 1L,
     albumSeedColor: Color? = null
 ) {
     val colors = LocalKissaColors.current
@@ -125,20 +129,6 @@ fun TurntableDeck(
         }
     }
 
-    // Tonearm sweeps smoothly from -24 deg (parked outside groove) onto the groove (+3 deg -> +18 deg across track)
-    val targetArmAngle = if (isPlaying || isDraggingVinyl) {
-        3f + (progressFraction.coerceIn(0f, 1f) * 15f)
-    } else {
-        -24f
-    }
-    val animatedArmAngle by animateFloatAsState(
-        targetValue = targetArmAngle,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "tonearmAngle"
-    )
     // Vertical cueing: needle lifts cleanly when parked or while finger is scratching vinyl
     val cueDropProgress by animateFloatAsState(
         targetValue = if (isPlaying && !isDraggingVinyl) 1f else 0f,
@@ -400,10 +390,13 @@ fun TurntableDeck(
         }
 
         // Precision Milled Tonearm (tap top-right gimbal or headshell to cue/lift needle)
-        TonearmOverlay(
-            armAngleDeg = animatedArmAngle,
-            cueDropProgress = cueDropProgress,
+        LiveTonearmLayer(
+            positionMsFlow = positionMsFlow,
+            fallbackFraction = progressFraction,
+            durationMs = durationMs,
             isPlaying = isPlaying,
+            isDraggingVinyl = isDraggingVinyl,
+            cueDropProgress = cueDropProgress,
             primaryColor = colors.primary,
             gimbalColor = colors.surfaceContainerHighest,
             ringColor = colors.outlineVariant,
@@ -414,6 +407,52 @@ fun TurntableDeck(
             modifier = Modifier.fillMaxSize()
         )
     }
+}
+
+@Composable
+private fun LiveTonearmLayer(
+    positionMsFlow: StateFlow<Long>?,
+    fallbackFraction: Float,
+    durationMs: Long,
+    isPlaying: Boolean,
+    isDraggingVinyl: Boolean,
+    cueDropProgress: Float,
+    primaryColor: Color,
+    gimbalColor: Color,
+    ringColor: Color,
+    onToggleTonearm: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val liveFraction = if (positionMsFlow != null) {
+        val posMs by positionMsFlow.collectAsStateWithLifecycle()
+        val safeDur = durationMs.coerceAtLeast(1L)
+        (posMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+    } else {
+        fallbackFraction.coerceIn(0f, 1f)
+    }
+    val targetArmAngle = if (isPlaying || isDraggingVinyl) {
+        3f + (liveFraction * 15f)
+    } else {
+        -24f
+    }
+    val animatedArmAngle by animateFloatAsState(
+        targetValue = targetArmAngle,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "tonearmAngle"
+    )
+    TonearmOverlay(
+        armAngleDeg = animatedArmAngle,
+        cueDropProgress = cueDropProgress,
+        isPlaying = isPlaying,
+        primaryColor = primaryColor,
+        gimbalColor = gimbalColor,
+        ringColor = ringColor,
+        onToggleTonearm = onToggleTonearm,
+        modifier = modifier
+    )
 }
 
 @Composable

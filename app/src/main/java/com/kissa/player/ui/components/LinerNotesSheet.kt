@@ -80,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
@@ -87,6 +88,7 @@ import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,7 +121,8 @@ fun LinerNotesSheet(
     onClearQueue: () -> Unit = {},
     onSaveQueueAsPlaylist: (String) -> Unit = {},
     onPlayVinylSides: () -> Unit = {},
-    onShareTrackCard: (() -> Unit)? = null
+    onShareTrackCard: (() -> Unit)? = null,
+    positionMsFlow: StateFlow<Long>? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -230,6 +233,7 @@ fun LinerNotesSheet(
                         lyricsSourceLabel = lyricsSourceLabel,
                         isLoading = isLoadingLyrics,
                         positionMs = positionMs + lyricOffsetMs,
+                        positionMsFlow = positionMsFlow,
                         lyricOffsetMs = lyricOffsetMs,
                         onSeekToMs = onSeekToMs,
                         onNudgeLyrics = onNudgeLyrics,
@@ -270,6 +274,7 @@ private fun LyricsTabContent(
     lyricsSourceLabel: String,
     isLoading: Boolean,
     positionMs: Long,
+    positionMsFlow: StateFlow<Long>? = null,
     lyricOffsetMs: Long,
     onSeekToMs: (Long) -> Unit,
     onNudgeLyrics: (Long) -> Unit,
@@ -348,8 +353,13 @@ private fun LyricsTabContent(
         return
     }
 
-    val activeIdx = remember(lyrics, positionMs) {
-        lyrics.indexOfLast { it.timeMs in 0L..positionMs }.coerceAtLeast(0)
+    val livePosMs = if (positionMsFlow != null) {
+        positionMsFlow.collectAsStateWithLifecycle().value + lyricOffsetMs
+    } else {
+        positionMs
+    }
+    val activeIdx = remember(lyrics, livePosMs) {
+        lyrics.indexOfLast { it.timeMs in 0L..livePosMs }.coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
     LaunchedEffect(activeIdx) {

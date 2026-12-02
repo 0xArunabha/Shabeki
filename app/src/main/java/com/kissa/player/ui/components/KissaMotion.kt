@@ -82,8 +82,8 @@ fun Modifier.kissaTactilePress(
 fun AnimatedEqualizerBars(
     isPlaying: Boolean,
     color: Color,
-    barCount: Int = 3,
-    modifier: Modifier = Modifier.size(width = 16.dp, height = 14.dp)
+    modifier: Modifier = Modifier,
+    barCount: Int = 3
 ) {
     var phase by remember { mutableFloatStateOf(0f) }
     val activityLevel by animateFloatAsState(
@@ -134,8 +134,8 @@ fun AnimatedHeartIcon(
     isFavorite: Boolean,
     activeTint: Color,
     inactiveTint: Color,
-    size: Dp = 20.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp
 ) {
     val popScale = remember { Animatable(1f) }
     var initialized by remember { mutableStateOf(false) }

@@ -78,9 +78,6 @@ fun BookDetailPage(
     isOffline: Boolean,
     isDownloading: Boolean,
     isLoadingBook: Boolean,
-    measuredWpm: Int = 220,
-    playlists: List<KissaPlaylist> = emptyList(),
-    pairedPlaylistId: String? = null,
     onSelectEdition: (BookEdition) -> Unit,
     onReadEbook: (BookItem) -> Unit,
     onListenAudiobook: (BookItem, Int, Long) -> Unit,
@@ -90,10 +87,13 @@ fun BookDetailPage(
     onToggleSave: (BookItem) -> Unit,
     onToggleOffline: (BookItem) -> Unit,
     onToggleFinished: (BookItem, Boolean) -> Unit,
-    onPairPlaylist: (String?) -> Unit = {},
-    onShareBookCard: () -> Unit = {},
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    measuredWpm: Int = 220,
+    playlists: List<KissaPlaylist> = emptyList(),
+    pairedPlaylistId: String? = null,
+    onPairPlaylist: (String?) -> Unit = {},
+    onShareBookCard: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

@@ -728,8 +728,8 @@ fun KissaApp(
 
                 // Classic full-width hairline ceramic mini-strip anchored directly above KissaBottomBar
                 var lastActiveTrack by remember { mutableStateOf(playback.currentTrack) }
-                if (playback.currentTrack != null) {
-                    lastActiveTrack = playback.currentTrack
+                LaunchedEffect(playback.currentTrack) {
+                    playback.currentTrack?.let { lastActiveTrack = it }
                 }
                 AnimatedVisibility(
                     visible = playback.currentTrack != null,
@@ -1008,11 +1008,10 @@ fun KissaApp(
                     animationSpec = tween(240)
                 ) { it } + fadeOut(tween(180))
             ) {
-                val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 val activeTrack = playback.currentTrack
                 val activeCacheKey = activeTrack?.offlineCacheKey
                 PlatterScreen(
-                    playback = playback.copy(positionMs = positionMs),
+                    playback = playback,
                     deckMode = uiState.deckMode,
                     lyrics = uiState.lyrics,
                     lyricOffsetMs = uiState.lyricOffsetMs,
@@ -1034,6 +1033,7 @@ fun KissaApp(
                     onOpenLinerNotes = { viewModel.setLinerNotesVisible(true, initialTab = 0) },
                     onDismissBanner = viewModel::dismissBanner,
                     onClosePlatter = viewModel::closePlatter,
+                    positionMsFlow = viewModel.playbackPositionMs,
                     isFavorite = activeTrack != null && activeTrack.id in uiState.favoriteIds,
                     isCachedOffline = activeCacheKey != null && activeCacheKey in uiState.cachedVideoIds,
                     isDownloadingOffline = activeCacheKey != null && activeCacheKey in uiState.downloadingVideoIds,
@@ -1064,13 +1064,13 @@ fun KissaApp(
             ) {
                 val activeBook = uiState.activeAudiobook
                 if (activeBook != null) {
-                    val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                     val sleepTimerOpt by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
                     val sleepRemSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
                     AudiobookDeckSheet(
                         book = activeBook,
                         playback = playback,
-                        positionMs = positionMs,
+                        positionMs = 0L,
+                        positionMsFlow = viewModel.playbackPositionMs,
                         audiobookSpeed = audiobookSpeed,
                         sleepTimerOption = sleepTimerOpt,
                         sleepRemainingSec = sleepRemSec,
@@ -1110,7 +1110,6 @@ fun KissaApp(
             }
 
             if (uiState.showLinerNotesSheet) {
-                val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 val activeTrack = playback.currentTrack
                 val activeCacheKey = activeTrack?.offlineCacheKey
                 LinerNotesSheet(
@@ -1119,7 +1118,7 @@ fun KissaApp(
                     lyricsSynced = uiState.lyricsSynced,
                     lyricsSourceLabel = uiState.lyricsSourceLabel,
                     isLoadingLyrics = uiState.isLoadingLyrics,
-                    positionMs = positionMs,
+                    positionMs = playback.positionMs,
                     lyricOffsetMs = uiState.lyricOffsetMs,
                     queue = playback.queue,
                     initialTab = uiState.linerNotesTab,
@@ -1146,7 +1145,8 @@ fun KissaApp(
                     onSaveQueueAsPlaylist = { name -> viewModel.saveQueueAsPlaylist(name) },
                     onPlayVinylSides = { viewModel.playWithVinylSides(playback.queue) },
                     onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
-                    onDismiss = { viewModel.setLinerNotesVisible(false) }
+                    onDismiss = { viewModel.setLinerNotesVisible(false) },
+                    positionMsFlow = viewModel.playbackPositionMs
                 )
             }
 

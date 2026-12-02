@@ -3,6 +3,7 @@ package com.kissa.player
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.source.ModernBooksProvider
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -10,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetSocketAddress
 
 class ModernBooksProviderTest {
 
@@ -126,5 +128,72 @@ class ModernBooksProviderTest {
         )
         assertTrue(attached.hasInAppContent)
         assertFalse(attached.isPreviewOnly)
+    }
+
+    @Test
+    fun mockedOpenLibrarySearchTrendingAndDetailsWorkOffline() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/trending/now.json") { ex ->
+            val payload = """
+                {
+                  "works": [
+                    {
+                      "key": "/works/OL24680W",
+                      "title": "Clean Architecture",
+                      "author_name": ["Robert C. Martin"],
+                      "first_publish_year": 2017,
+                      "cover_i": 823456,
+                      "ebook_access": "borrowable"
+                    }
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, payload.size.toLong())
+            ex.responseBody.use { it.write(payload) }
+        }
+        server.createContext("/search.json") { ex ->
+            val payload = """
+                {
+                  "docs": [
+                    {
+                      "key": "/works/OL13579W",
+                      "title": "The Pragmatic Programmer",
+                      "author_name": ["Andrew Hunt"],
+                      "first_publish_year": 1999,
+                      "cover_i": 815432,
+                      "ebook_access": "borrowable",
+                      "first_sentence": "From journeyman to master."
+                    }
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, payload.size.toLong())
+            ex.responseBody.use { it.write(payload) }
+        }
+        server.createContext("/works/OL13579W.json") { ex ->
+            val payload = """
+                {"description": {"type": "/type/text", "value": "Timeless software engineering craft and orthogonality principles."}}
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, payload.size.toLong())
+            ex.responseBody.use { it.write(payload) }
+        }
+        server.start()
+
+        try {
+            val provider = ModernBooksProvider(baseUrl = "http://127.0.0.1:${server.address.port}")
+            val essentials = provider.loadModernEssentials()
+            assertTrue(essentials.any { it.title == "Clean Architecture" && it.author == "Robert C. Martin" })
+
+            val hits = provider.searchModernBooks("pragmatic programmer")
+            val pragmatic = hits.firstOrNull { it.title == "The Pragmatic Programmer" }
+            assertNotNull(pragmatic)
+            val detailed = provider.loadModernBookDetails(pragmatic!!)
+            assertTrue(detailed.description.contains("orthogonality principles"))
+        } finally {
+            server.stop(0)
+        }
     }
 }

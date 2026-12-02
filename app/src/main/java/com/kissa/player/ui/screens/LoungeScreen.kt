@@ -76,9 +76,6 @@ fun LoungeScreen(
     crates: List<AlbumCrate>,
     allTracks: List<Track>,
     logs: List<ListeningLogEntry>,
-    radioStations: List<Track> = emptyList(),
-    featuredHiResTracks: List<Track> = emptyList(),
-    isLoadingFeaturedHiRes: Boolean = false,
     hasAudioPermission: Boolean,
     isDarkSurface: Boolean,
     resolveCoverResId: (String?) -> Int,
@@ -91,10 +88,13 @@ fun LoungeScreen(
     onOpenCrateSection: (CrateFilter, CrateViewMode) -> Unit,
     onOpenLogbook: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
-    onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
-    onPlayRadioStation: (Track) -> Unit = {},
     onPlayCrate: (AlbumCrate) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    radioStations: List<Track> = emptyList(),
+    featuredHiResTracks: List<Track> = emptyList(),
+    isLoadingFeaturedHiRes: Boolean = false,
+    onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
+    onPlayRadioStation: (Track) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -507,9 +507,9 @@ private fun RadioStationSleeveCard(
     station: Track,
     tint: Color,
     isActive: Boolean,
-    isPlaying: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -656,9 +656,9 @@ private fun SquareTrackCard(
     isActive: Boolean,
     resolveCoverResId: (String?) -> Int,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
-    badgeOverride: String? = null,
-    modifier: Modifier = Modifier
+    badgeOverride: String? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
