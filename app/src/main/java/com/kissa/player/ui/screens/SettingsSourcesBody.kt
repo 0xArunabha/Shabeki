@@ -1,0 +1,329 @@
+package com.kissa.player.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kissa.player.data.model.NavidromeConfig
+import com.kissa.player.data.model.OpdsFeedConfig
+import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.theme.LocalKissaColors
+import com.kissa.player.ui.theme.LocalKissaTypography
+
+@Composable
+internal fun SettingsSourcesBody(
+    opdsFeeds: List<OpdsFeedConfig>,
+    navidromeConfig: NavidromeConfig,
+    navidromeStatusMessage: String?,
+    onAddOpdsFeed: (String, String) -> Unit,
+    onToggleOpdsFeed: (String, Boolean) -> Unit,
+    onRemoveOpdsFeed: (String) -> Unit,
+    onSaveNavidrome: (NavidromeConfig) -> Unit,
+    onTestNavidrome: (NavidromeConfig) -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    var feedTitle by remember { mutableStateOf("") }
+    var feedUrl by remember { mutableStateOf("") }
+
+    var ndUrl by remember(navidromeConfig.serverUrl) { mutableStateOf(navidromeConfig.serverUrl) }
+    var ndUser by remember(navidromeConfig.username) { mutableStateOf(navidromeConfig.username) }
+    var ndPass by remember(navidromeConfig.password) { mutableStateOf(navidromeConfig.password) }
+    var ndEnabled by remember(navidromeConfig.enabled) { mutableStateOf(navidromeConfig.enabled) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // OPDS Library Feeds
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("OPDS BOOK CATALOGS", style = typo.uiMicro, color = colors.onSurface)
+                Text(
+                    text = "Connect open OPDS 1.2 / 2.0 book feeds (such as Standard Ebooks or your own Calibre library).",
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
+                )
+
+                opdsFeeds.forEach { feed ->
+                    KissaLedgerDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = feed.title,
+                                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = feed.url,
+                                style = typo.monoMicro.copy(fontSize = 12.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (feed.enabled) colors.primaryContainer else colors.surfaceContainer)
+                                .clickable(
+                                    role = Role.Switch,
+                                    onClickLabel = if (feed.enabled) "Disable ${feed.title}" else "Enable ${feed.title}"
+                                ) { onToggleOpdsFeed(feed.id, !feed.enabled) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (feed.enabled) "ON" else "OFF",
+                                style = typo.uiMicro,
+                                color = if (feed.enabled) colors.primary else colors.onSurfaceVariant
+                            )
+                        }
+                        if (!feed.isPreset) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button, onClickLabel = "Remove ${feed.title}") {
+                                        onRemoveOpdsFeed(feed.id)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Remove ${feed.title}",
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                KissaLedgerDivider()
+                Text("ADD CUSTOM OPDS FEED", style = typo.uiMicro, color = colors.outline)
+                SettingsFieldBox(
+                    value = feedTitle,
+                    onValueChange = { feedTitle = it },
+                    placeholder = "Catalog Name (e.g. Standard Ebooks)"
+                )
+                SettingsFieldBox(
+                    value = feedUrl,
+                    onValueChange = { feedUrl = it },
+                    placeholder = "https://example.org/feeds/opds"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.primaryContainer)
+                        .clickable(role = Role.Button, onClickLabel = "Add OPDS feed") {
+                            onAddOpdsFeed(feedTitle, feedUrl)
+                            feedTitle = ""
+                            feedUrl = ""
+                        }
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("ADD OPDS CATALOG", style = typo.uiMicro, color = colors.primary)
+                }
+            }
+        }
+
+        // Navidrome / Subsonic Server
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("NAVIDROME / SUBSONIC SERVER", style = typo.uiMicro, color = colors.onSurface)
+                        Text(
+                            text = "Stream and download from your own personal music library.",
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (ndEnabled) colors.primaryContainer else colors.surfaceContainer)
+                            .clickable(
+                                role = Role.Switch,
+                                onClickLabel = if (ndEnabled) "Disable Navidrome" else "Enable Navidrome"
+                            ) {
+                                ndEnabled = !ndEnabled
+                                onSaveNavidrome(
+                                    NavidromeConfig(ndUrl, ndUser, ndPass, ndEnabled)
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (ndEnabled) "ENABLED" else "OFF",
+                            style = typo.uiMicro,
+                            color = if (ndEnabled) colors.primary else colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                SettingsFieldBox(
+                    value = ndUrl,
+                    onValueChange = { ndUrl = it },
+                    placeholder = "Server URL (e.g. https://music.myhost.com)"
+                )
+                SettingsFieldBox(
+                    value = ndUser,
+                    onValueChange = { ndUser = it },
+                    placeholder = "Username"
+                )
+                SettingsFieldBox(
+                    value = ndPass,
+                    onValueChange = { ndPass = it },
+                    placeholder = "Password",
+                    isPassword = true
+                )
+
+                if (!navidromeStatusMessage.isNullOrBlank()) {
+                    val isErr = navidromeStatusMessage.startsWith("Failed")
+                    Text(
+                        text = navidromeStatusMessage,
+                        style = typo.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = if (isErr) colors.error else colors.primary
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.primary)
+                            .clickable(role = Role.Button, onClickLabel = "Save Navidrome configuration") {
+                                ndEnabled = true
+                                onSaveNavidrome(NavidromeConfig(ndUrl, ndUser, ndPass, enabled = true))
+                            }
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text("SAVE", style = typo.uiMicro, color = colors.onPrimary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Test Navidrome connection") {
+                                onTestNavidrome(NavidromeConfig(ndUrl, ndUser, ndPass, enabled = ndEnabled))
+                            }
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text("TEST CONNECTION", style = typo.uiMicro, color = colors.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsFieldBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isPassword: Boolean = false
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                style = typo.body,
+                color = colors.outline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            textStyle = typo.body.copy(color = colors.onSurface),
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}

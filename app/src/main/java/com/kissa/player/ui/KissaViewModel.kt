@@ -10,7 +10,9 @@ import com.kissa.player.data.db.BookBookmarkEntity
 import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.model.AcousticsState
 import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
@@ -20,13 +22,15 @@ import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
-import com.kissa.player.data.model.ShabekiRoom
+import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
@@ -56,6 +60,11 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val ytmCacheManager = container.ytmCacheManager
     private val archiveBooksProvider = container.archiveBooksProvider
     private val modernBooksProvider = container.modernBooksProvider
+    private val gutendexProvider = container.gutendexProvider
+    private val librivoxProvider = container.librivoxProvider
+    private val opdsProvider = container.opdsProvider
+    private val radioBrowserProvider = container.radioBrowserProvider
+    private val navidromeProvider = container.navidromeProvider
     private val dictionaryProvider = container.dictionaryProvider
     private val bookCacheManager = container.bookCacheManager
     private val readAloudEngine = container.readAloudEngine
@@ -153,6 +162,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         acousticsEngine = acousticsEngine,
         lyricsRepository = lyricsRepository,
         ytmCacheManager = ytmCacheManager,
+        radioBrowserProvider = radioBrowserProvider,
+        navidromeProvider = navidromeProvider,
         playback = playback,
         rescanTrigger = rescanTrigger
     )
@@ -165,6 +176,9 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         controller = controller,
         archiveBooksProvider = archiveBooksProvider,
         modernBooksProvider = modernBooksProvider,
+        gutendexProvider = gutendexProvider,
+        librivoxProvider = librivoxProvider,
+        opdsProvider = opdsProvider,
         dictionaryProvider = dictionaryProvider,
         bookCacheManager = bookCacheManager,
         readAloudEngine = readAloudEngine,
@@ -183,6 +197,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         acousticsEngine = acousticsEngine,
         acoustics = acoustics,
         surfaceMode = surfaceMode,
+        navidromeProvider = navidromeProvider,
         onRefreshFeaturedBooks = { booksCoordinator.refreshFeaturedBooks() }
     )
 
@@ -200,7 +215,9 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 radioStations = LosslessRadioProvider.BUILTIN_STATIONS,
-                isLoadingFeaturedHiRes = true
+                isLoadingFeaturedHiRes = true,
+                streamCacheUsedBytes = container.currentStreamCacheUsedBytes(),
+                streamCacheLimitMb = container.currentStreamCacheLimitMb
             )
         }
 
@@ -231,6 +248,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChangedBy { it.currentTrack?.id }
                 .collect { snap ->
                     snap.currentTrack?.let { musicCoordinator.onActiveTrackChanged(it) }
+                    _uiState.update { it.copy(streamCacheUsedBytes = container.currentStreamCacheUsedBytes()) }
                 }
         }
 
@@ -290,6 +308,30 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.usbBitPerfectFlow.collect { enabled ->
                 acousticsEngine.setUsbBitPerfectEnabled(enabled)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.replayGainModeFlow.collect { mode ->
+                acousticsEngine.setReplayGainMode(mode)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.streamCacheLimitMbFlow.collect { limitMb ->
+                _uiState.update { it.copy(streamCacheLimitMb = limitMb) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.opdsFeedsFlow.collect { feeds ->
+                _uiState.update { it.copy(opdsFeeds = feeds) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.navidromeConfigFlow.collect { cfg ->
+                _uiState.update { it.copy(navidromeConfig = cfg) }
             }
         }
 
@@ -365,6 +407,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearchSourceTab(source: SearchCatalogSource) {
         _uiState.update { it.copy(searchSourceTab = source) }
+        if (source == SearchCatalogSource.RADIO && _uiState.value.discoverQuery.isBlank() && _uiState.value.radioBrowserResults.isEmpty()) {
+            musicCoordinator.loadTopRadioBrowser()
+        } else if (source == SearchCatalogSource.NAVIDROME && _uiState.value.discoverQuery.isBlank() && _uiState.value.navidromeResults.isEmpty()) {
+            musicCoordinator.searchYouTubeMusic("")
+        } else if (_uiState.value.discoverQuery.trim().length >= 2) {
+            musicCoordinator.searchYouTubeMusic(_uiState.value.discoverQuery)
+        }
     }
 
     // ── Music Playback, Search, Playlists & Caching ─────────────
@@ -407,6 +456,17 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissBanner() = settingsCoordinator.dismissBanner()
     fun setEqEnabled(enabled: Boolean) = settingsCoordinator.setEqEnabled(enabled)
+    fun setReplayGainMode(mode: ReplayGainMode) = settingsCoordinator.setReplayGainMode(mode)
+    fun setStreamCacheLimitMb(limitMb: Int) = settingsCoordinator.setStreamCacheLimitMb(limitMb)
+    fun clearStreamCache() {
+        container.clearStreamCache()
+        _uiState.update {
+            it.copy(
+                streamCacheUsedBytes = 0L,
+                statusBanner = "Cleared stream buffer cache"
+            )
+        }
+    }
     fun setUsbBitPerfectEnabled(enabled: Boolean) = settingsCoordinator.setUsbBitPerfectEnabled(enabled)
     fun setBandLevel(index: Int, mb: Int) = acousticsEngine.setBandLevel(index, mb)
     fun applyEqPreset(name: String) = acousticsEngine.applyPreset(name)
@@ -447,15 +507,29 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearYtmCache() = musicCoordinator.clearYtmCache()
 
+    // ── OPDS & Navidrome Sources ────────────────────────────────
+
+    fun addOpdsFeed(title: String, url: String) = settingsCoordinator.addOpdsFeed(title, url)
+    fun toggleOpdsFeed(id: String, enabled: Boolean) = settingsCoordinator.toggleOpdsFeed(id, enabled)
+    fun removeOpdsFeed(id: String) = settingsCoordinator.removeOpdsFeed(id)
+    fun saveNavidromeConfig(config: NavidromeConfig) = settingsCoordinator.saveNavidromeConfig(config)
+    fun testNavidromeConnection(config: NavidromeConfig) = settingsCoordinator.testNavidromeConnection(config)
+
     // ── Dostoy Reading Room & Audiobook Player ──────────────────
 
     fun refreshFeaturedBooks() = booksCoordinator.refreshFeaturedBooks()
     fun updateBookSearchQuery(query: String) = booksCoordinator.updateBookSearchQuery(query)
     fun setBookSearchFilter(filter: DostoyCatalogFilter) = booksCoordinator.setBookSearchFilter(filter)
+    fun setBookSearchLanguage(language: BookLanguageFilter) = booksCoordinator.setBookSearchLanguage(language)
     fun searchBooks(query: String = _uiState.value.bookSearchQuery) = booksCoordinator.searchBooks(query)
-    fun searchBooksQuickTopic(topicQuery: String, filter: DostoyCatalogFilter = DostoyCatalogFilter.ALL) =
-        booksCoordinator.searchBooksQuickTopic(topicQuery, filter)
+    fun loadMoreBooks() = booksCoordinator.loadMoreBooks()
+    fun searchBooksQuickTopic(
+        topicQuery: String,
+        filter: DostoyCatalogFilter = DostoyCatalogFilter.ALL,
+        language: BookLanguageFilter = BookLanguageFilter.ALL
+    ) = booksCoordinator.searchBooksQuickTopic(topicQuery, filter, language)
     fun openBookDetail(book: BookItem) = booksCoordinator.openBookDetail(book)
+    fun selectBookEdition(book: BookItem, edition: BookEdition) = booksCoordinator.selectBookEdition(book, edition)
     fun dismissBookDetail() = booksCoordinator.dismissBookDetail()
     fun toggleSaveBook(book: BookItem) = booksCoordinator.toggleSaveBook(book)
     fun toggleOfflineBook(book: BookItem) = booksCoordinator.toggleOfflineBook(book)

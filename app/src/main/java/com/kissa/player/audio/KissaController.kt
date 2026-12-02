@@ -17,6 +17,7 @@ import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.BookMergeEngine
 import com.kissa.player.data.source.LosslessRadioProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class KissaController(
     private var tickerJob: Job? = null
     private var sleepJob: Job? = null
     private var fadeInJob: Job? = null
+    private var lastAudiobookPausedAtMs: Long = 0L
 
     private var activeQueue: List<Track> = emptyList()
     private val _snapshot = MutableStateFlow(PlaybackSnapshot())
@@ -177,6 +179,7 @@ class KissaController(
         val windowedStartIndex = (startIndex - winStart).coerceIn(0, windowedTracks.lastIndex)
 
         activeQueue = windowedTracks
+        lastAudiobookPausedAtMs = 0L
         fadeInJob?.cancel()
         controller.volume = 1f
         val items = windowedTracks.map(::toMediaItem)
@@ -208,6 +211,7 @@ class KissaController(
         if (controller.isPlaying) {
             controller.pause()
         } else {
+            applySmartRewindIfNeeded(controller)
             controller.play()
         }
     }
@@ -217,7 +221,22 @@ class KissaController(
     }
 
     fun play() {
-        mediaController?.play()
+        val controller = mediaController ?: return
+        applySmartRewindIfNeeded(controller)
+        controller.play()
+    }
+
+    private fun applySmartRewindIfNeeded(controller: MediaController) {
+        val curr = _snapshot.value.currentTrack ?: return
+        val pausedAt = lastAudiobookPausedAtMs
+        lastAudiobookPausedAtMs = 0L
+        if (curr.sourceType != SourceType.AUDIOBOOK || pausedAt <= 0L) return
+        val rewindMs = BookMergeEngine.computeSmartRewindMs(System.currentTimeMillis() - pausedAt)
+        if (rewindMs > 0L) {
+            val target = (controller.currentPosition - rewindMs).coerceAtLeast(0L)
+            controller.seekTo(target)
+            _positionMs.value = target
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -354,7 +373,14 @@ class KissaController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) onPlaybackResumed?.invoke()
+            if (isPlaying) {
+                lastAudiobookPausedAtMs = 0L
+                onPlaybackResumed?.invoke()
+            } else if (_snapshot.value.currentTrack?.sourceType == SourceType.AUDIOBOOK) {
+                if (lastAudiobookPausedAtMs == 0L) {
+                    lastAudiobookPausedAtMs = System.currentTimeMillis()
+                }
+            }
             mediaController?.let(::syncFromPlayer)
             if (isPlaying) startTicker() else stopTicker()
         }
@@ -557,6 +583,14 @@ class KissaController(
             putString("catalog_number", track.catalogNumber)
             putString("track_title", track.title)
             putString("track_artist", track.artist)
+            track.offlineCacheKey?.let { putString("offline_cache_key", it) }
+            track.localFilePath?.let { putString("local_file_path", it) }
+            track.replayGain?.let { rg ->
+                rg.trackGainDb?.let { putFloat("rg_track_db", it) }
+                rg.albumGainDb?.let { putFloat("rg_album_db", it) }
+                putFloat("rg_track_peak", rg.trackPeak)
+                putFloat("rg_album_peak", rg.albumPeak)
+            }
         }
         val artworkUri = track.artworkUri?.let(Uri::parse)
 
@@ -568,9 +602,17 @@ class KissaController(
             .setExtras(extras)
             .build()
 
+        val cacheKey = when {
+            track.isLiveStream || track.sourceType == SourceType.RADIO -> "live_${track.id}"
+            !track.ytmVideoId.isNullOrBlank() -> "ytm_${track.ytmVideoId}"
+            track.mediaUri.startsWith("http", true) -> "stream_${track.id}"
+            else -> null
+        }
+
         return MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(track.mediaUri)
+            .apply { if (cacheKey != null) setCustomCacheKey(cacheKey) }
             .setMediaMetadata(metadata)
             .build()
     }

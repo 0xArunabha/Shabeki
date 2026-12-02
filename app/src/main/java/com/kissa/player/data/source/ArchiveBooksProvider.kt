@@ -1,7 +1,9 @@
 package com.kissa.player.data.source
 
 import com.kissa.player.data.model.AudiobookChapter
+import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.DostoyCatalogFilter
 import kotlinx.coroutines.Dispatchers
@@ -9,9 +11,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -24,7 +26,12 @@ class ArchiveBooksProvider(
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
-) {
+) : BookSourceProvider {
+
+    override val sourceId: String = SOURCE_ID
+    override val sourceName: String = SOURCE_NAME
+    override val supportedMediaTypes: Set<BookMediaType> =
+        setOf(BookMediaType.AUDIOBOOK, BookMediaType.EBOOK)
 
     data class BookSearchDoc(
         val identifier: String,
@@ -34,74 +41,125 @@ class ArchiveBooksProvider(
         val language: String
     )
 
-    private val audiobookCache = ConcurrentHashMap<String, List<BookItem>>()
-    private val ebookCache = ConcurrentHashMap<String, List<BookItem>>()
+    private val audiobookCache = ConcurrentHashMap<String, BookSearchPage>()
+    private val ebookCache = ConcurrentHashMap<String, BookSearchPage>()
     private val itemDetailCache = ConcurrentHashMap<String, BookItem>()
 
     suspend fun loadFeaturedAudiobooks(): List<BookItem> = withContext(Dispatchers.IO) {
-        audiobookCache[FEATURED_AUDIO_KEY]?.let { return@withContext it }
+        audiobookCache[FEATURED_AUDIO_KEY]?.items?.let { return@withContext it }
         val query = """collection:librivoxaudio AND mediatype:audio AND -access-restricted-item:true"""
-        val loaded = searchAudiobooksWithQuery(query, maxItems = 8)
-        if (loaded.isNotEmpty()) audiobookCache[FEATURED_AUDIO_KEY] = loaded
+        val loaded = searchAudiobooksWithQuery(query, maxItems = 10, page = 1).items
+        if (loaded.isNotEmpty()) {
+            audiobookCache[FEATURED_AUDIO_KEY] = BookSearchPage(sourceId, sourceName, loaded)
+        }
         loaded
     }
 
     suspend fun loadFeaturedEbooks(): List<BookItem> = withContext(Dispatchers.IO) {
-        ebookCache[FEATURED_EBOOK_KEY]?.let { return@withContext it }
+        ebookCache[FEATURED_EBOOK_KEY]?.items?.let { return@withContext it }
         val gutenbergClassicsQuery = """collection:gutenberg AND mediatype:texts AND format:"EPUB" AND language:(eng OR English) AND creator:(Dostoevsky OR Austen OR Dickens OR Tolstoy OR Melville OR Shelley OR Wilde OR Stevenson OR Hugo) AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
-        var loaded = searchEbooksWithQuery(gutenbergClassicsQuery, maxItems = 8)
+        var loaded = searchEbooksWithQuery(gutenbergClassicsQuery, maxItems = 10, page = 1).items
         if (loaded.isEmpty()) {
             val fallbackQuery = """collection:gutenberg AND mediatype:texts AND format:"EPUB" AND language:(eng OR English) AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
-            loaded = searchEbooksWithQuery(fallbackQuery, maxItems = 8)
+            loaded = searchEbooksWithQuery(fallbackQuery, maxItems = 10, page = 1).items
         }
-        if (loaded.isNotEmpty()) ebookCache[FEATURED_EBOOK_KEY] = loaded
+        if (loaded.isNotEmpty()) {
+            ebookCache[FEATURED_EBOOK_KEY] = BookSearchPage(sourceId, sourceName, loaded)
+        }
         loaded
+    }
+
+    override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
+        if (request.filter == DostoyCatalogFilter.MODERN) {
+            return@withContext BookSearchPage(sourceId, sourceName, emptyList(), hasMore = false)
+        }
+        val clean = request.query.trim()
+        if (clean.isEmpty()) return@withContext BookSearchPage(sourceId, sourceName, emptyList())
+        val escaped = sanitizeLuceneQuery(clean)
+        val page = request.page.coerceAtLeast(1)
+        val perStreamCount = when (request.filter) {
+            DostoyCatalogFilter.ALL -> (request.pageSize.coerceAtLeast(20) / 2).coerceAtLeast(12)
+            else -> request.pageSize.coerceAtLeast(20)
+        }
+
+        coroutineScope {
+            val audioJob = if (request.filter == DostoyCatalogFilter.ALL || request.filter == DostoyCatalogFilter.AUDIOBOOK) {
+                async { searchAudiobooks(escaped, request.language, page, perStreamCount) }
+            } else null
+
+            val ebookJob = if (request.filter == DostoyCatalogFilter.ALL || request.filter == DostoyCatalogFilter.EBOOK) {
+                async { searchEbooks(escaped, request.language, page, perStreamCount) }
+            } else null
+
+            val audioPage = audioJob?.await()
+            val ebookPage = ebookJob?.await()
+            val combined = interleave(
+                audioPage?.items.orEmpty(),
+                ebookPage?.items.orEmpty()
+            ).distinctBy { it.id }
+            val hasMore = (audioPage?.hasMore == true) || (ebookPage?.hasMore == true)
+            val err = if (combined.isEmpty()) audioPage?.errorMessage ?: ebookPage?.errorMessage else null
+            BookSearchPage(
+                sourceId = sourceId,
+                sourceName = sourceName,
+                items = combined,
+                hasMore = hasMore,
+                nextPage = if (hasMore) page + 1 else null,
+                errorMessage = err
+            )
+        }
     }
 
     suspend fun searchBooks(
         query: String,
         filter: DostoyCatalogFilter = DostoyCatalogFilter.ALL
-    ): List<BookItem> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
-        if (clean.isEmpty()) return@withContext emptyList()
-        val escaped = sanitizeLuceneQuery(clean)
+    ): List<BookItem> = search(BookSearchRequest(query = query, filter = filter)).items
 
-        coroutineScope {
-            val audioJob = if (filter == DostoyCatalogFilter.ALL || filter == DostoyCatalogFilter.AUDIOBOOK) {
-                async { searchAudiobooks(escaped) }
-            } else null
-
-            val ebookJob = if (filter == DostoyCatalogFilter.ALL || filter == DostoyCatalogFilter.EBOOK) {
-                async { searchEbooks(escaped) }
-            } else null
-
-            val audio = audioJob?.await().orEmpty()
-            val ebooks = ebookJob?.await().orEmpty()
-            interleave(audio, ebooks).distinctBy { it.id }
-        }
-    }
-
-    private suspend fun searchAudiobooks(escapedQuery: String): List<BookItem> {
-        val key = escapedQuery.lowercase()
+    private suspend fun searchAudiobooks(
+        escapedQuery: String,
+        language: BookLanguageFilter,
+        page: Int,
+        maxItems: Int
+    ): BookSearchPage {
+        val key = "${escapedQuery.lowercase(Locale.ROOT)}|${language.name}|$page|$maxItems"
         audiobookCache[key]?.let { return it }
-        val lucene = """($escapedQuery) AND mediatype:audio AND collection:(librivoxaudio OR audio_bookspoetry) AND -access-restricted-item:true"""
-        val results = searchAudiobooksWithQuery(lucene, maxItems = 8)
-        if (results.isNotEmpty()) audiobookCache[key] = results
+        val langClause = archiveLanguageClause(language)
+        val lucene = """($escapedQuery) AND mediatype:audio AND collection:(librivoxaudio OR audio_bookspoetry)$langClause AND -access-restricted-item:true"""
+        val results = searchAudiobooksWithQuery(lucene, maxItems = maxItems, page = page)
+        if (results.errorMessage == null && results.items.isNotEmpty()) audiobookCache[key] = results
         return results
     }
 
-    private suspend fun searchEbooks(escapedQuery: String): List<BookItem> {
-        val key = escapedQuery.lowercase()
+    private suspend fun searchEbooks(
+        escapedQuery: String,
+        language: BookLanguageFilter,
+        page: Int,
+        maxItems: Int
+    ): BookSearchPage {
+        val key = "${escapedQuery.lowercase(Locale.ROOT)}|${language.name}|$page|$maxItems"
         ebookCache[key]?.let { return it }
-        val lucene = """($escapedQuery) AND mediatype:texts AND format:("EPUB" OR "DjVuTXT" OR "Text") AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
-        val results = searchEbooksWithQuery(lucene, maxItems = 8)
-        if (results.isNotEmpty()) ebookCache[key] = results
+        val langClause = archiveLanguageClause(language)
+        val lucene = """($escapedQuery) AND mediatype:texts AND format:("EPUB" OR "DjVuTXT" OR "Text")$langClause AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
+        val results = searchEbooksWithQuery(lucene, maxItems = maxItems, page = page)
+        if (results.errorMessage == null && results.items.isNotEmpty()) ebookCache[key] = results
         return results
     }
 
-    private suspend fun searchAudiobooksWithQuery(lucene: String, maxItems: Int): List<BookItem> = coroutineScope {
-        val docs = fetchSearchDocs(lucene, maxItems)
-        docs.map { doc ->
+    private suspend fun searchAudiobooksWithQuery(
+        lucene: String,
+        maxItems: Int,
+        page: Int
+    ): BookSearchPage = coroutineScope {
+        val docsRes = fetchSearchDocs(lucene, maxItems, page)
+        val docs = docsRes.getOrNull()
+        if (docs == null) {
+            return@coroutineScope BookSearchPage(
+                sourceId = sourceId,
+                sourceName = sourceName,
+                errorMessage = docsRes.exceptionOrNull()?.message
+            )
+        }
+        val items = docs.map { doc ->
             async(Dispatchers.IO) {
                 val cached = itemDetailCache["ab_${doc.identifier}"]
                 if (cached != null) return@async cached
@@ -111,11 +169,25 @@ class ArchiveBooksProvider(
                 }
             }
         }.mapNotNull { it.await() }
+        val hasMore = docs.size >= maxItems
+        BookSearchPage(sourceId, sourceName, items, hasMore = hasMore, nextPage = if (hasMore) page + 1 else null)
     }
 
-    private suspend fun searchEbooksWithQuery(lucene: String, maxItems: Int): List<BookItem> = coroutineScope {
-        val docs = fetchSearchDocs(lucene, maxItems)
-        docs.map { doc ->
+    private suspend fun searchEbooksWithQuery(
+        lucene: String,
+        maxItems: Int,
+        page: Int
+    ): BookSearchPage = coroutineScope {
+        val docsRes = fetchSearchDocs(lucene, maxItems, page)
+        val docs = docsRes.getOrNull()
+        if (docs == null) {
+            return@coroutineScope BookSearchPage(
+                sourceId = sourceId,
+                sourceName = sourceName,
+                errorMessage = docsRes.exceptionOrNull()?.message
+            )
+        }
+        val items = docs.map { doc ->
             async(Dispatchers.IO) {
                 val cached = itemDetailCache["eb_${doc.identifier}"]
                 if (cached != null) return@async cached
@@ -125,13 +197,23 @@ class ArchiveBooksProvider(
                 }
             }
         }.mapNotNull { it.await() }
+        val hasMore = docs.size >= maxItems
+        BookSearchPage(sourceId, sourceName, items, hasMore = hasMore, nextPage = if (hasMore) page + 1 else null)
     }
 
-    suspend fun loadItemDetails(book: BookItem): BookItem = withContext(Dispatchers.IO) {
+    override suspend fun loadDetails(book: BookItem): BookDetailsResult = withContext(Dispatchers.IO) {
         val cacheKey = "${if (book.mediaType == BookMediaType.AUDIOBOOK) "ab" else "eb"}_${book.archiveId}"
-        itemDetailCache[cacheKey]?.let { if (book.mediaType == BookMediaType.EBOOK || it.chapters.isNotEmpty()) return@withContext it }
-        val archiveId = book.archiveId ?: return@withContext book
-        val root = fetchMetadataJson(archiveId) ?: return@withContext book
+        itemDetailCache[cacheKey]?.let {
+            if (book.mediaType == BookMediaType.EBOOK || it.chapters.isNotEmpty()) {
+                return@withContext BookDetailsResult(it)
+            }
+        }
+        val archiveId = book.archiveId ?: return@withContext BookDetailsResult(book)
+        val metaRes = executePoliteHttpGet(httpClient, "https://archive.org/metadata/$archiveId", sourceName)
+        val body = metaRes.getOrNull()
+            ?: return@withContext BookDetailsResult(book, errorMessage = metaRes.exceptionOrNull()?.message)
+        val root = runCatching { JSONObject(body) }.getOrNull()
+            ?: return@withContext BookDetailsResult(book, errorMessage = "Invalid Archive metadata JSON")
         val doc = BookSearchDoc(
             identifier = archiveId,
             title = book.title,
@@ -144,41 +226,48 @@ class ArchiveBooksProvider(
         } else {
             parseEbookMetadataJson(doc, root)
         }
-        parsed?.also { itemDetailCache[cacheKey] = it } ?: book
+        val finalBook = parsed?.also { itemDetailCache[cacheKey] = it } ?: book
+        BookDetailsResult(finalBook)
     }
 
-    private fun fetchSearchDocs(lucene: String, maxItems: Int): List<BookSearchDoc> = runCatching {
+    suspend fun loadItemDetails(book: BookItem): BookItem = loadDetails(book).book
+
+    private suspend fun fetchSearchDocs(
+        lucene: String,
+        maxItems: Int,
+        page: Int
+    ): Result<List<BookSearchDoc>> {
         val encoded = URLEncoder.encode(lucene, "UTF-8")
         val url = "https://archive.org/advancedsearch.php?q=$encoded" +
             "&fl[]=identifier,title,creator,year,date,language,downloads" +
-            "&sort[]=downloads+desc&rows=$maxItems&output=json"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching emptyList()
-            val body = resp.body?.string() ?: return@runCatching emptyList()
+            "&sort[]=downloads+desc&rows=$maxItems&page=$page&output=json"
+        return executePoliteHttpGet(httpClient, url, sourceName).mapCatching { body ->
             parseBookSearchDocs(JSONObject(body))
         }
-    }.getOrDefault(emptyList())
+    }
 
-    private fun fetchMetadataJson(identifier: String): JSONObject? = runCatching {
-        val req = Request.Builder()
-            .url("https://archive.org/metadata/$identifier")
-            .header("User-Agent", USER_AGENT)
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val body = resp.body?.string() ?: return@runCatching null
-            JSONObject(body)
-        }
-    }.getOrNull()
+    private suspend fun fetchMetadataJson(identifier: String): JSONObject? {
+        val body = executePoliteHttpGet(httpClient, "https://archive.org/metadata/$identifier", sourceName)
+            .getOrNull() ?: return null
+        return runCatching { JSONObject(body) }.getOrNull()
+    }
 
     companion object {
-        private const val USER_AGENT = "ShabekiPlayer/1.0.0"
+        const val SOURCE_ID = "archive"
+        const val SOURCE_NAME = "Archive.org"
         private const val FEATURED_AUDIO_KEY = "__featured_audiobooks__"
         private const val FEATURED_EBOOK_KEY = "__featured_ebooks__"
+
+        private fun archiveLanguageClause(language: BookLanguageFilter): String = when (language) {
+            BookLanguageFilter.ALL -> ""
+            BookLanguageFilter.ENGLISH -> " AND language:(eng OR English OR en)"
+            BookLanguageFilter.BENGALI -> " AND language:(ben OR Bengali OR Bangla OR bn)"
+            BookLanguageFilter.HINDI -> " AND language:(hin OR Hindi OR hi)"
+            BookLanguageFilter.RUSSIAN -> " AND language:(rus OR Russian OR ru)"
+            BookLanguageFilter.FRENCH -> " AND language:(fre OR fra OR French OR fr)"
+            BookLanguageFilter.SPANISH -> " AND language:(spa OR Spanish OR es)"
+            BookLanguageFilter.GERMAN -> " AND language:(ger OR deu OR German OR de)"
+        }
 
         private fun sanitizeLuceneQuery(raw: String): String = raw
             .replace("\"", " ")
@@ -285,6 +374,9 @@ class ArchiveBooksProvider(
             }
             if (chapters.isEmpty()) return null
 
+            val normalizedLang = BookMergeEngine.normalizeLanguage(language)
+            val abDownload = chapters.first().streamUrl
+            val totalSize = chapters.sumOf { it.sizeBytes }
             return BookItem(
                 id = "ab_${doc.identifier}",
                 archiveId = doc.identifier,
@@ -294,14 +386,29 @@ class ArchiveBooksProvider(
                 description = description.ifBlank { "LibriVox / Internet Archive public-domain audiobook." },
                 coverUri = "https://archive.org/services/img/${doc.identifier}",
                 yearLabel = doc.yearLabel,
-                language = language,
+                language = normalizedLang,
                 sourceFormat = "MP3",
-                downloadUrl = chapters.first().streamUrl,
+                downloadUrl = abDownload,
                 chapterCount = chapters.size,
                 totalDurationMs = chapters.sumOf { it.durationMs },
-                fileSizeBytes = chapters.sumOf { it.sizeBytes },
+                fileSizeBytes = totalSize,
                 narrator = narrator,
-                chapters = chapters
+                chapters = chapters,
+                sourceId = SOURCE_ID,
+                sourceName = SOURCE_NAME,
+                editions = listOf(
+                    BookEdition(
+                        id = "ab_${doc.identifier}",
+                        sourceId = SOURCE_ID,
+                        sourceName = SOURCE_NAME,
+                        mediaType = BookMediaType.AUDIOBOOK,
+                        format = "MP3",
+                        downloadUrl = abDownload,
+                        language = normalizedLang,
+                        fileSizeBytes = totalSize,
+                        archiveId = doc.identifier
+                    )
+                )
             )
         }
 
@@ -311,9 +418,8 @@ class ArchiveBooksProvider(
             val files = root.optJSONArray("files") ?: return null
             val meta = root.optJSONObject("metadata")
 
-            var bestFile: JSONObject? = null
-            var bestPriority = -1
-            var bestFormat = ""
+            data class EbookCandidate(val priority: Int, val format: String, val url: String, val sizeBytes: Long)
+            val candidates = mutableListOf<EbookCandidate>()
 
             for (i in 0 until files.length()) {
                 val f = files.optJSONObject(i) ?: continue
@@ -329,22 +435,38 @@ class ArchiveBooksProvider(
                     fmt.equals("Text", true) || lower.endsWith(".txt") -> 2 to "TXT"
                     else -> -1 to ""
                 }
-                if (priority > bestPriority) {
-                    bestPriority = priority
-                    bestFile = f
-                    bestFormat = fmtLabel
+                if (priority > 0) {
+                    val encodedPath = encodeArchivePath(fileName = name)
+                    val dlUrl = "https://$server$dir/$encodedPath"
+                    val sz = f.optString("size").toLongOrNull() ?: 0L
+                    candidates += EbookCandidate(priority, fmtLabel, dlUrl, sz)
                 }
             }
 
-            val chosen = bestFile ?: return null
-            val fileName = chosen.optString("name")
-            val sizeBytes = chosen.optString("size").toLongOrNull() ?: 0L
-            val encodedPath = encodeArchivePath(fileName)
-            val downloadUrl = "https://$server$dir/$encodedPath"
+            if (candidates.isEmpty()) return null
+            val sortedCandidates = candidates.sortedWith(
+                compareByDescending<EbookCandidate> { it.priority }.thenByDescending { it.sizeBytes }
+            )
+            val chosen = sortedCandidates.first()
             val title = meta?.optString("title")?.takeIf { it.isNotBlank() } ?: doc.title
             val author = extractFirstString(meta?.opt("creator")).ifBlank { doc.author }
             val description = cleanDescription(meta?.optString("description").orEmpty())
-            val language = extractFirstString(meta?.opt("language")).ifBlank { doc.language }
+            val language = BookMergeEngine.normalizeLanguage(
+                extractFirstString(meta?.opt("language")).ifBlank { doc.language }
+            )
+            val editions = sortedCandidates.distinctBy { it.format }.map { cand ->
+                BookEdition(
+                    id = "eb_${doc.identifier}_${cand.format}",
+                    sourceId = SOURCE_ID,
+                    sourceName = SOURCE_NAME,
+                    mediaType = BookMediaType.EBOOK,
+                    format = cand.format,
+                    downloadUrl = cand.url,
+                    language = language,
+                    fileSizeBytes = cand.sizeBytes,
+                    archiveId = doc.identifier
+                )
+            }
 
             return BookItem(
                 id = "eb_${doc.identifier}",
@@ -352,14 +474,17 @@ class ArchiveBooksProvider(
                 title = title,
                 author = author,
                 mediaType = BookMediaType.EBOOK,
-                description = description.ifBlank { "Open public-domain digital edition from Internet Archive ($bestFormat)." },
+                description = description.ifBlank { "Open public-domain digital edition from Internet Archive (${chosen.format})." },
                 coverUri = "https://archive.org/services/img/${doc.identifier}",
                 yearLabel = doc.yearLabel,
                 language = language,
-                sourceFormat = bestFormat,
-                downloadUrl = downloadUrl,
+                sourceFormat = chosen.format,
+                downloadUrl = chosen.url,
                 chapterCount = 1,
-                fileSizeBytes = sizeBytes
+                fileSizeBytes = chosen.sizeBytes,
+                sourceId = SOURCE_ID,
+                sourceName = SOURCE_NAME,
+                editions = editions
             )
         }
 

@@ -17,18 +17,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -313,8 +323,13 @@ internal fun SearchRadioResultRow(
                 )
             }
             Spacer(Modifier.width(6.dp))
+            val radioBadge = if (track.catalogNumber.startsWith("RB-")) {
+                "LIVE · ${track.codecLabel.ifBlank { "RADIO" }}"
+            } else {
+                "LIVE · FLAC"
+            }
             Text(
-                text = "LIVE · FLAC",
+                text = radioBadge,
                 style = typo.monoMicro,
                 color = colors.primary,
                 maxLines = 1
@@ -325,7 +340,7 @@ internal fun SearchRadioResultRow(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(colors.primary.copy(alpha = 0.12f))
-                    .clickable(onClick = onSpin),
+                    .clickable(role = Role.Button, onClickLabel = "Tune ${track.title}", onClick = onSpin),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -470,5 +485,210 @@ internal fun SearchCatalogResultRow(
             )
         }
         KissaLedgerDivider()
+    }
+}
+
+@Composable
+internal fun SearchArchiveAlbumCard(
+    albumTitle: String,
+    albumArtist: String,
+    tracks: List<Track>,
+    activeTrackId: String?,
+    savedTrackIds: Set<String>,
+    cachedKeys: Set<String>,
+    downloadingKeys: Set<String>,
+    resolveCoverResId: (String?) -> Int,
+    onPlayAlbum: () -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onDownloadAlbum: () -> Unit,
+    onSaveTrack: (Track) -> Unit,
+    onRemoveSavedTrack: (String) -> Unit,
+    onToggleOfflineTrack: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    initiallyExpanded: Boolean = false
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    var expanded by remember(albumTitle, tracks.size) { mutableStateOf(initiallyExpanded) }
+    val leadTrack = tracks.firstOrNull() ?: return
+    val totalDurationMs = tracks.sumOf { it.durationMs }
+    val codec = leadTrack.codecLabel.ifBlank { "HI-RES FLAC" }
+    val allOffline = tracks.all { it.offlineCacheKey != null && it.offlineCacheKey in cachedKeys }
+    val anyDownloading = tracks.any { it.offlineCacheKey != null && it.offlineCacheKey in downloadingKeys }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "Collapse $albumTitle tracks" else "Expand $albumTitle tracks"
+                ) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainer)
+            ) {
+                TrackCoverImage(
+                    track = leadTrack,
+                    resolveCoverResId = resolveCoverResId,
+                    contentDescription = albumTitle,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stylizeScriptText(albumTitle),
+                    style = typo.ledgerTitle.forScript(albumTitle),
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val artistLine = buildString {
+                    append(albumArtist)
+                    append(" · ")
+                    append("${tracks.size} tracks")
+                    if (totalDurationMs > 0L) {
+                        append(" · ")
+                        append(formatTimecode(totalDurationMs))
+                    }
+                }
+                Text(
+                    text = stylizeScriptText(artistLine),
+                    style = typo.body.copy(fontSize = 12.sp).forScript(artistLine),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = codec,
+                    style = typo.monoMicro,
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Hide track list" else "Show track list",
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.primary)
+                    .clickable(role = Role.Button, onClickLabel = "Play album $albumTitle", onClick = onPlayAlbum)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "PLAY ALBUM",
+                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                    color = colors.onPrimary
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (allOffline) colors.primaryContainer else colors.surfaceContainer)
+                    .border(
+                        1.dp,
+                        if (allOffline) colors.primary else colors.outlineVariant.copy(alpha = 0.6f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .clickable(role = Role.Button, onClickLabel = "Download album $albumTitle offline", onClick = onDownloadAlbum)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (anyDownloading) {
+                    CircularProgressIndicator(
+                        color = colors.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (allOffline) Icons.Rounded.CheckCircle else Icons.Outlined.DownloadForOffline,
+                        contentDescription = null,
+                        tint = if (allOffline) colors.primary else colors.onSurface,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Text(
+                    text = when {
+                        anyDownloading -> "DOWNLOADING..."
+                        allOffline -> "ALBUM OFFLINE"
+                        else -> "DOWNLOAD ALBUM"
+                    },
+                    style = typo.uiMicro,
+                    color = if (allOffline) colors.primary else colors.onSurface
+                )
+            }
+        }
+
+        if (expanded) {
+            KissaLedgerDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                tracks.forEachIndexed { index, track ->
+                    val isSaved = savedTrackIds.contains(track.id)
+                    val cacheKey = track.offlineCacheKey
+                    val isCached = cacheKey != null && cacheKey in cachedKeys
+                    val isDownloading = cacheKey != null && cacheKey in downloadingKeys
+                    SearchCatalogResultRow(
+                        track = track,
+                        metaLabel = buildString {
+                            append("${index + 1}. ")
+                            if (track.durationMs > 0L) {
+                                append(formatTimecode(track.durationMs))
+                                append(" · ")
+                            }
+                            append(track.codecLabel.ifBlank { "HI-RES FLAC" })
+                            if (isCached) append(" · OFFLINE")
+                        },
+                        isSaved = isSaved,
+                        isActive = track.id == activeTrackId,
+                        showOfflineAction = cacheKey != null,
+                        isCachedOffline = isCached,
+                        isDownloadingOffline = isDownloading,
+                        resolveCoverResId = resolveCoverResId,
+                        onSaveToggle = {
+                            if (isSaved) onRemoveSavedTrack(track.id) else onSaveTrack(track)
+                        },
+                        onOfflineToggle = { onToggleOfflineTrack(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        onSpin = { onPlayTrack(track) }
+                    )
+                }
+            }
+        }
     }
 }

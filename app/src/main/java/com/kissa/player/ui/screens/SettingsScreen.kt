@@ -68,7 +68,10 @@ import com.kissa.player.data.model.CacheSummary
 import com.kissa.player.data.model.CachedTrackInfo
 import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.NavidromeConfig
+import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SurfaceMode
@@ -116,11 +119,17 @@ fun SettingsScreen(
     dailyReadingStats: List<DailyReadingStat>,
     audiobookSpeed: Float,
     savedBookCount: Int,
+    opdsFeeds: List<OpdsFeedConfig>,
+    navidromeConfig: NavidromeConfig,
+    navidromeStatusMessage: String?,
+    streamCacheLimitMb: Int,
+    streamCacheUsedBytes: Long,
     onSelectSection: (SettingsSection) -> Unit,
     onClose: () -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onToggleEq: (Boolean) -> Unit,
     onToggleUsbBitPerfect: (Boolean) -> Unit,
+    onSelectReplayGainMode: (ReplayGainMode) -> Unit,
     onBandLevelChange: (Int, Int) -> Unit,
     onApplyPreset: (String) -> Unit,
     onBassBoostChange: (Int) -> Unit,
@@ -133,6 +142,13 @@ fun SettingsScreen(
     onRemoveCachedTrack: (String) -> Unit,
     onClearYtmCache: () -> Unit,
     onClearBookCache: () -> Unit,
+    onSetStreamCacheLimitMb: (Int) -> Unit,
+    onClearStreamCache: () -> Unit,
+    onAddOpdsFeed: (String, String) -> Unit,
+    onToggleOpdsFeed: (String, Boolean) -> Unit,
+    onRemoveOpdsFeed: (String) -> Unit,
+    onSaveNavidrome: (NavidromeConfig) -> Unit,
+    onTestNavidrome: (NavidromeConfig) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
@@ -227,6 +243,8 @@ fun SettingsScreen(
                     measuredWpm = measuredWpm,
                     dailyReadingStats = dailyReadingStats,
                     savedBookCount = savedBookCount,
+                    opdsFeeds = opdsFeeds,
+                    navidromeConfig = navidromeConfig,
                     sleepTimerOption = sleepTimerOption,
                     sleepRemainingSec = sleepRemainingSec,
                     onSelectSection = onSelectSection,
@@ -247,7 +265,8 @@ fun SettingsScreen(
                     bottomPadding = 28.dp,
                     crossfadeSeconds = crossfadeSeconds,
                     onCrossfadeChange = onCrossfadeChange,
-                    onToggleUsbBitPerfect = onToggleUsbBitPerfect
+                    onToggleUsbBitPerfect = onToggleUsbBitPerfect,
+                    onSelectReplayGainMode = onSelectReplayGainMode
                 )
 
                 SettingsSection.READER -> SettingsReaderBody(
@@ -266,6 +285,17 @@ fun SettingsScreen(
                     onSetSleepTimer = onSetSleepTimer
                 )
 
+                SettingsSection.SOURCES -> SettingsSourcesBody(
+                    opdsFeeds = opdsFeeds,
+                    navidromeConfig = navidromeConfig,
+                    navidromeStatusMessage = navidromeStatusMessage,
+                    onAddOpdsFeed = onAddOpdsFeed,
+                    onToggleOpdsFeed = onToggleOpdsFeed,
+                    onRemoveOpdsFeed = onRemoveOpdsFeed,
+                    onSaveNavidrome = onSaveNavidrome,
+                    onTestNavidrome = onTestNavidrome
+                )
+
                 SettingsSection.DOWNLOADS -> SettingsDownloadsBody(
                     totalLibraryCount = totalLibraryCount,
                     localCount = localCount,
@@ -275,10 +305,14 @@ fun SettingsScreen(
                     cacheSummary = cacheSummary,
                     cachedTracks = cachedTracks,
                     cachedBooksBytes = cachedBooksBytes,
+                    streamCacheLimitMb = streamCacheLimitMb,
+                    streamCacheUsedBytes = streamCacheUsedBytes,
                     onRescanLocal = onRescanLocal,
                     onRemoveCachedTrack = onRemoveCachedTrack,
                     onClearYtmCache = onClearYtmCache,
-                    onClearBookCache = onClearBookCache
+                    onClearBookCache = onClearBookCache,
+                    onSetStreamCacheLimitMb = onSetStreamCacheLimitMb,
+                    onClearStreamCache = onClearStreamCache
                 )
 
                 SettingsSection.BACKUP -> SettingsBackupBody(
@@ -317,6 +351,8 @@ private fun SettingsOverviewBody(
     measuredWpm: Int,
     dailyReadingStats: List<DailyReadingStat>,
     savedBookCount: Int,
+    opdsFeeds: List<OpdsFeedConfig>,
+    navidromeConfig: NavidromeConfig,
     sleepTimerOption: SleepTimerOption,
     sleepRemainingSec: Int?,
     onSelectSection: (SettingsSection) -> Unit,
@@ -367,6 +403,15 @@ private fun SettingsOverviewBody(
                     title = "Reader Defaults",
                     subtitle = "${readerTheme.label} · ${readerFontSizeSp}sp · $measuredWpm wpm · ${readingSummary.todayMinutes}m today",
                     onClick = { onSelectSection(SettingsSection.READER) }
+                )
+                KissaLedgerDivider()
+                val enabledFeeds = opdsFeeds.count { it.enabled }
+                val navidromeLive = navidromeConfig.isConfigured && navidromeConfig.enabled
+                SettingsHubRow(
+                    title = "Catalogs & Servers",
+                    subtitle = "$enabledFeeds OPDS ${if (enabledFeeds == 1) "feed" else "feeds"} · ${if (navidromeLive) "Navidrome connected" else "Navidrome not set"}",
+                    badge = if (navidromeLive) "ONLINE" else null,
+                    onClick = { onSelectSection(SettingsSection.SOURCES) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
@@ -793,10 +838,14 @@ private fun SettingsDownloadsBody(
     cacheSummary: CacheSummary,
     cachedTracks: List<CachedTrackInfo>,
     cachedBooksBytes: Long,
+    streamCacheLimitMb: Int,
+    streamCacheUsedBytes: Long,
     onRescanLocal: () -> Unit,
     onRemoveCachedTrack: (String) -> Unit,
     onClearYtmCache: () -> Unit,
-    onClearBookCache: () -> Unit
+    onClearBookCache: () -> Unit,
+    onSetStreamCacheLimitMb: (Int) -> Unit,
+    onClearStreamCache: () -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -982,6 +1031,91 @@ private fun SettingsDownloadsBody(
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                     Text("CLEAR", style = typo.uiMicro, color = colors.error)
+                }
+            }
+        }
+
+        item {
+            val streamUsedMb = streamCacheUsedBytes / (1024f * 1024f)
+            val streamFraction = (streamUsedMb / streamCacheLimitMb.coerceAtLeast(1)).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("STREAM BUFFER CACHE", style = typo.uiMicro, color = colors.onSurface)
+                        Text(
+                            text = String.format(
+                                java.util.Locale.US,
+                                "%.1f MB used / %d MB cap · avoids re-downloading played streams",
+                                streamUsedMb,
+                                streamCacheLimitMb
+                            ),
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable(role = Role.Button, onClickLabel = "Clear stream buffer cache") { onClearStreamCache() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                        Text("CLEAR", style = typo.uiMicro, color = colors.error)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(colors.surfaceContainer)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(streamFraction)
+                            .height(5.dp)
+                            .background(colors.primary)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(128, 256, 512, 1024, 2048).forEach { capMb ->
+                        val selected = streamCacheLimitMb == capMb
+                        val capLabel = if (capMb >= 1024) "${capMb / 1024} GB" else "$capMb MB"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) colors.primary else colors.surfaceContainer)
+                                .clickable(role = Role.Button, onClickLabel = "Set stream cache limit to $capLabel") {
+                                    onSetStreamCacheLimitMb(capMb)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = capLabel,
+                                style = typo.monoBold.copy(fontSize = 12.sp),
+                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

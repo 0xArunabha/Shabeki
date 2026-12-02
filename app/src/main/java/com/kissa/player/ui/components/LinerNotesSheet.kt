@@ -60,6 +60,8 @@ import com.kissa.player.ui.theme.stylizeScriptText
 fun LinerNotesSheet(
     track: Track?,
     lyrics: List<LyricLine>,
+    lyricsSynced: Boolean = true,
+    lyricsSourceLabel: String = "",
     isLoadingLyrics: Boolean,
     positionMs: Long,
     lyricOffsetMs: Long,
@@ -166,6 +168,8 @@ fun LinerNotesSheet(
             when (selectedTab) {
                 0 -> LyricsTabContent(
                     lyrics = lyrics,
+                    lyricsSynced = lyricsSynced,
+                    lyricsSourceLabel = lyricsSourceLabel,
                     isLoading = isLoadingLyrics,
                     positionMs = positionMs + lyricOffsetMs,
                     lyricOffsetMs = lyricOffsetMs,
@@ -197,6 +201,8 @@ fun LinerNotesSheet(
 @Composable
 private fun LyricsTabContent(
     lyrics: List<LyricLine>,
+    lyricsSynced: Boolean,
+    lyricsSourceLabel: String,
     isLoading: Boolean,
     positionMs: Long,
     lyricOffsetMs: Long,
@@ -220,13 +226,13 @@ private fun LyricsTabContent(
     if (lyrics.isEmpty()) {
         Column(modifier = Modifier.padding(vertical = 18.dp)) {
             Text(
-                text = "Instrumental Pressing / No Synced Lyrics Found",
+                text = "Instrumental Pressing / No Lyrics Found",
                 style = typo.editorialSubhead,
                 color = colors.onSurface
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "LRCLIB returned no timed lyrics for this cut. Pure acoustic focus.",
+                text = "No lyrics were returned for this cut. Pure acoustic focus.",
                 style = typo.body,
                 color = colors.onSurfaceVariant
             )
@@ -234,8 +240,51 @@ private fun LyricsTabContent(
         return
     }
 
+    val hasRealTimestamps = lyricsSynced && lyrics.any { it.timeMs >= 0L }
+    if (!hasRealTimestamps) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "NOT SYNCED",
+                    style = typo.uiMicro,
+                    color = colors.primary
+                )
+                if (lyricsSourceLabel.isNotBlank()) {
+                    Text(
+                        text = lyricsSourceLabel.uppercase(),
+                        style = typo.monoMicro,
+                        color = colors.outline
+                    )
+                }
+            }
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                itemsIndexed(lyrics) { _, line ->
+                    Text(
+                        text = stylizeScriptText(line.text, useSerif = true),
+                        style = typo.editorialSubhead.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal
+                        ).forScript(line.text, useSerif = true),
+                        color = colors.onSurface
+                    )
+                }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
+            }
+        }
+        return
+    }
+
     val activeIdx = remember(lyrics, positionMs) {
-        lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+        lyrics.indexOfLast { it.timeMs in 0L..positionMs }.coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
     LaunchedEffect(activeIdx) {
@@ -269,42 +318,42 @@ private fun LyricsTabContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-        itemsIndexed(lyrics) { idx, line ->
-            val isActive = idx == activeIdx
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { onSeekToMs(line.timeMs) }
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            itemsIndexed(lyrics) { idx, line ->
+                val isActive = idx == activeIdx
+                Row(
                     modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable { onSeekToMs(line.timeMs.coerceAtLeast(0L)) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stylizeScriptText(line.text, useSerif = true),
+                            style = typo.editorialSubhead.copy(
+                                fontSize = if (isActive) 19.sp else 16.sp,
+                                fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
+                                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
+                            ).forScript(line.text, useSerif = true),
+                            color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.72f)
+                        )
+                    }
                     Text(
-                        text = stylizeScriptText(line.text, useSerif = true),
-                        style = typo.editorialSubhead.copy(
-                            fontSize = if (isActive) 19.sp else 16.sp,
-                            fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
-                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
-                        ).forScript(line.text, useSerif = true),
-                        color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.72f)
+                        text = formatTimecode(line.timeMs.coerceAtLeast(0L)),
+                        style = typo.monoMicro,
+                        color = if (isActive) colors.primary else colors.outline
                     )
                 }
-                Text(
-                    text = formatTimecode(line.timeMs),
-                    style = typo.monoMicro,
-                    color = if (isActive) colors.primary else colors.outline
-                )
             }
-        }
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }

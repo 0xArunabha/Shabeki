@@ -1,11 +1,13 @@
 package com.kissa.player.data.source
 
+import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookMediaType
+import com.kissa.player.data.model.DostoyCatalogFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -26,8 +28,12 @@ class ModernBooksProvider(
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
-) {
-    private val searchCache = ConcurrentHashMap<String, List<BookItem>>()
+) : BookSourceProvider {
+    override val sourceId: String = SOURCE_ID
+    override val sourceName: String = SOURCE_NAME
+    override val supportedMediaTypes: Set<BookMediaType> = setOf(BookMediaType.EBOOK)
+
+    private val searchCache = ConcurrentHashMap<String, BookSearchPage>()
     private val descriptionCache = ConcurrentHashMap<String, String>()
 
     @Volatile
@@ -36,12 +42,12 @@ class ModernBooksProvider(
     suspend fun loadModernEssentials(): List<BookItem> = withContext(Dispatchers.IO) {
         cachedEssentials?.let { return@withContext it }
 
-        val curated = CURATED_MODERN_BOOKS.toMutableList()
+        val curated = CURATED_MODERN_BOOKS.map(::tagAsOpenLibrary).toMutableList()
         val existingKeys = curated.mapTo(HashSet()) { normalizedKey(it.title, it.author) }
 
         val trending = fetchTrendingModernBooks(limit = 24)
             .filter { item -> normalizedKey(item.title, item.author) !in existingKeys }
-            .take(6)
+            .take(8)
 
         val combined = curated + trending
         if (trending.isNotEmpty()) {
@@ -50,87 +56,125 @@ class ModernBooksProvider(
         combined
     }
 
-    suspend fun searchModernBooks(query: String): List<BookItem> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
-        if (clean.isEmpty()) return@withContext emptyList()
-        val cacheKey = clean.lowercase(Locale.ROOT)
+    override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
+        if (request.filter == DostoyCatalogFilter.AUDIOBOOK) {
+            return@withContext BookSearchPage(sourceId, sourceName, emptyList(), hasMore = false)
+        }
+        val clean = request.query.trim()
+        if (clean.isEmpty()) return@withContext BookSearchPage(sourceId, sourceName, emptyList())
+
+        val page = request.page.coerceAtLeast(1)
+        val pageSize = request.pageSize.coerceAtLeast(20)
+        val cacheKey = "${clean.lowercase(Locale.ROOT)}|${request.language.name}|$page|$pageSize"
         searchCache[cacheKey]?.let { return@withContext it }
 
-        val curatedMatches = findCuratedMatches(clean)
-        val remoteMatches = fetchSearchModernBooks(clean)
-        val combined = mergeDistinctBooks(curatedMatches, remoteMatches)
-        if (combined.isNotEmpty()) {
-            searchCache[cacheKey] = combined
+        val curatedMatches = if (page == 1) {
+            findCuratedMatches(clean)
+                .map(::tagAsOpenLibrary)
+                .filter { BookMergeEngine.matchesLanguageFilter(it, request.language) }
+        } else {
+            emptyList()
         }
-        combined
+
+        if (request.filter == DostoyCatalogFilter.EBOOK) {
+            val openOnly = curatedMatches.filter { it.hasInAppContent }
+            return@withContext BookSearchPage(sourceId, sourceName, openOnly, hasMore = false)
+        }
+
+        val remoteResult = fetchSearchModernBooks(
+            query = clean,
+            language = request.language,
+            page = page,
+            pageSize = pageSize
+        )
+        val remoteItems = remoteResult.getOrDefault(emptyList())
+        val combined = mergeDistinctBooks(curatedMatches, remoteItems)
+        val hasMore = remoteItems.size >= pageSize
+        val pageResult = BookSearchPage(
+            sourceId = sourceId,
+            sourceName = sourceName,
+            items = combined,
+            hasMore = hasMore,
+            nextPage = if (hasMore) page + 1 else null,
+            errorMessage = remoteResult.exceptionOrNull()?.message
+        )
+        if (pageResult.errorMessage == null && pageResult.items.isNotEmpty()) {
+            searchCache[cacheKey] = pageResult
+        }
+        pageResult
     }
+
+    override suspend fun loadDetails(book: BookItem): BookDetailsResult = withContext(Dispatchers.IO) {
+        val workKey = extractWorkKey(book.externalUrl) ?: return@withContext BookDetailsResult(book)
+        val cachedDesc = descriptionCache[workKey]
+        if (!cachedDesc.isNullOrBlank()) {
+            val enriched = if (cachedDesc.length > book.description.length) book.copy(description = cachedDesc) else book
+            return@withContext BookDetailsResult(enriched)
+        }
+        val res = fetchWorkDescription(workKey)
+        val desc = res.getOrNull()
+        if (!desc.isNullOrBlank()) {
+            descriptionCache[workKey] = desc
+            BookDetailsResult(book.copy(description = desc))
+        } else {
+            BookDetailsResult(book, errorMessage = res.exceptionOrNull()?.message)
+        }
+    }
+
+    suspend fun searchModernBooks(query: String): List<BookItem> =
+        search(BookSearchRequest(query = query, filter = DostoyCatalogFilter.ALL)).items
 
     fun searchOpenModernBooks(query: String): List<BookItem> {
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
-        return findCuratedMatches(clean).filter { it.hasInAppContent }
+        return findCuratedMatches(clean).map(::tagAsOpenLibrary).filter { it.hasInAppContent }
     }
 
-    suspend fun loadModernBookDetails(book: BookItem): BookItem = withContext(Dispatchers.IO) {
-        val workKey = extractWorkKey(book.externalUrl) ?: return@withContext book
-        val cachedDesc = descriptionCache[workKey]
-        if (!cachedDesc.isNullOrBlank()) {
-            return@withContext if (cachedDesc.length > book.description.length) {
-                book.copy(description = cachedDesc)
-            } else {
-                book
-            }
-        }
+    suspend fun loadModernBookDetails(book: BookItem): BookItem = loadDetails(book).book
 
-        val fetchedDesc = fetchWorkDescription(workKey)
-        if (!fetchedDesc.isNullOrBlank()) {
-            descriptionCache[workKey] = fetchedDesc
-            book.copy(description = fetchedDesc)
-        } else {
-            book
-        }
-    }
-
-    private fun fetchTrendingModernBooks(limit: Int): List<BookItem> = runCatching {
+    private suspend fun fetchTrendingModernBooks(limit: Int): List<BookItem> {
         val url = "https://openlibrary.org/trending/now.json?limit=$limit"
-        val body = executeGet(url) ?: return@runCatching emptyList()
-        parseOpenLibraryWorksArray(
-            root = JSONObject(body),
-            arrayKey = "works",
-            minPublishYear = 1990
-        )
-    }.getOrDefault(emptyList())
+        val body = executePoliteHttpGet(httpClient, url, sourceName).getOrNull() ?: return emptyList()
+        return runCatching {
+            parseOpenLibraryWorksArray(
+                root = JSONObject(body),
+                arrayKey = "works",
+                minPublishYear = 1990
+            )
+        }.getOrDefault(emptyList())
+    }
 
-    private fun fetchSearchModernBooks(query: String): List<BookItem> = runCatching {
+    private suspend fun fetchSearchModernBooks(
+        query: String,
+        language: BookLanguageFilter,
+        page: Int,
+        pageSize: Int
+    ): Result<List<BookItem>> {
         val encoded = URLEncoder.encode(query, "UTF-8")
+        val offset = (page - 1) * pageSize
+        val langQuery = openLibraryLanguageParam(language)
         val fields = "key,title,author_name,first_publish_year,cover_i,ebook_access,language,first_sentence"
-        val url = "https://openlibrary.org/search.json?q=$encoded&limit=14&fields=$fields"
-        val body = executeGet(url) ?: return@runCatching emptyList()
-        parseOpenLibraryWorksArray(
-            root = JSONObject(body),
-            arrayKey = "docs",
-            minPublishYear = 1970
-        )
-    }.getOrDefault(emptyList())
-
-    private fun fetchWorkDescription(workKey: String): String? = runCatching {
-        val normalized = if (workKey.startsWith("/")) workKey else "/works/$workKey"
-        val body = executeGet("https://openlibrary.org$normalized.json") ?: return@runCatching null
-        parseWorkDescriptionJson(JSONObject(body))
-    }.getOrNull()
-
-    private fun executeGet(url: String): String? {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .build()
-        return httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.string()
+        val url = "https://openlibrary.org/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
+        return executePoliteHttpGet(httpClient, url, sourceName).mapCatching { body ->
+            parseOpenLibraryWorksArray(
+                root = JSONObject(body),
+                arrayKey = "docs",
+                minPublishYear = 1970,
+                allowNonLatin = language != BookLanguageFilter.ALL && language != BookLanguageFilter.ENGLISH,
+                preferredLanguage = language
+            )
         }
+    }
+
+    private suspend fun fetchWorkDescription(workKey: String): Result<String?> {
+        val normalized = if (workKey.startsWith("/")) workKey else "/works/$workKey"
+        return executePoliteHttpGet(httpClient, "https://openlibrary.org$normalized.json", sourceName)
+            .mapCatching { body -> parseWorkDescriptionJson(JSONObject(body)) }
     }
 
     companion object {
-        private const val USER_AGENT = "ShabekiPlayer/1.0.0"
+        const val SOURCE_ID = "openlibrary"
+        const val SOURCE_NAME = "Open Library"
 
         private val EXCLUDED_TRENDING_TERMS = setOf(
             "workbook", "study guide", "summary of", "exam", "test prep", "textbook",
@@ -288,7 +332,9 @@ class ModernBooksProvider(
         fun parseOpenLibraryWorksArray(
             root: JSONObject,
             arrayKey: String,
-            minPublishYear: Int
+            minPublishYear: Int,
+            allowNonLatin: Boolean = false,
+            preferredLanguage: BookLanguageFilter = BookLanguageFilter.ALL
         ): List<BookItem> {
             val arr = root.optJSONArray(arrayKey) ?: return emptyList()
             val out = mutableListOf<BookItem>()
@@ -303,7 +349,7 @@ class ModernBooksProvider(
                 if (title.isBlank() || title.length < 2) continue
                 val titleLower = title.lowercase(Locale.ROOT)
                 if (EXCLUDED_TRENDING_TERMS.any { titleLower.contains(it) }) continue
-                if (!looksMostlyLatinTitle(title)) continue
+                if (!allowNonLatin && !looksAllowedScriptTitle(title)) continue
 
                 val authors = extractAuthorNames(obj.optJSONArray("author_name"))
                 if (authors.isBlank()) continue
@@ -316,6 +362,10 @@ class ModernBooksProvider(
 
                 val ebookAccess = obj.optString("ebook_access")
                 val sentence = extractFirstStringOrArray(obj.opt("first_sentence"))
+                val languageLabel = extractOpenLibraryLanguage(obj.optJSONArray("language"), preferredLanguage)
+                val externalUrl = "https://openlibrary.org/works/$workId"
+                val avail = buildAvailabilityNote(ebookAccess)
+                val cover = openLibraryCoverUrl(coverId)
 
                 out += BookItem(
                     id = "ol_$workId",
@@ -323,15 +373,88 @@ class ModernBooksProvider(
                     author = authors,
                     mediaType = BookMediaType.EBOOK,
                     description = sentence,
-                    coverUri = openLibraryCoverUrl(coverId),
+                    coverUri = cover,
                     yearLabel = if (year > 0) year.toString() else "MODERN",
-                    language = "English",
+                    language = languageLabel,
                     sourceFormat = "PREVIEW",
-                    externalUrl = "https://openlibrary.org/works/$workId",
-                    availabilityNote = buildAvailabilityNote(ebookAccess)
+                    externalUrl = externalUrl,
+                    availabilityNote = avail,
+                    sourceId = SOURCE_ID,
+                    sourceName = SOURCE_NAME,
+                    editions = listOf(
+                        BookEdition(
+                            id = "ol_$workId",
+                            sourceId = SOURCE_ID,
+                            sourceName = SOURCE_NAME,
+                            mediaType = BookMediaType.EBOOK,
+                            format = "PREVIEW",
+                            externalUrl = externalUrl,
+                            language = languageLabel,
+                            availabilityNote = avail
+                        )
+                    )
                 )
             }
             return out
+        }
+
+        private fun openLibraryLanguageParam(language: BookLanguageFilter): String {
+            val code = when (language) {
+                BookLanguageFilter.ALL -> null
+                BookLanguageFilter.ENGLISH -> "eng"
+                BookLanguageFilter.BENGALI -> "ben"
+                BookLanguageFilter.HINDI -> "hin"
+                BookLanguageFilter.RUSSIAN -> "rus"
+                BookLanguageFilter.FRENCH -> "fre"
+                BookLanguageFilter.SPANISH -> "spa"
+                BookLanguageFilter.GERMAN -> "ger"
+            } ?: return ""
+            return "&language=$code"
+        }
+
+        private fun extractOpenLibraryLanguage(
+            arr: JSONArray?,
+            preferred: BookLanguageFilter
+        ): String {
+            if (arr == null || arr.length() == 0) {
+                return if (preferred != BookLanguageFilter.ALL) preferred.label else "English"
+            }
+            val langs = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val raw = arr.optString(i).trim()
+                if (raw.isNotBlank()) langs += raw
+            }
+            if (preferred != BookLanguageFilter.ALL) {
+                val match = langs.firstOrNull { raw ->
+                    raw.lowercase(Locale.ROOT) in preferred.isoCodes
+                }
+                if (match != null) return BookMergeEngine.normalizeLanguage(match)
+            }
+            val firstEng = langs.firstOrNull { it.equals("eng", true) || it.equals("en", true) }
+            return BookMergeEngine.normalizeLanguage(firstEng ?: langs.firstOrNull() ?: "English")
+        }
+
+        private fun tagAsOpenLibrary(book: BookItem): BookItem {
+            if (book.sourceId == SOURCE_ID && book.editions.isNotEmpty()) return book
+            return book.copy(
+                sourceId = SOURCE_ID,
+                sourceName = SOURCE_NAME,
+                editions = BookMergeEngine.bookToEditions(book.copy(sourceId = SOURCE_ID, sourceName = SOURCE_NAME))
+            )
+        }
+
+        private fun looksAllowedScriptTitle(title: String): Boolean {
+            val letters = title.count { it.isLetter() }
+            if (letters == 0) return false
+            val supportedLetters = title.count { ch ->
+                val block = Character.UnicodeBlock.of(ch)
+                (ch in 'a'..'z' || ch in 'A'..'Z') ||
+                    block == Character.UnicodeBlock.LATIN_1_SUPPLEMENT ||
+                    block == Character.UnicodeBlock.BENGALI ||
+                    block == Character.UnicodeBlock.DEVANAGARI ||
+                    block == Character.UnicodeBlock.CYRILLIC
+            }
+            return supportedLetters * 2 >= letters
         }
 
         private fun findCuratedMatches(query: String): List<BookItem> {
@@ -376,13 +499,6 @@ class ModernBooksProvider(
             is String -> raw.trim()
             is JSONArray -> raw.optString(0).trim()
             else -> ""
-        }
-
-        private fun looksMostlyLatinTitle(title: String): Boolean {
-            val letters = title.count { it.isLetter() }
-            if (letters == 0) return false
-            val asciiLetters = title.count { it in 'a'..'z' || it in 'A'..'Z' }
-            return asciiLetters * 2 >= letters
         }
 
         private fun normalizedKey(title: String, author: String): String {

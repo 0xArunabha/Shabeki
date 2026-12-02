@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +90,13 @@ fun SearchScreen(
     archiveOrgResults: List<Track> = emptyList(),
     isSearchingArchiveOrg: Boolean = false,
     radioStations: List<Track> = emptyList(),
+    radioBrowserResults: List<Track> = emptyList(),
+    navidromeResults: List<Track> = emptyList(),
+    isSearchingRadio: Boolean = false,
+    isSearchingNavidrome: Boolean = false,
+    radioSearchError: String? = null,
+    navidromeError: String? = null,
+    navidromeConfigured: Boolean = false,
     activeTrackId: String?,
     isDarkSurface: Boolean,
     resolveCoverResId: (String?) -> Int,
@@ -104,7 +112,9 @@ fun SearchScreen(
     onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
     onSaveHiResTrack: (Track) -> Unit = {},
     onRemoveSavedHiResTrack: (String) -> Unit = {},
+    onDownloadAlbum: (String, List<Track>, String) -> Unit = { _, _, _ -> },
     onPlayRadioStation: (Track) -> Unit = {},
+    onOpenSourcesSettings: () -> Unit = {},
     favoriteIds: Set<String> = emptySet(),
     cachedVideoIds: Set<String> = emptySet(),
     downloadingVideoIds: Set<String> = emptySet(),
@@ -120,7 +130,11 @@ fun SearchScreen(
         allTracks.filter { it.sourceType == SourceType.YTM }.mapTo(HashSet()) { it.id }
     }
     val savedHiResIds = remember(allTracks) {
-        allTracks.filter { it.sourceType == SourceType.ARCHIVE_ORG }.mapTo(HashSet()) { it.id }
+        allTracks.filter { it.sourceType == SourceType.ARCHIVE_ORG || it.sourceType == SourceType.NAVIDROME }
+            .mapTo(HashSet()) { it.id }
+    }
+    val archiveAlbums = remember(archiveOrgResults) {
+        archiveOrgResults.groupBy { it.folderName.ifBlank { it.catalogNumber } }.entries.toList()
     }
     val trimmed = discoverQuery.trim()
     val queryLower = trimmed.lowercase()
@@ -190,10 +204,11 @@ fun SearchScreen(
                 if (discoverQuery.isEmpty()) {
                     Text(
                         text = when (searchSourceTab) {
-                            SearchCatalogSource.RADIO -> "Filter live FLAC radio stations..."
-                            SearchCatalogSource.ARCHIVE_ORG -> "Search 24-bit & 16-bit FLAC on Archive.org..."
+                            SearchCatalogSource.RADIO -> "Search Radio Browser or live FLAC radio..."
+                            SearchCatalogSource.ARCHIVE_ORG -> "Search full albums & FLAC on Archive.org..."
                             SearchCatalogSource.YTM -> "Search YouTube Music catalog..."
-                            SearchCatalogSource.ALL -> "Search YT Music, 24-bit Archive FLAC, or Radio..."
+                            SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search your Navidrome server..." else "Configure Navidrome in Settings -> Sources"
+                            SearchCatalogSource.ALL -> "Search YT Music, Archive albums, Navidrome, or Radio..."
                         },
                         style = typo.body,
                         color = colors.outline,
@@ -295,15 +310,7 @@ fun SearchScreen(
                         color = colors.primary
                     )
                 }
-                if (filteredRadioStations.isEmpty()) {
-                    item(key = "search_radio_empty") {
-                        SearchPromptCard(
-                            message = "No radio stations match \"$trimmed\". Clear the filter to show all channels.",
-                            actionLabel = "CLEAR",
-                            onAction = { onQueryChange("") }
-                        )
-                    }
-                } else {
+                if (filteredRadioStations.isNotEmpty()) {
                     items(
                         items = filteredRadioStations,
                         key = { "s_rad_tab_${it.id}" }
@@ -313,6 +320,118 @@ fun SearchScreen(
                             isActive = station.id == activeTrackId,
                             resolveCoverResId = resolveCoverResId,
                             onSpin = { onPlayRadioStation(station) }
+                        )
+                    }
+                }
+                item(key = "search_rb_tab_header") {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "RADIO BROWSER · WORLDWIDE DIRECTORY (${radioBrowserResults.size})",
+                        style = typo.uiMicro,
+                        color = colors.primary
+                    )
+                }
+                when {
+                    isSearchingRadio -> item(key = "search_rb_loading") {
+                        SearchLoadingCard(message = "Searching Radio Browser stations...")
+                    }
+                    !radioSearchError.isNullOrBlank() -> item(key = "search_rb_error") {
+                        SearchPromptCard(
+                            message = radioSearchError,
+                            actionLabel = "RETRY",
+                            onAction = onSubmitSearch
+                        )
+                    }
+                    radioBrowserResults.isEmpty() -> item(key = "search_rb_empty") {
+                        SearchPromptCard(
+                            message = "Search live stations worldwide (e.g. jazz, classical, ambient) or load top-voted streams.",
+                            actionLabel = "LOAD STATIONS",
+                            onAction = onSubmitSearch
+                        )
+                    }
+                    else -> items(
+                        items = radioBrowserResults,
+                        key = { "s_rb_tab_${it.id}" }
+                    ) { station ->
+                        SearchRadioResultRow(
+                            track = station,
+                            isActive = station.id == activeTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onSpin = { onPlayRadioStation(station) }
+                        )
+                    }
+                }
+            } else if (searchSourceTab == SearchCatalogSource.NAVIDROME) {
+                item(key = "search_nd_tab_header") {
+                    Text(
+                        text = "NAVIDROME / SUBSONIC PERSONAL SERVER (${navidromeResults.size})",
+                        style = typo.uiMicro,
+                        color = colors.primary
+                    )
+                }
+                when {
+                    !navidromeConfigured -> item(key = "search_nd_unconfigured") {
+                        SearchPromptCard(
+                            message = "Connect your personal Navidrome / Subsonic music server in Settings -> Catalogs & Servers.",
+                            actionLabel = "CONFIGURE",
+                            onAction = onOpenSourcesSettings
+                        )
+                    }
+                    isSearchingNavidrome -> item(key = "search_nd_loading") {
+                        SearchLoadingCard(message = "Querying Navidrome server...")
+                    }
+                    !navidromeError.isNullOrBlank() -> item(key = "search_nd_error") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SearchPromptCard(
+                                message = navidromeError,
+                                actionLabel = "RETRY",
+                                onAction = onSubmitSearch
+                            )
+                            SearchPromptCard(
+                                message = "Check server URL, username, or password in Catalogs & Servers.",
+                                actionLabel = "SETTINGS",
+                                onAction = onOpenSourcesSettings
+                            )
+                        }
+                    }
+                    navidromeResults.isEmpty() -> item(key = "search_nd_empty") {
+                        SearchPromptCard(
+                            message = if (trimmed.isEmpty()) "Tap REFRESH to list newest albums from your server."
+                            else "No Navidrome tracks matched \"$trimmed\".",
+                            actionLabel = if (trimmed.isEmpty()) "REFRESH" else "SEARCH",
+                            onAction = onSubmitSearch
+                        )
+                    }
+                    else -> items(
+                        items = navidromeResults,
+                        key = { "s_nd_tab_${it.id}" }
+                    ) { track ->
+                        val isSaved = savedHiResIds.contains(track.id)
+                        val cacheKey = track.offlineCacheKey
+                        val isCached = cacheKey != null && cacheKey in cachedVideoIds
+                        val isDownloading = cacheKey != null && cacheKey in downloadingVideoIds
+                        SearchCatalogResultRow(
+                            track = track,
+                            metaLabel = buildString {
+                                if (track.durationMs > 0L) {
+                                    append(formatTimecode(track.durationMs))
+                                    append(" · ")
+                                }
+                                append(track.codecLabel.ifBlank { "NAVIDROME" })
+                                if (isCached) append(" · OFFLINE")
+                            },
+                            isSaved = isSaved,
+                            isActive = track.id == activeTrackId,
+                            showOfflineAction = cacheKey != null,
+                            isCachedOffline = isCached,
+                            isDownloadingOffline = isDownloading,
+                            resolveCoverResId = resolveCoverResId,
+                            onSaveToggle = {
+                                if (isSaved) onRemoveSavedHiResTrack(track.id) else onSaveHiResTrack(track)
+                            },
+                            onOfflineToggle = { onToggleOfflineYtm(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) },
+                            onSpin = { onPlayHiResTrack(track, navidromeResults) }
                         )
                     }
                 }
@@ -438,63 +557,107 @@ fun SearchScreen(
                     if (searchSourceTab == SearchCatalogSource.ALL || searchSourceTab == SearchCatalogSource.ARCHIVE_ORG) {
                         item(key = "search_hires_header") {
                             Text(
-                                text = "OPEN HI-RES ARCHIVE · 24-BIT & 16-BIT FLAC",
+                                text = "OPEN HI-RES ARCHIVE · ALBUMS & 24-BIT / 16-BIT FLAC",
                                 style = typo.uiMicro,
                                 color = colors.primary
                             )
                         }
                         when {
                             isSearchingArchiveOrg -> item(key = "search_hires_loading") {
-                                SearchLoadingCard(message = "Searching Archive.org lossless FLAC pressings...")
+                                SearchLoadingCard(message = "Searching Archive.org albums & full tracklists...")
                             }
-                            archiveOrgResults.isEmpty() -> item(key = "search_hires_empty") {
+                            archiveAlbums.isEmpty() -> item(key = "search_hires_empty") {
                                 SearchPromptCard(
-                                    message = "Tap FIND to query Internet Archive 24-bit/16-bit FLAC for \"$trimmed\".",
+                                    message = "Tap FIND to query Internet Archive full albums & FLAC for \"$trimmed\".",
                                     actionLabel = "SEARCH",
                                     onAction = onSubmitSearch
                                 )
                             }
-                            else -> items(
-                                items = archiveOrgResults,
-                                key = { "s_hr_${it.id}" }
-                            ) { track ->
-                                val isSaved = savedHiResIds.contains(track.id)
-                                SearchCatalogResultRow(
-                                    track = track,
-                                    metaLabel = buildString {
-                                        if (track.durationMs > 0L) {
-                                            append(formatTimecode(track.durationMs))
-                                            append(" · ")
-                                        }
-                                        append(track.codecLabel.ifBlank { "HI-RES FLAC" })
-                                    },
-                                    isSaved = isSaved,
-                                    isActive = track.id == activeTrackId,
-                                    showOfflineAction = false,
-                                    isCachedOffline = false,
-                                    isDownloadingOffline = false,
+                            else -> itemsIndexed(
+                                items = archiveAlbums,
+                                key = { _, entry -> "ia_alb_${entry.key}" }
+                            ) { idx, (albumKey, albumTracks) ->
+                                val lead = albumTracks.first()
+                                val albumTitle = lead.album.ifBlank { albumKey }
+                                SearchArchiveAlbumCard(
+                                    albumTitle = albumTitle,
+                                    albumArtist = lead.artist,
+                                    tracks = albumTracks,
+                                    activeTrackId = activeTrackId,
+                                    savedTrackIds = savedHiResIds,
+                                    cachedKeys = cachedVideoIds,
+                                    downloadingKeys = downloadingVideoIds,
                                     resolveCoverResId = resolveCoverResId,
-                                    onSaveToggle = {
-                                        if (isSaved) onRemoveSavedHiResTrack(track.id) else onSaveHiResTrack(track)
-                                    },
-                                    onOfflineToggle = {},
-                                    onAddToPlaylist = { onAddToPlaylist(track) },
-                                    onSpin = { onPlayHiResTrack(track, archiveOrgResults) }
+                                    onPlayAlbum = { onPlayHiResTrack(lead, albumTracks) },
+                                    onPlayTrack = { track -> onPlayHiResTrack(track, albumTracks) },
+                                    onDownloadAlbum = { onDownloadAlbum("ia_$albumKey", albumTracks, albumTitle) },
+                                    onSaveTrack = onSaveHiResTrack,
+                                    onRemoveSavedTrack = onRemoveSavedHiResTrack,
+                                    onToggleOfflineTrack = onToggleOfflineYtm,
+                                    onAddToPlaylist = onAddToPlaylist,
+                                    initiallyExpanded = idx == 0
                                 )
                             }
                         }
                     }
 
-                    if (searchSourceTab == SearchCatalogSource.ALL && filteredRadioStations.isNotEmpty()) {
+                    if (searchSourceTab == SearchCatalogSource.ALL && navidromeConfigured &&
+                        (navidromeResults.isNotEmpty() || !navidromeError.isNullOrBlank())
+                    ) {
+                        item(key = "search_nd_inline_header") {
+                            Text(
+                                text = "NAVIDROME SERVER (${navidromeResults.size})",
+                                style = typo.uiMicro,
+                                color = colors.primary
+                            )
+                        }
+                        if (!navidromeError.isNullOrBlank()) {
+                            item(key = "search_nd_inline_err") {
+                                SearchPromptCard(
+                                    message = navidromeError,
+                                    actionLabel = "SETTINGS",
+                                    onAction = onOpenSourcesSettings
+                                )
+                            }
+                        } else {
+                            items(
+                                items = navidromeResults.take(8),
+                                key = { "s_nd_in_${it.id}" }
+                            ) { track ->
+                                val isSaved = savedHiResIds.contains(track.id)
+                                val cacheKey = track.offlineCacheKey
+                                val isCached = cacheKey != null && cacheKey in cachedVideoIds
+                                val isDownloading = cacheKey != null && cacheKey in downloadingVideoIds
+                                SearchCatalogResultRow(
+                                    track = track,
+                                    metaLabel = "${track.codecLabel} · NAVIDROME${if (isCached) " · OFFLINE" else ""}",
+                                    isSaved = isSaved,
+                                    isActive = track.id == activeTrackId,
+                                    showOfflineAction = cacheKey != null,
+                                    isCachedOffline = isCached,
+                                    isDownloadingOffline = isDownloading,
+                                    resolveCoverResId = resolveCoverResId,
+                                    onSaveToggle = {
+                                        if (isSaved) onRemoveSavedHiResTrack(track.id) else onSaveHiResTrack(track)
+                                    },
+                                    onOfflineToggle = { onToggleOfflineYtm(track) },
+                                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onSpin = { onPlayHiResTrack(track, navidromeResults) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (searchSourceTab == SearchCatalogSource.ALL && (filteredRadioStations.isNotEmpty() || radioBrowserResults.isNotEmpty())) {
                         item(key = "search_radio_inline_header") {
                             Text(
-                                text = "LOSSLESS FLAC RADIO (${filteredRadioStations.size})",
+                                text = "RADIO BROWSER & FLAC RADIO (${filteredRadioStations.size + radioBrowserResults.size})",
                                 style = typo.uiMicro,
                                 color = colors.outline
                             )
                         }
                         items(
-                            items = filteredRadioStations.take(4),
+                            items = (filteredRadioStations + radioBrowserResults).take(6),
                             key = { "s_rad_in_${it.id}" }
                         ) { station ->
                             SearchRadioResultRow(

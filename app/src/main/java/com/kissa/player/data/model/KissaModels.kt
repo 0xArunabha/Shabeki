@@ -6,8 +6,9 @@ enum class SourceType(val badge: String) {
     LOCAL("LOCAL"),
     YTM("YT MUSIC"),
     ARCHIVE_ORG("HI-RES"),
-    RADIO("FLAC RADIO"),
-    AUDIOBOOK("AUDIOBOOK")
+    RADIO("RADIO"),
+    AUDIOBOOK("AUDIOBOOK"),
+    NAVIDROME("NAVIDROME")
 }
 
 enum class SurfaceMode(val label: String) {
@@ -36,7 +37,8 @@ enum class SearchCatalogSource(val label: String) {
     ALL("All Sources"),
     YTM("YT Music"),
     ARCHIVE_ORG("Hi-Res Archive"),
-    RADIO("FLAC Radio")
+    RADIO("Radio"),
+    NAVIDROME("Navidrome")
 }
 
 enum class MainDestination(val label: String) {
@@ -49,6 +51,7 @@ enum class SettingsSection(val title: String) {
     OVERVIEW("Settings"),
     ACOUSTICS("Acoustics & Equaliser"),
     READER("Reader Defaults & Log"),
+    SOURCES("Sources & Servers"),
     DOWNLOADS("Downloads & Storage"),
     BACKUP("Backup & Restore"),
     LOGBOOK("Listening Logbook"),
@@ -129,8 +132,16 @@ data class Track(
     val ytmVideoId: String? = null,
     val localFilePath: String? = null,
     val isLiveStream: Boolean = false,
-    val streamChannelId: String? = null
-)
+    val streamChannelId: String? = null,
+    val replayGain: ReplayGainInfo? = null
+) {
+    val offlineCacheKey: String?
+        get() = when {
+            !ytmVideoId.isNullOrBlank() -> ytmVideoId
+            sourceType == SourceType.ARCHIVE_ORG || sourceType == SourceType.NAVIDROME -> id
+            else -> null
+        }
+}
 
 @Immutable
 data class AlbumCrate(
@@ -154,6 +165,47 @@ data class LyricLine(
     val timeMs: Long,
     val text: String
 )
+
+@Immutable
+data class LyricsResult(
+    val lines: List<LyricLine> = emptyList(),
+    val isSynced: Boolean = false,
+    val sourceLabel: String = ""
+)
+
+@Immutable
+data class ReplayGainInfo(
+    val trackGainDb: Float? = null,
+    val albumGainDb: Float? = null,
+    val trackPeak: Float = 1f,
+    val albumPeak: Float = 1f
+)
+
+enum class ReplayGainMode(val label: String) {
+    TRACK("Track"),
+    ALBUM("Album"),
+    OFF("Off")
+}
+
+@Immutable
+data class OpdsFeedConfig(
+    val id: String,
+    val title: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val isPreset: Boolean = false
+)
+
+@Immutable
+data class NavidromeConfig(
+    val serverUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    val enabled: Boolean = false
+) {
+    val isConfigured: Boolean
+        get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+}
 
 @Immutable
 data class ListeningLogEntry(
@@ -191,7 +243,9 @@ data class AcousticsState(
     val usbBitPerfectRequested: Boolean = false,
     val usbBitPerfectActive: Boolean = false,
     val mixerBehaviorLabel: String = "SYSTEM MIXER",
-    val audioSessionId: Int = 0
+    val audioSessionId: Int = 0,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
+    val replayGainAppliedDb: Float? = null
 )
 
 @Immutable
@@ -235,6 +289,17 @@ enum class DostoyCatalogFilter(val label: String) {
     AUDIOBOOK("Audiobooks"),
     EBOOK("E-Books"),
     MODERN("Modern")
+}
+
+enum class BookLanguageFilter(val label: String, val isoCodes: Set<String>) {
+    ALL("All Languages", emptySet()),
+    ENGLISH("English", setOf("en", "eng", "english")),
+    BENGALI("Bengali", setOf("bn", "ben", "bengali", "bangla", "বাংলা")),
+    HINDI("Hindi", setOf("hi", "hin", "hindi", "हिन्दी")),
+    RUSSIAN("Russian", setOf("ru", "rus", "russian", "русский")),
+    FRENCH("French", setOf("fr", "fra", "fre", "french", "français")),
+    SPANISH("Spanish", setOf("es", "spa", "spanish", "español")),
+    GERMAN("German", setOf("de", "deu", "ger", "german", "deutsch"))
 }
 
 enum class ShelfFilter(val label: String) {
@@ -363,6 +428,28 @@ data class AudiobookChapter(
 )
 
 @Immutable
+data class BookEdition(
+    val id: String,
+    val sourceId: String,
+    val sourceName: String,
+    val mediaType: BookMediaType,
+    val format: String,
+    val downloadUrl: String? = null,
+    val externalUrl: String? = null,
+    val language: String = "English",
+    val fileSizeBytes: Long = 0L,
+    val archiveId: String? = null,
+    val availabilityNote: String = ""
+) {
+    val label: String
+        get() = buildString {
+            append(sourceName.ifBlank { sourceId.uppercase() })
+            if (format.isNotBlank()) append(" · $format")
+            if (language.isNotBlank()) append(" · $language")
+        }
+}
+
+@Immutable
 data class BookItem(
     val id: String,
     val archiveId: String? = null,
@@ -383,13 +470,18 @@ data class BookItem(
     val fileSizeBytes: Long = 0L,
     val narrator: String = "",
     val chapters: List<AudiobookChapter> = emptyList(),
-    val addedAtMs: Long = 0L
+    val addedAtMs: Long = 0L,
+    val sourceId: String = "",
+    val sourceName: String = "",
+    val wordCountEstimate: Int = 0,
+    val editions: List<BookEdition> = emptyList()
 ) {
     val hasInAppContent: Boolean
         get() = !downloadUrl.isNullOrBlank() ||
             !localFilePath.isNullOrBlank() ||
             archiveId != null ||
-            chapters.isNotEmpty()
+            chapters.isNotEmpty() ||
+            editions.any { !it.downloadUrl.isNullOrBlank() || it.archiveId != null }
 
     val isPreviewOnly: Boolean
         get() = !hasInAppContent

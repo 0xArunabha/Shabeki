@@ -1,0 +1,87 @@
+package com.kissa.player.data.source
+
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
+import com.kissa.player.data.model.BookMediaType
+import com.kissa.player.data.model.DostoyCatalogFilter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
+internal const val SHABEKI_USER_AGENT =
+    "ShabekiPlayer/1.0.0 (Android; offline-reader-audio; +https://github.com/0xArunabha/Shabeki)"
+
+data class BookSearchRequest(
+    val query: String,
+    val filter: DostoyCatalogFilter = DostoyCatalogFilter.ALL,
+    val language: BookLanguageFilter = BookLanguageFilter.ALL,
+    val page: Int = 1,
+    val pageSize: Int = 24
+)
+
+data class BookSearchPage(
+    val sourceId: String,
+    val sourceName: String,
+    val items: List<BookItem> = emptyList(),
+    val hasMore: Boolean = false,
+    val nextPage: Int? = null,
+    val errorMessage: String? = null
+)
+
+data class BookDetailsResult(
+    val book: BookItem,
+    val errorMessage: String? = null
+)
+
+/**
+ * Shared modular contract for all book & audiobook catalog sources
+ * (Open Library, Internet Archive, Gutendex, LibriVox, and OPDS feeds).
+ */
+interface BookSourceProvider {
+    val sourceId: String
+    val sourceName: String
+    val supportedMediaTypes: Set<BookMediaType>
+
+    suspend fun search(request: BookSearchRequest): BookSearchPage
+
+    suspend fun loadDetails(book: BookItem): BookDetailsResult = BookDetailsResult(book)
+}
+
+internal suspend fun executePoliteHttpGet(
+    httpClient: OkHttpClient,
+    url: String,
+    sourceName: String,
+    extraHeaders: Map<String, String> = emptyMap()
+): Result<String> = withContext(Dispatchers.IO) {
+    try {
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", SHABEKI_USER_AGENT)
+            .header("Accept", "application/json, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+        httpClient.newCall(builder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                return@withContext Result.failure(
+                    IOException("$sourceName returned HTTP ${resp.code}")
+                )
+            }
+            val body = resp.body?.string()
+            if (body.isNullOrBlank()) {
+                return@withContext Result.failure(
+                    IOException("$sourceName returned an empty response")
+                )
+            }
+            Result.success(body)
+        }
+    } catch (_: UnknownHostException) {
+        Result.failure(IOException("Could not reach $sourceName — check your internet connection"))
+    } catch (_: SocketTimeoutException) {
+        Result.failure(IOException("$sourceName timed out — try again in a moment"))
+    } catch (t: Throwable) {
+        Result.failure(IOException("$sourceName failed: ${t.message ?: t.javaClass.simpleName}", t))
+    }
+}

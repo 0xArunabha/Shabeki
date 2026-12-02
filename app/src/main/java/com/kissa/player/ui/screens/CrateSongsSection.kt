@@ -519,6 +519,7 @@ internal fun trackMatchesLibraryQuery(track: Track, q: String): Boolean {
 internal fun compactLibraryBadge(track: Track): String = when (track.sourceType) {
     SourceType.YTM -> "YTM"
     SourceType.ARCHIVE_ORG -> if (track.codecLabel.contains("24-BIT", ignoreCase = true)) "24B" else "FLAC"
+    SourceType.NAVIDROME -> "NAVI"
     SourceType.RADIO -> "RADIO"
     SourceType.AUDIOBOOK -> "BOOK"
     SourceType.LOCAL -> {

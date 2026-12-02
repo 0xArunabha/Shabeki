@@ -9,13 +9,18 @@ import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
 import com.kissa.player.data.model.DostoyDestination
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.NavidromeConfig
+import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PlatterDeckMode
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
-import com.kissa.player.data.model.ShabekiRoom
+import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SettingsSection
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.NavidromeProvider
+import com.kissa.player.data.source.OpdsBooksProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +35,7 @@ internal class KissaSettingsCoordinator(
     private val acousticsEngine: AcousticsEngine,
     private val acoustics: StateFlow<AcousticsState>,
     private val surfaceMode: StateFlow<SurfaceMode>,
+    private val navidromeProvider: NavidromeProvider,
     private val onRefreshFeaturedBooks: () -> Unit
 ) {
     fun selectTab(tab: MainDestination) {
@@ -161,9 +167,20 @@ internal class KissaSettingsCoordinator(
 
     fun setEqEnabled(enabled: Boolean) {
         acousticsEngine.setEqEnabled(enabled)
-        if (enabled && repository.let { acoustics.value.usbBitPerfectRequested }) {
+        if (enabled && acoustics.value.usbBitPerfectRequested) {
             scope.launch { repository.setUsbBitPerfect(false) }
         }
+    }
+
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        acousticsEngine.setReplayGainMode(mode)
+        scope.launch { repository.setReplayGainMode(mode) }
+    }
+
+    fun setStreamCacheLimitMb(limitMb: Int) {
+        val clamped = limitMb.coerceIn(64, 4096)
+        uiState.update { it.copy(streamCacheLimitMb = clamped) }
+        scope.launch { repository.setStreamCacheLimitMb(clamped) }
     }
 
     fun setUsbBitPerfectEnabled(enabled: Boolean) {
@@ -173,7 +190,7 @@ internal class KissaSettingsCoordinator(
             it.copy(
                 statusBanner = if (enabled) {
                     if (acoustics.value.usbBitPerfectSupported) {
-                        "USB bit-perfect requested, EQ off. The output line shows if it is active."
+                        "USB bit-perfect requested, EQ & ReplayGain bypassed. Check output telemetry."
                     } else {
                         "Connect a USB DAC on Android 14+ for hardware bit-perfect output"
                     }
@@ -181,6 +198,71 @@ internal class KissaSettingsCoordinator(
                     "Restored standard system audio mixer"
                 }
             )
+        }
+    }
+
+    fun addOpdsFeed(title: String, rawUrl: String) {
+        val url = rawUrl.trim()
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
+            uiState.update { it.copy(statusBanner = "OPDS feed URL must start with http:// or https://") }
+            return
+        }
+        val cleanTitle = title.trim().ifBlank { url.substringAfter("://").substringBefore('/') }
+        val current = uiState.value.opdsFeeds
+        if (current.any { it.url.equals(url, ignoreCase = true) }) {
+            uiState.update { it.copy(statusBanner = "OPDS feed '$cleanTitle' is already added") }
+            return
+        }
+        val updated = current + OpdsFeedConfig(
+            id = "opds_${url.hashCode().toUInt()}",
+            title = cleanTitle,
+            url = url,
+            enabled = true,
+            isPreset = false
+        )
+        uiState.update { it.copy(opdsFeeds = updated, statusBanner = "Added OPDS feed '$cleanTitle'") }
+        scope.launch { repository.setOpdsFeeds(updated) }
+    }
+
+    fun toggleOpdsFeed(id: String, enabled: Boolean) {
+        val updated = uiState.value.opdsFeeds.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        uiState.update { it.copy(opdsFeeds = updated) }
+        scope.launch { repository.setOpdsFeeds(updated) }
+    }
+
+    fun removeOpdsFeed(id: String) {
+        val updated = uiState.value.opdsFeeds.filterNot { it.id == id }
+            .ifEmpty { OpdsBooksProvider.DEFAULT_PRESET_FEEDS }
+        uiState.update { it.copy(opdsFeeds = updated) }
+        scope.launch { repository.setOpdsFeeds(updated) }
+    }
+
+    fun saveNavidromeConfig(config: NavidromeConfig) {
+        val normalized = config.copy(
+            serverUrl = NavidromeProvider.normalizeServerBaseUrl(config.serverUrl),
+            username = config.username.trim()
+        )
+        uiState.update { it.copy(navidromeConfig = normalized, navidromeStatusMessage = null) }
+        scope.launch { repository.setNavidromeConfig(normalized) }
+    }
+
+    fun testNavidromeConnection(config: NavidromeConfig) {
+        val normalized = config.copy(
+            serverUrl = NavidromeProvider.normalizeServerBaseUrl(config.serverUrl),
+            username = config.username.trim()
+        )
+        uiState.update { it.copy(navidromeConfig = normalized, navidromeStatusMessage = "Testing connection...") }
+        scope.launch {
+            repository.setNavidromeConfig(normalized)
+            val res = navidromeProvider.pingServer(normalized)
+            uiState.update {
+                it.copy(
+                    navidromeStatusMessage = res.fold(
+                        onSuccess = { msg -> "OK · $msg" },
+                        onFailure = { err -> "Failed · ${err.message ?: "Connection error"}" }
+                    )
+                )
+            }
         }
     }
 

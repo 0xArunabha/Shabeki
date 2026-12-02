@@ -3,13 +3,17 @@ package com.kissa.player.ui
 import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
 import com.kissa.player.data.KissaRepository
+import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
-import com.kissa.player.data.lyrics.LyricsRepository
+import com.kissa.player.data.source.NavidromeProvider
+import com.kissa.player.data.source.NavidromeSearchResult
+import com.kissa.player.data.source.RadioBrowserProvider
+import com.kissa.player.data.source.RadioSearchResult
 import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,8 @@ internal class KissaMusicCoordinator(
     private val acousticsEngine: AcousticsEngine,
     private val lyricsRepository: LyricsRepository,
     private val ytmCacheManager: YtmCacheManager,
+    private val radioBrowserProvider: RadioBrowserProvider,
+    private val navidromeProvider: NavidromeProvider,
     private val playback: StateFlow<PlaybackSnapshot>,
     private val rescanTrigger: MutableStateFlow<Int>
 ) {
@@ -87,6 +93,20 @@ internal class KissaMusicCoordinator(
         rescanTrigger.update { it + 1 }
     }
 
+    fun loadTopRadioBrowser() {
+        scope.launch {
+            uiState.update { it.copy(isSearchingRadio = true, radioSearchError = null) }
+            val res = radioBrowserProvider.loadTopStations()
+            uiState.update {
+                it.copy(
+                    radioBrowserResults = res.tracks,
+                    isSearchingRadio = false,
+                    radioSearchError = res.errorMessage
+                )
+            }
+        }
+    }
+
     fun updateDiscoverQuery(query: String) {
         uiState.update { it.copy(discoverQuery = query) }
         ytmSearchJob?.cancel()
@@ -100,8 +120,14 @@ internal class KissaMusicCoordinator(
                 it.copy(
                     ytmResults = emptyList(),
                     archiveOrgResults = emptyList(),
+                    radioBrowserResults = emptyList(),
+                    navidromeResults = emptyList(),
                     isSearchingYtm = false,
-                    isSearchingArchiveOrg = false
+                    isSearchingArchiveOrg = false,
+                    isSearchingRadio = false,
+                    isSearchingNavidrome = false,
+                    radioSearchError = null,
+                    navidromeError = null
                 )
             }
         }
@@ -109,30 +135,68 @@ internal class KissaMusicCoordinator(
 
     fun searchYouTubeMusic(query: String = uiState.value.discoverQuery) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return
-        ytmSearchJob?.cancel()
         val tab = uiState.value.searchSourceTab
+        if (trimmed.isEmpty()) {
+            if (tab == SearchCatalogSource.RADIO) {
+                loadTopRadioBrowser()
+            } else if (tab == SearchCatalogSource.NAVIDROME) {
+                scope.launch {
+                    uiState.update { it.copy(isSearchingNavidrome = true, navidromeError = null) }
+                    val res = navidromeProvider.loadNewestTracks()
+                    uiState.update {
+                        it.copy(
+                            navidromeResults = res.tracks,
+                            isSearchingNavidrome = false,
+                            navidromeError = res.errorMessage
+                        )
+                    }
+                }
+            }
+            return
+        }
+        ytmSearchJob?.cancel()
         val runYtm = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.YTM
         val runArchive = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.ARCHIVE_ORG
+        val runRadio = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.RADIO
+        val ndCfg = uiState.value.navidromeConfig
+        val runNavidrome = (tab == SearchCatalogSource.NAVIDROME) ||
+            (tab == SearchCatalogSource.ALL && ndCfg.enabled && ndCfg.isConfigured)
+
         uiState.update {
             it.copy(
                 discoverQuery = query,
                 isSearchingYtm = runYtm,
-                isSearchingArchiveOrg = runArchive
+                isSearchingArchiveOrg = runArchive,
+                isSearchingRadio = runRadio,
+                isSearchingNavidrome = runNavidrome,
+                radioSearchError = if (runRadio) null else it.radioSearchError,
+                navidromeError = if (runNavidrome) null else it.navidromeError
             )
         }
         ytmSearchJob = scope.launch {
             coroutineScope {
                 val ytmJob = if (runYtm) async { repository.ytmProvider.search(trimmed) } else null
                 val iaJob = if (runArchive) async { repository.archiveOrgProvider.search(trimmed) } else null
+                val rbJob = if (runRadio) async { radioBrowserProvider.searchWithResult(trimmed) } else null
+                val ndJob = if (runNavidrome) async { navidromeProvider.searchWithResult(trimmed) } else null
+
                 val ytmList = ytmJob?.await() ?: uiState.value.ytmResults
                 val iaList = iaJob?.await() ?: uiState.value.archiveOrgResults
+                val rbRes: RadioSearchResult? = rbJob?.await()
+                val ndRes: NavidromeSearchResult? = ndJob?.await()
+
                 uiState.update {
                     it.copy(
                         ytmResults = ytmList,
                         archiveOrgResults = iaList,
+                        radioBrowserResults = rbRes?.tracks ?: it.radioBrowserResults,
+                        navidromeResults = ndRes?.tracks ?: it.navidromeResults,
                         isSearchingYtm = false,
-                        isSearchingArchiveOrg = false
+                        isSearchingArchiveOrg = false,
+                        isSearchingRadio = false,
+                        isSearchingNavidrome = false,
+                        radioSearchError = if (runRadio) rbRes?.errorMessage else it.radioSearchError,
+                        navidromeError = if (runNavidrome) ndRes?.errorMessage else it.navidromeError
                     )
                 }
             }
@@ -316,19 +380,23 @@ internal class KissaMusicCoordinator(
     }
 
     fun toggleOfflineYtmTrack(track: Track) {
-        val videoId = track.ytmVideoId ?: return
+        val cacheKey = track.offlineCacheKey ?: return
         scope.launch {
             when {
-                ytmCacheManager.isDownloading(videoId) -> {
-                    ytmCacheManager.cancelDownload(videoId)
+                ytmCacheManager.isDownloading(cacheKey) -> {
+                    ytmCacheManager.cancelDownload(cacheKey)
                     uiState.update { it.copy(statusBanner = "Stopped downloading '${track.title}'") }
                 }
-                ytmCacheManager.isCached(videoId) -> {
-                    ytmCacheManager.removeCachedTrack(videoId)
+                ytmCacheManager.isCached(cacheKey) -> {
+                    ytmCacheManager.removeCachedTrack(cacheKey)
                     uiState.update { it.copy(statusBanner = "Removed offline cache for '${track.title}'") }
                 }
                 else -> {
-                    repository.saveYtmTrackToCrate(track)
+                    if (track.sourceType == SourceType.YTM) {
+                        repository.saveYtmTrackToCrate(track)
+                    } else if (track.sourceType == SourceType.ARCHIVE_ORG) {
+                        repository.saveHiResTrackToCrate(track)
+                    }
                     uiState.update { it.copy(statusBanner = "Saving '${track.title}' for offline play...") }
                     when (val result = ytmCacheManager.downloadTrackWithResult(track)) {
                         is YtmCacheManager.DownloadResult.Success -> {
@@ -354,39 +422,44 @@ internal class KissaMusicCoordinator(
     }
 
     fun toggleOfflineCollection(syncKey: String, tracks: List<Track>, label: String) {
-        val ytmTracks = tracks.filter { it.sourceType == SourceType.YTM && !it.ytmVideoId.isNullOrBlank() }
-            .distinctBy { it.ytmVideoId }
-        if (ytmTracks.isEmpty()) {
-            uiState.update { it.copy(statusBanner = "No YT Music tracks in '$label' — local audio is already offline") }
+        val remoteTracks = tracks
+            .filter { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO && it.sourceType != SourceType.LOCAL }
+            .distinctBy { it.offlineCacheKey }
+        if (remoteTracks.isEmpty()) {
+            uiState.update { it.copy(statusBanner = "All tracks in '$label' are already local or live-only") }
             return
         }
         if (uiState.value.playlistSyncProgress.containsKey(syncKey)) return
 
         scope.launch {
             val cachedIds = uiState.value.cachedVideoIds
-            val uncached = ytmTracks.filter { it.ytmVideoId !in cachedIds }
+            val uncached = remoteTracks.filter { it.offlineCacheKey !in cachedIds }
             if (uncached.isEmpty()) {
-                ytmTracks.forEach { t ->
-                    t.ytmVideoId?.let { ytmCacheManager.removeCachedTrack(it) }
+                remoteTracks.forEach { t ->
+                    t.offlineCacheKey?.let { ytmCacheManager.removeCachedTrack(it) }
                 }
                 uiState.update {
-                    it.copy(statusBanner = "Removed ${ytmTracks.size} offline cuts for '$label'")
+                    it.copy(statusBanner = "Removed ${remoteTracks.size} offline cuts for '$label'")
                 }
                 return@launch
             }
 
-            val total = ytmTracks.size
+            val total = remoteTracks.size
             var done = total - uncached.size
             uiState.update {
                 it.copy(
                     playlistSyncProgress = it.playlistSyncProgress + (syncKey to (done to total)),
-                    statusBanner = "Syncing '$label' offline ($done/$total)..."
+                    statusBanner = "Downloading '$label' offline ($done/$total)..."
                 )
             }
             var successNew = 0
             try {
                 for (track in uncached) {
-                    repository.saveYtmTrackToCrate(track)
+                    if (track.sourceType == SourceType.YTM) {
+                        repository.saveYtmTrackToCrate(track)
+                    } else if (track.sourceType == SourceType.ARCHIVE_ORG) {
+                        repository.saveHiResTrackToCrate(track)
+                    }
                     val ok = ytmCacheManager.downloadTrack(track)
                     if (ok) successNew++
                     done++
@@ -397,7 +470,7 @@ internal class KissaMusicCoordinator(
                 uiState.update {
                     it.copy(
                         statusBanner = if (successNew > 0) {
-                            "Offline synced '${label}' · $successNew new ($done/$total cached)"
+                            "Offline synced '$label' · $successNew new ($done/$total cached)"
                         } else {
                             "Could not cache tracks for '$label'"
                         }
@@ -414,7 +487,7 @@ internal class KissaMusicCoordinator(
     fun clearYtmCache() {
         scope.launch {
             ytmCacheManager.clearCache()
-            uiState.update { it.copy(statusBanner = "Cleared YT Music offline cache") }
+            uiState.update { it.copy(statusBanner = "Cleared offline track cache") }
         }
     }
 
@@ -423,11 +496,19 @@ internal class KissaMusicCoordinator(
             uiState.update {
                 it.copy(
                     lyrics = emptyList(),
+                    lyricsSynced = false,
+                    lyricsSourceLabel = "",
                     isLoadingLyrics = false,
                     lyricOffsetMs = 0L
                 )
             }
             return
+        }
+
+        if (track.sourceType == SourceType.RADIO && track.id.startsWith("rb_")) {
+            scope.launch(Dispatchers.IO) {
+                radioBrowserProvider.registerStationClick(track.id.removePrefix("rb_"))
+            }
         }
 
         scope.launch {
@@ -450,8 +531,15 @@ internal class KissaMusicCoordinator(
                 acousticsEngine.updateActiveAudioTelemetry(parsedSr, parsedBits, shortCodec)
             }
 
-            val loadedLyrics = lyricsRepository.getLyricsForTrack(track)
-            uiState.update { it.copy(lyrics = loadedLyrics, isLoadingLyrics = false) }
+            val loadedLyrics = lyricsRepository.getLyricsResultForTrack(track)
+            uiState.update {
+                it.copy(
+                    lyrics = loadedLyrics.lines,
+                    lyricsSynced = loadedLyrics.isSynced,
+                    lyricsSourceLabel = loadedLyrics.sourceLabel,
+                    isLoadingLyrics = false
+                )
+            }
         }
 
         if (playback.value.isPlaying && lastLoggedTrackId != track.id) {

@@ -35,6 +35,8 @@ import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.NavidromeConfig
+import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PageTurnStyle
 import com.kissa.player.data.model.ReaderFont
 import com.kissa.player.data.model.ReaderLayout
@@ -43,6 +45,7 @@ import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSpacing
 import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
+import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
@@ -51,6 +54,7 @@ import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.LocalAudioCoverRequest
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +62,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 private val Context.kissaPrefs by preferencesDataStore(name = "kissa_prefs")
@@ -90,6 +96,92 @@ class KissaRepository(
     private val readerWarmthKey = floatPreferencesKey("reader_warmth")
     private val readerVolKeysKey = booleanPreferencesKey("reader_volume_keys")
     private val readerLeftHandedKey = booleanPreferencesKey("reader_left_handed")
+    private val replayGainModeKey = stringPreferencesKey("replay_gain_mode")
+    private val streamCacheLimitMbKey = intPreferencesKey("stream_cache_limit_mb")
+    private val opdsFeedsJsonKey = stringPreferencesKey("opds_feeds_json")
+    private val navidromeUrlKey = stringPreferencesKey("navidrome_url")
+    private val navidromeUserKey = stringPreferencesKey("navidrome_user")
+    private val navidromePassKey = stringPreferencesKey("navidrome_pass")
+    private val navidromeEnabledKey = booleanPreferencesKey("navidrome_enabled")
+
+    val replayGainModeFlow: Flow<ReplayGainMode> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[replayGainModeKey]
+        ReplayGainMode.entries.firstOrNull { it.name == raw } ?: ReplayGainMode.TRACK
+    }
+
+    val streamCacheLimitMbFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
+        (prefs[streamCacheLimitMbKey] ?: 512).coerceIn(64, 4096)
+    }
+
+    val opdsFeedsFlow: Flow<List<OpdsFeedConfig>> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[opdsFeedsJsonKey]
+        if (raw.isNullOrBlank()) {
+            OpdsBooksProvider.DEFAULT_PRESET_FEEDS
+        } else {
+            runCatching { decodeOpdsFeedsJson(raw) }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: OpdsBooksProvider.DEFAULT_PRESET_FEEDS
+        }
+    }
+
+    val navidromeConfigFlow: Flow<NavidromeConfig> = context.kissaPrefs.data.map { prefs ->
+        NavidromeConfig(
+            serverUrl = prefs[navidromeUrlKey].orEmpty(),
+            username = prefs[navidromeUserKey].orEmpty(),
+            password = prefs[navidromePassKey].orEmpty(),
+            enabled = prefs[navidromeEnabledKey] ?: false
+        )
+    }
+
+    suspend fun setReplayGainMode(mode: ReplayGainMode) {
+        context.kissaPrefs.edit { it[replayGainModeKey] = mode.name }
+    }
+
+    suspend fun setStreamCacheLimitMb(limitMb: Int) {
+        context.kissaPrefs.edit { it[streamCacheLimitMbKey] = limitMb.coerceIn(64, 4096) }
+    }
+
+    suspend fun setOpdsFeeds(feeds: List<OpdsFeedConfig>) {
+        val arr = JSONArray().apply {
+            feeds.forEach { f ->
+                put(JSONObject().apply {
+                    put("id", f.id)
+                    put("title", f.title)
+                    put("url", f.url)
+                    put("enabled", f.enabled)
+                    put("isPreset", f.isPreset)
+                })
+            }
+        }
+        context.kissaPrefs.edit { it[opdsFeedsJsonKey] = arr.toString() }
+    }
+
+    suspend fun setNavidromeConfig(config: NavidromeConfig) {
+        context.kissaPrefs.edit {
+            it[navidromeUrlKey] = config.serverUrl.trim()
+            it[navidromeUserKey] = config.username.trim()
+            it[navidromePassKey] = config.password
+            it[navidromeEnabledKey] = config.enabled
+        }
+    }
+
+    private fun decodeOpdsFeedsJson(raw: String): List<OpdsFeedConfig> {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<OpdsFeedConfig>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("url").trim().takeIf { it.isNotBlank() } ?: continue
+            out += OpdsFeedConfig(
+                id = o.optString("id").ifBlank { "opds_${url.hashCode().toUInt()}" },
+                title = o.optString("title").ifBlank { "OPDS Feed" },
+                url = url,
+                enabled = o.optBoolean("enabled", true),
+                isPreset = o.optBoolean("isPreset", false)
+            )
+        }
+        return out
+    }
 
     val surfaceModeFlow: Flow<SurfaceMode> = context.kissaPrefs.data.map { prefs ->
         val raw = prefs[surfaceModeKey]
@@ -750,7 +842,7 @@ class KissaRepository(
         when (track.sourceType) {
             SourceType.LOCAL -> localProvider.readTechnicalTelemetry(track.mediaUri)
             SourceType.YTM -> track.ytmVideoId?.let { ytmProvider.resolvedCodecFor(it) }
-            SourceType.ARCHIVE_ORG, SourceType.RADIO, SourceType.AUDIOBOOK -> track.codecLabel
+            SourceType.ARCHIVE_ORG, SourceType.NAVIDROME, SourceType.RADIO, SourceType.AUDIOBOOK -> track.codecLabel
         }
     }
 

@@ -48,12 +48,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.AcousticsState
+import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -75,7 +77,8 @@ fun AcousticsScreen(
     bottomPadding: Dp = 160.dp,
     crossfadeSeconds: Int = 0,
     onCrossfadeChange: (Int) -> Unit = {},
-    onToggleUsbBitPerfect: (Boolean) -> Unit = {}
+    onToggleUsbBitPerfect: (Boolean) -> Unit = {},
+    onSelectReplayGainMode: (ReplayGainMode) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -327,6 +330,45 @@ fun AcousticsScreen(
                         label = label,
                         active = crossfadeSeconds == sec,
                         onClick = { onCrossfadeChange(sec) }
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "REPLAYGAIN LOUDNESS", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                val rgStatusText = when {
+                    acoustics.usbBitPerfectActive && acoustics.replayGainMode != ReplayGainMode.OFF ->
+                        "BYPASSED · USB BIT-PERFECT"
+                    acoustics.replayGainMode == ReplayGainMode.OFF ->
+                        "OFF"
+                    acoustics.replayGainAppliedDb != null ->
+                        String.format(java.util.Locale.US, "%+.1f dB APPLIED", acoustics.replayGainAppliedDb)
+                    else ->
+                        "${acoustics.replayGainMode.label.uppercase()} · NO TAG"
+                }
+                Text(
+                    text = rgStatusText,
+                    style = typo.monoMicro,
+                    color = if (acoustics.replayGainAppliedDb != null && !acoustics.usbBitPerfectActive) colors.primary else colors.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ReplayGainMode.entries.forEach { mode ->
+                    StudioStampToggle(
+                        label = mode.label.uppercase(),
+                        active = acoustics.replayGainMode == mode,
+                        onClick = { onSelectReplayGainMode(mode) }
                     )
                 }
             }
@@ -697,7 +739,7 @@ private fun StudioStampToggle(
                 if (active) Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                 else Modifier
             )
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
         Text(

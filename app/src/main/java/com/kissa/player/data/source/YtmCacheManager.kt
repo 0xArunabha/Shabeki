@@ -124,6 +124,7 @@ class YtmCacheManager(
             token.call?.cancel()
             token.job?.cancel()
             File(cacheDir, "$videoId.part").delete()
+            File(cacheDir, "${safeFileKey(videoId)}.part").delete()
             true
         } else {
             false
@@ -134,23 +135,72 @@ class YtmCacheManager(
         downloadTrackWithResult(track) is DownloadResult.Success
 
     suspend fun downloadTrackWithResult(track: Track): DownloadResult = withContext(Dispatchers.IO) {
-        val videoId = track.ytmVideoId ?: return@withContext DownloadResult.Failed("Missing video ID")
-        if (getCachedFile(videoId) != null) return@withContext DownloadResult.Success
+        val cacheKey = track.offlineCacheKey ?: return@withContext DownloadResult.Failed("Missing download key")
+        val isYtm = !track.ytmVideoId.isNullOrBlank()
+        if (getCachedFile(cacheKey) != null) return@withContext DownloadResult.Success
 
         val myToken = DownloadToken(coroutineContext[Job])
         val shouldStart = downloadMutex.withLock {
-            if (activeTokens.containsKey(videoId)) {
+            if (activeTokens.containsKey(cacheKey)) {
                 false
             } else {
-                activeTokens[videoId] = myToken
-                _downloadingIds.update { it + videoId }
+                activeTokens[cacheKey] = myToken
+                _downloadingIds.update { it + cacheKey }
                 true
             }
         }
         if (!shouldStart) return@withContext DownloadResult.Failed("Already downloading")
 
-        val partFile = File(cacheDir, "$videoId.part")
+        val safeKey = safeFileKey(cacheKey)
+        val partFile = File(cacheDir, "$safeKey.part")
         try {
+            if (!isYtm) {
+                val url = track.mediaUri.takeIf { it.startsWith("http", true) }
+                    ?: return@withContext DownloadResult.Failed("Unsupported offline URI")
+                val ext = url.substringAfterLast('.').substringBefore('?').lowercase()
+                    .takeIf { it in setOf("flac", "mp3", "m4a", "ogg", "opus", "wav", "aac") }
+                    ?: "audio"
+                val finalFile = File(cacheDir, "$safeKey.$ext")
+                partFile.delete()
+                val written = downloadSingleGet(
+                    client = downloadClient,
+                    token = myToken,
+                    url = url,
+                    userAgent = SHABEKI_USER_AGENT,
+                    partFile = partFile
+                )
+                if (myToken.cancelled) {
+                    partFile.delete()
+                    return@withContext DownloadResult.Cancelled
+                }
+                if (written <= MIN_VALID_BYTES) {
+                    partFile.delete()
+                    return@withContext DownloadResult.Failed("Incomplete audio download")
+                }
+                if (finalFile.exists()) finalFile.delete()
+                if (!partFile.renameTo(finalFile)) {
+                    partFile.copyTo(finalFile, overwrite = true)
+                    partFile.delete()
+                }
+                val now = System.currentTimeMillis()
+                dao.upsertCached(
+                    CachedYtmAudioEntity(
+                        videoId = cacheKey,
+                        trackId = track.id,
+                        title = track.title.ifBlank { cacheKey },
+                        artist = track.artist.ifBlank { track.sourceType.badge },
+                        localFilePath = finalFile.absolutePath,
+                        fileSizeBytes = finalFile.length(),
+                        codecLabel = track.codecLabel.ifBlank { ext.uppercase() },
+                        cachedAtMs = now,
+                        lastAccessedMs = now
+                    )
+                )
+                evictIfOverLimit(excludeVideoId = cacheKey)
+                return@withContext DownloadResult.Success
+            }
+
+            val videoId = track.ytmVideoId!!
             var forceRefresh = false
             var attempts = 0
             while (true) {
@@ -230,10 +280,10 @@ class YtmCacheManager(
             withContext(NonCancellable) {
                 myToken.call = null
                 val stillOwnsOrIdle = downloadMutex.withLock {
-                    val current = activeTokens[videoId]
+                    val current = activeTokens[cacheKey]
                     if (current === myToken) {
-                        activeTokens.remove(videoId)
-                        _downloadingIds.update { it - videoId }
+                        activeTokens.remove(cacheKey)
+                        _downloadingIds.update { it - cacheKey }
                         true
                     } else {
                         current == null
@@ -248,11 +298,18 @@ class YtmCacheManager(
 
     suspend fun removeCachedTrack(videoId: String) = withContext(Dispatchers.IO) {
         dao.getByVideoId(videoId)?.let { File(it.localFilePath).delete() }
+        val safeKey = safeFileKey(videoId)
         File(cacheDir, "$videoId.m4a").delete()
         File(cacheDir, "$videoId.webm").delete()
         File(cacheDir, "$videoId.part").delete()
+        listOf("flac", "mp3", "m4a", "ogg", "opus", "wav", "aac", "audio", "part").forEach { ext ->
+            File(cacheDir, "$safeKey.$ext").delete()
+        }
         dao.deleteByVideoId(videoId)
     }
+
+    private fun safeFileKey(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         cacheDir.listFiles()?.forEach { it.delete() }

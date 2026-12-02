@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.BookChapter
 import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.CacheSummary
 import com.kissa.player.data.model.CachedTrackInfo
 import com.kissa.player.data.model.CrateFilter
@@ -14,12 +15,15 @@ import com.kissa.player.data.model.DostoyDestination
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.NavidromeConfig
+import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PlatterDeckMode
-import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
+import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.DictionaryResult
+import com.kissa.player.data.source.OpdsBooksProvider
 
 data class KissaUiState(
     val activeRoom: ShabekiRoom = ShabekiRoom.MUSIC,
@@ -44,12 +48,21 @@ data class KissaUiState(
     val ytmResults: List<Track> = emptyList(),
     val archiveOrgResults: List<Track> = emptyList(),
     val radioStations: List<Track> = emptyList(),
+    val radioBrowserResults: List<Track> = emptyList(),
+    val navidromeResults: List<Track> = emptyList(),
     val featuredHiResTracks: List<Track> = emptyList(),
     val isLoadingFeaturedHiRes: Boolean = false,
     val isSearchingYtm: Boolean = false,
     val isSearchingArchiveOrg: Boolean = false,
+    val isSearchingRadio: Boolean = false,
+    val isSearchingNavidrome: Boolean = false,
+    val radioSearchError: String? = null,
+    val navidromeError: String? = null,
+    val navidromeStatusMessage: String? = null,
     val hasAudioPermission: Boolean = false,
     val lyrics: List<LyricLine> = emptyList(),
+    val lyricsSynced: Boolean = false,
+    val lyricsSourceLabel: String = "",
     val isLoadingLyrics: Boolean = false,
     val lyricOffsetMs: Long = 0L,
     val showLinerNotesSheet: Boolean = false,
@@ -63,8 +76,13 @@ data class KissaUiState(
     val cachedTracks: List<CachedTrackInfo> = emptyList(),
     val playlistSyncProgress: Map<String, Pair<Int, Int>> = emptyMap(),
     val cacheSummary: CacheSummary = CacheSummary(),
+    val streamCacheUsedBytes: Long = 0L,
+    val streamCacheLimitMb: Int = 512,
     val crossfadeSeconds: Int = 0,
     val playlistPickerTrack: Track? = null,
+    // Sources configuration
+    val opdsFeeds: List<OpdsFeedConfig> = OpdsBooksProvider.DEFAULT_PRESET_FEEDS,
+    val navidromeConfig: NavidromeConfig = NavidromeConfig(),
     // Dostoy Reading Room (Audiobooks + E-Books)
     val modernEssentialBooks: List<BookItem> = emptyList(),
     val featuredAudiobooks: List<BookItem> = emptyList(),
@@ -72,9 +90,13 @@ data class KissaUiState(
     val isLoadingFeaturedBooks: Boolean = false,
     val bookSearchQuery: String = "",
     val bookSearchFilter: DostoyCatalogFilter = DostoyCatalogFilter.ALL,
+    val bookSearchLanguage: BookLanguageFilter = BookLanguageFilter.ALL,
     val bookSearchResults: List<BookItem> = emptyList(),
     val modernSearchResults: List<BookItem> = emptyList(),
     val isSearchingBooks: Boolean = false,
+    val bookSearchHasMore: Boolean = false,
+    val isLoadingMoreBooks: Boolean = false,
+    val bookSearchErrors: List<String> = emptyList(),
     val selectedBookForDetail: BookItem? = null,
     val isLoadingBookForDetail: Boolean = false,
     val cachedBooksBytes: Long = 0L,

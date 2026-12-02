@@ -28,22 +28,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.ui.components.KissaLedgerDivider
@@ -54,10 +54,14 @@ import com.kissa.player.ui.theme.LocalKissaTypography
 internal fun DostoyCatalogScreen(
     query: String,
     filter: DostoyCatalogFilter,
+    language: BookLanguageFilter = BookLanguageFilter.ALL,
     modernBooks: List<BookItem>,
     results: List<BookItem>,
     modernResults: List<BookItem>,
     isSearching: Boolean,
+    hasMore: Boolean = false,
+    isLoadingMore: Boolean = false,
+    sourceErrors: List<String> = emptyList(),
     savedBookIds: Set<String>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
@@ -65,11 +69,14 @@ internal fun DostoyCatalogScreen(
     measuredWpm: Int = 220,
     onQueryChange: (String) -> Unit,
     onSelectFilter: (DostoyCatalogFilter) -> Unit,
+    onSelectLanguage: (BookLanguageFilter) -> Unit = {},
     onSubmitSearch: () -> Unit,
+    onLoadMore: () -> Unit = {},
     onSelectTopic: (String, DostoyCatalogFilter) -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
+    onOpenSourcesSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -87,13 +94,35 @@ internal fun DostoyCatalogScreen(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Catalog",
+                    style = typo.crateDisplay,
+                    color = colors.onSurface
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Manage OPDS catalogs") {
+                            onOpenSourcesSettings()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "OPDS FEEDS",
+                        style = typo.uiMicro,
+                        color = colors.primary
+                    )
+                }
+            }
             Text(
-                text = "Catalog",
-                style = typo.crateDisplay,
-                color = colors.onSurface
-            )
-            Text(
-                text = "Find e-books, audiobooks & modern titles",
+                text = "Gutendex, LibriVox, Archive, OPDS & Open Library",
                 style = typo.body,
                 color = colors.onSurfaceVariant
             )
@@ -204,6 +233,47 @@ internal fun DostoyCatalogScreen(
             }
         }
 
+        Spacer(Modifier.height(6.dp))
+
+        // Language Filter Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            BookLanguageFilter.entries.forEach { lang ->
+                val selected = lang == language
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) colors.primary else colors.surfaceContainerLow)
+                        .border(
+                            1.dp,
+                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
+                            CircleShape
+                        )
+                        .clickable(
+                            role = Role.RadioButton,
+                            onClickLabel = "Filter language ${lang.label}"
+                        ) { onSelectLanguage(lang) }
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = lang.label,
+                        style = typo.bodyMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
 
         LazyColumn(
@@ -288,82 +358,138 @@ internal fun DostoyCatalogScreen(
                 }
             } else if (isSearching) {
                 item {
-                    DostoyLoadingStrip("Querying Archive & Open Library for \"$trimmed\"...")
+                    DostoyLoadingStrip("Querying Gutendex, LibriVox, Archive, OPDS & Open Library for \"$trimmed\"...")
                 }
-            } else if (results.isEmpty() && modernResults.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.surfaceContainerLow)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "No Archive or Open Library editions matched \"$trimmed\".",
-                            style = typo.body,
-                            color = colors.onSurfaceVariant
-                        )
-                        Box(
+            } else {
+                if (sourceErrors.isNotEmpty()) {
+                    item(key = "cat_errors") {
+                        Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.primary)
-                                .clickable(onClick = onSubmitSearch)
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceContainerLow)
+                                .border(1.dp, colors.error.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("RETRY SEARCH", style = typo.uiMicro, color = colors.onPrimary)
+                            Text("SOURCE NOTICE", style = typo.uiMicro, color = colors.error)
+                            sourceErrors.forEach { msg ->
+                                Text(
+                                    text = msg,
+                                    style = typo.body.copy(fontSize = 12.sp),
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                if (results.isNotEmpty()) {
+                if (results.isEmpty() && modernResults.isEmpty()) {
                     item {
-                        Text(
-                            text = if (filter == DostoyCatalogFilter.AUDIOBOOK) {
-                                "ARCHIVE EDITIONS (${results.size})"
-                            } else {
-                                "PLAYABLE & READABLE (${results.size})"
-                            },
-                            style = typo.uiMicro,
-                            color = colors.primary
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceContainerLow)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "No editions matched \"$trimmed\" (${language.label}).",
+                                style = typo.body,
+                                color = colors.onSurfaceVariant
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.primary)
+                                    .clickable(onClick = onSubmitSearch)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text("RETRY SEARCH", style = typo.uiMicro, color = colors.onPrimary)
+                            }
+                        }
                     }
-                    items(results, key = { "cat_bk_${it.id}" }) { book ->
-                        DostoyBookLedgerRow(
-                            book = book,
-                            progress = bookProgressMap[book.id],
-                            isSaved = book.id in savedBookIds,
-                            isOffline = book.id in offlineBookIds,
-                            isDownloading = book.id in downloadingBookIds,
-                            measuredWpm = measuredWpm,
-                            onOpenDetail = { onOpenBookDetail(book) },
-                            onToggleSave = { onToggleSaveBook(book) },
-                            onToggleOffline = { onToggleOfflineBook(book) }
-                        )
+                } else {
+                    if (results.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = if (filter == DostoyCatalogFilter.AUDIOBOOK) {
+                                    "AUDIOBOOK EDITIONS (${results.size})"
+                                } else {
+                                    "READABLE & PLAYABLE (${results.size})"
+                                },
+                                style = typo.uiMicro,
+                                color = colors.primary
+                            )
+                        }
+                        items(results, key = { "cat_bk_${it.id}" }) { book ->
+                            DostoyBookLedgerRow(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isSaved = book.id in savedBookIds,
+                                isOffline = book.id in offlineBookIds,
+                                isDownloading = book.id in downloadingBookIds,
+                                measuredWpm = measuredWpm,
+                                onOpenDetail = { onOpenBookDetail(book) },
+                                onToggleSave = { onToggleSaveBook(book) },
+                                onToggleOffline = { onToggleOfflineBook(book) }
+                            )
+                        }
                     }
-                }
-                if (modernResults.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(if (results.isNotEmpty()) 6.dp else 0.dp))
-                        Text(
-                            text = "MODERN & LIBRARY CATALOG (${modernResults.size})",
-                            style = typo.uiMicro,
-                            color = colors.outline
-                        )
+                    if (modernResults.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(if (results.isNotEmpty()) 6.dp else 0.dp))
+                            Text(
+                                text = "MODERN & LIBRARY CATALOG (${modernResults.size})",
+                                style = typo.uiMicro,
+                                color = colors.outline
+                            )
+                        }
+                        items(modernResults, key = { "cat_mod_${it.id}" }) { book ->
+                            DostoyBookLedgerRow(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isSaved = book.id in savedBookIds,
+                                isOffline = book.id in offlineBookIds,
+                                isDownloading = book.id in downloadingBookIds,
+                                measuredWpm = measuredWpm,
+                                onOpenDetail = { onOpenBookDetail(book) },
+                                onToggleSave = { onToggleSaveBook(book) },
+                                onToggleOffline = null
+                            )
+                        }
                     }
-                    items(modernResults, key = { "cat_mod_${it.id}" }) { book ->
-                        DostoyBookLedgerRow(
-                            book = book,
-                            progress = bookProgressMap[book.id],
-                            isSaved = book.id in savedBookIds,
-                            isOffline = book.id in offlineBookIds,
-                            isDownloading = book.id in downloadingBookIds,
-                            measuredWpm = measuredWpm,
-                            onOpenDetail = { onOpenBookDetail(book) },
-                            onToggleSave = { onToggleSaveBook(book) },
-                            onToggleOffline = null
-                        )
+                    if (hasMore) {
+                        item(key = "cat_load_more") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.primaryContainer)
+                                    .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .clickable(
+                                        enabled = !isLoadingMore,
+                                        role = Role.Button,
+                                        onClickLabel = "Load more books"
+                                    ) { onLoadMore() }
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isLoadingMore) {
+                                    CircularProgressIndicator(
+                                        color = colors.primary,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("LOADING MORE...", style = typo.uiMicro, color = colors.primary)
+                                } else {
+                                    Text("LOAD MORE RESULTS", style = typo.uiMicro, color = colors.primary)
+                                }
+                            }
+                        }
                     }
                 }
             }

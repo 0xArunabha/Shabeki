@@ -241,6 +241,7 @@ fun CrateScreen(
                     SourceType.LOCAL -> track.folderName.ifBlank { "Device Audio" }
                     SourceType.YTM -> "YT Music Saved"
                     SourceType.ARCHIVE_ORG -> "Hi-Res Archive FLAC"
+                    SourceType.NAVIDROME -> "Navidrome Server"
                     SourceType.RADIO -> "Lossless FLAC Radio"
                     SourceType.AUDIOBOOK -> "Audiobooks"
                 }

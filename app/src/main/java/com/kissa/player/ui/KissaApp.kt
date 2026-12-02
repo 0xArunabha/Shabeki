@@ -93,7 +93,7 @@ import com.kissa.player.ui.components.LinerNotesSheet
 import com.kissa.player.ui.components.MiniPlatterStrip
 import com.kissa.player.ui.components.ShabekiMasthead
 import com.kissa.player.ui.screens.AudiobookDeckSheet
-import com.kissa.player.ui.screens.BookEditionSheet
+import com.kissa.player.ui.screens.BookDetailPage
 import com.kissa.player.ui.screens.BookReaderScreen
 import com.kissa.player.ui.screens.CrateScreen
 import com.kissa.player.ui.screens.DostoyRoomShell
@@ -335,6 +335,16 @@ fun KissaApp(
             }
         }
 
+        BackHandler(
+            enabled = uiState.selectedBookForDetail != null &&
+                uiState.activeReadingBook == null &&
+                !uiState.isPlatterExpanded &&
+                !uiState.isSettingsOpen &&
+                !uiState.isAudiobookDeckExpanded
+        ) {
+            viewModel.dismissBookDetail()
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -343,7 +353,8 @@ fun KissaApp(
             val hasFullScreenOverlay = uiState.isSettingsOpen ||
                 uiState.isPlatterExpanded ||
                 uiState.activeReadingBook != null ||
-                uiState.isAudiobookDeckExpanded
+                uiState.isAudiobookDeckExpanded ||
+                uiState.selectedBookForDetail != null
             // Dual-room Shabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
             Column(
                 modifier = Modifier
@@ -380,9 +391,13 @@ fun KissaApp(
                                 isLoadingFeaturedBooks = uiState.isLoadingFeaturedBooks,
                                 bookSearchQuery = uiState.bookSearchQuery,
                                 bookSearchFilter = uiState.bookSearchFilter,
+                                bookSearchLanguage = uiState.bookSearchLanguage,
                                 bookSearchResults = uiState.bookSearchResults,
                                 modernSearchResults = uiState.modernSearchResults,
                                 isSearchingBooks = uiState.isSearchingBooks,
+                                bookSearchHasMore = uiState.bookSearchHasMore,
+                                isLoadingMoreBooks = uiState.isLoadingMoreBooks,
+                                bookSearchErrors = uiState.bookSearchErrors,
                                 savedBooks = savedBooks,
                                 bookProgressMap = bookProgressMap,
                                 offlineBookIds = offlineBookIds,
@@ -391,7 +406,9 @@ fun KissaApp(
                                 onSelectDestination = viewModel::selectDostoyTab,
                                 onQueryChange = viewModel::updateBookSearchQuery,
                                 onSelectCatalogFilter = viewModel::setBookSearchFilter,
+                                onSelectCatalogLanguage = viewModel::setBookSearchLanguage,
                                 onSubmitBookSearch = { viewModel.searchBooks() },
+                                onLoadMoreBooks = viewModel::loadMoreBooks,
                                 onSelectQuickTopic = viewModel::searchBooksQuickTopic,
                                 onImportLocalBook = {
                                     importLocalBookLauncher.launch(
@@ -406,7 +423,8 @@ fun KissaApp(
                                 onOpenBookDetail = viewModel::openBookDetail,
                                 onResumeBook = viewModel::resumeBook,
                                 onToggleSaveBook = viewModel::toggleSaveBook,
-                                onToggleOfflineBook = viewModel::toggleOfflineBook
+                                onToggleOfflineBook = viewModel::toggleOfflineBook,
+                                onOpenSourcesSettings = { viewModel.openSettings(SettingsSection.SOURCES) }
                             )
                         } else {
                             when (uiState.currentTab) {
@@ -453,6 +471,13 @@ fun KissaApp(
                             archiveOrgResults = uiState.archiveOrgResults,
                             isSearchingArchiveOrg = uiState.isSearchingArchiveOrg,
                             radioStations = uiState.radioStations,
+                            radioBrowserResults = uiState.radioBrowserResults,
+                            navidromeResults = uiState.navidromeResults,
+                            isSearchingRadio = uiState.isSearchingRadio,
+                            isSearchingNavidrome = uiState.isSearchingNavidrome,
+                            radioSearchError = uiState.radioSearchError,
+                            navidromeError = uiState.navidromeError,
+                            navidromeConfigured = uiState.navidromeConfig.isConfigured && uiState.navidromeConfig.enabled,
                             activeTrackId = playback.currentTrack?.id,
                             isDarkSurface = colors.isDark,
                             resolveCoverResId = viewModel::resolveCoverResId,
@@ -474,9 +499,17 @@ fun KissaApp(
                             },
                             onSaveHiResTrack = viewModel::saveHiResTrackOnly,
                             onRemoveSavedHiResTrack = viewModel::removeSavedHiResTrack,
-                            onPlayRadioStation = { station ->
-                                viewModel.playTrack(station, uiState.radioStations, openPlatterAfter = false)
+                            onDownloadAlbum = { syncKey, tracks, label ->
+                                viewModel.toggleOfflineCollection(syncKey, tracks, label)
                             },
+                            onPlayRadioStation = { station ->
+                                viewModel.playTrack(
+                                    station,
+                                    (uiState.radioStations + uiState.radioBrowserResults).distinctBy { it.id },
+                                    openPlatterAfter = false
+                                )
+                            },
+                            onOpenSourcesSettings = { viewModel.openSettings(SettingsSection.SOURCES) },
                             favoriteIds = uiState.favoriteIds,
                             cachedVideoIds = uiState.cachedVideoIds,
                             downloadingVideoIds = uiState.downloadingVideoIds,
@@ -708,11 +741,17 @@ fun KissaApp(
                     dailyReadingStats = dailyReadingStats,
                     audiobookSpeed = audiobookSpeed,
                     savedBookCount = savedBooks.size,
+                    opdsFeeds = uiState.opdsFeeds,
+                    navidromeConfig = uiState.navidromeConfig,
+                    navidromeStatusMessage = uiState.navidromeStatusMessage,
+                    streamCacheLimitMb = uiState.streamCacheLimitMb,
+                    streamCacheUsedBytes = uiState.streamCacheUsedBytes,
                     onSelectSection = viewModel::setSettingsSection,
                     onClose = viewModel::closeSettings,
                     onSelectSurfaceMode = viewModel::setSurfaceMode,
                     onToggleEq = viewModel::setEqEnabled,
                     onToggleUsbBitPerfect = viewModel::setUsbBitPerfectEnabled,
+                    onSelectReplayGainMode = viewModel::setReplayGainMode,
                     onBandLevelChange = viewModel::setBandLevel,
                     onApplyPreset = viewModel::applyEqPreset,
                     onBassBoostChange = viewModel::setBassBoost,
@@ -725,6 +764,13 @@ fun KissaApp(
                     onRemoveCachedTrack = viewModel::removeCachedYtmTrack,
                     onClearYtmCache = viewModel::clearYtmCache,
                     onClearBookCache = viewModel::clearBookCache,
+                    onSetStreamCacheLimitMb = viewModel::setStreamCacheLimitMb,
+                    onClearStreamCache = viewModel::clearStreamCache,
+                    onAddOpdsFeed = viewModel::addOpdsFeed,
+                    onToggleOpdsFeed = viewModel::toggleOpdsFeed,
+                    onRemoveOpdsFeed = viewModel::removeOpdsFeed,
+                    onSaveNavidrome = viewModel::saveNavidromeConfig,
+                    onTestNavidrome = viewModel::testNavidromeConnection,
                     onExportBackup = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
                         exportBackupLauncher.launch("shabeki-backup-$stamp.json")
@@ -747,7 +793,7 @@ fun KissaApp(
             ) {
                 val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 val activeTrack = playback.currentTrack
-                val activeVid = activeTrack?.ytmVideoId
+                val activeCacheKey = activeTrack?.offlineCacheKey
                 PlatterScreen(
                     playback = playback.copy(positionMs = positionMs),
                     deckMode = uiState.deckMode,
@@ -771,8 +817,8 @@ fun KissaApp(
                     onDismissBanner = viewModel::dismissBanner,
                     onClosePlatter = viewModel::closePlatter,
                     isFavorite = activeTrack != null && activeTrack.id in uiState.favoriteIds,
-                    isCachedOffline = activeVid != null && activeVid in uiState.cachedVideoIds,
-                    isDownloadingOffline = activeVid != null && activeVid in uiState.downloadingVideoIds,
+                    isCachedOffline = activeCacheKey != null && activeCacheKey in uiState.cachedVideoIds,
+                    isDownloadingOffline = activeCacheKey != null && activeCacheKey in uiState.downloadingVideoIds,
                     sleepTimerOption = sleepTimerOption,
                     sleepRemainingSec = sleepRemainingSec,
                     onSetSleepTimer = viewModel::setSleepTimer,
@@ -781,7 +827,7 @@ fun KissaApp(
                     onOpenQueue = { viewModel.setLinerNotesVisible(true, initialTab = 2) },
                     onToggleFavorite = { activeTrack?.id?.let(viewModel::toggleFavorite) },
                     onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
-                    onToggleOffline = activeTrack?.takeIf { it.sourceType == SourceType.YTM }?.let { t ->
+                    onToggleOffline = activeTrack?.takeIf { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO }?.let { t ->
                         { viewModel.toggleOfflineYtmTrack(t) }
                     }
                 )
@@ -843,10 +889,12 @@ fun KissaApp(
             if (uiState.showLinerNotesSheet) {
                 val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 val activeTrack = playback.currentTrack
-                val activeVid = activeTrack?.ytmVideoId
+                val activeCacheKey = activeTrack?.offlineCacheKey
                 LinerNotesSheet(
                     track = activeTrack,
                     lyrics = uiState.lyrics,
+                    lyricsSynced = uiState.lyricsSynced,
+                    lyricsSourceLabel = uiState.lyricsSourceLabel,
                     isLoadingLyrics = uiState.isLoadingLyrics,
                     positionMs = positionMs,
                     lyricOffsetMs = uiState.lyricOffsetMs,
@@ -855,12 +903,12 @@ fun KissaApp(
                     shuffleEnabled = playback.shuffleEnabled,
                     repeatMode = playback.repeatMode,
                     repeatOne = playback.repeatOne,
-                    isCachedOffline = activeVid != null && activeVid in uiState.cachedVideoIds,
-                    isDownloadingOffline = activeVid != null && activeVid in uiState.downloadingVideoIds,
+                    isCachedOffline = activeCacheKey != null && activeCacheKey in uiState.cachedVideoIds,
+                    isDownloadingOffline = activeCacheKey != null && activeCacheKey in uiState.downloadingVideoIds,
                     onToggleShuffle = viewModel::toggleShuffle,
                     onToggleRepeatOne = viewModel::toggleRepeatOne,
                     onAddToPlaylist = activeTrack?.let { t -> { viewModel.requestAddToPlaylist(t) } },
-                    onToggleOffline = activeTrack?.takeIf { it.sourceType == SourceType.YTM }?.let { t ->
+                    onToggleOffline = activeTrack?.takeIf { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO }?.let { t ->
                         { viewModel.toggleOfflineYtmTrack(t) }
                     },
                     onSeekToMs = viewModel::seekTo,
@@ -884,7 +932,7 @@ fun KissaApp(
             }
 
             uiState.selectedBookForDetail?.let { detailBook ->
-                BookEditionSheet(
+                BookDetailPage(
                     book = detailBook,
                     progress = bookProgressMap[detailBook.id],
                     isSaved = savedBooks.any { it.id == detailBook.id },
@@ -892,6 +940,9 @@ fun KissaApp(
                     isDownloading = detailBook.id in downloadingBookIds,
                     isLoadingBook = uiState.isLoadingBookForDetail,
                     measuredWpm = measuredWpm,
+                    onSelectEdition = { edition ->
+                        viewModel.selectBookEdition(detailBook, edition)
+                    },
                     onReadEbook = { book ->
                         viewModel.openEbookInReader(book)
                     },
@@ -927,7 +978,7 @@ fun KissaApp(
                     onToggleSave = viewModel::toggleSaveBook,
                     onToggleOffline = viewModel::toggleOfflineBook,
                     onToggleFinished = viewModel::setBookFinished,
-                    onDismiss = viewModel::dismissBookDetail
+                    onBack = viewModel::dismissBookDetail
                 )
             }
         }

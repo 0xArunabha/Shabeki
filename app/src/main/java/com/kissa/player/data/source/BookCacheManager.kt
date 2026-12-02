@@ -159,7 +159,15 @@ class BookCacheManager(
 
         val file = cacheEbookIfNeeded(book)
             ?: error("Unable to open book file.")
-        return@withContext if (book.sourceFormat.equals("EPUB", true) || file.extension.equals("epub", true)) {
+        val isZipEpub = FileInputStream(file).use { inp ->
+            val hdr = ByteArray(4)
+            inp.read(hdr) >= 4 &&
+                hdr[0] == 0x50.toByte() &&
+                hdr[1] == 0x4B.toByte() &&
+                hdr[2] == 0x03.toByte() &&
+                hdr[3] == 0x04.toByte()
+        }
+        return@withContext if (isZipEpub || book.sourceFormat.equals("EPUB", true) || file.extension.equals("epub", true)) {
             FileInputStream(file).use { inp ->
                 EpubTextParser.parseEpub(inp, book.title, extractor)
             }
@@ -366,7 +374,7 @@ class BookCacheManager(
         val tmp = File(dest.parentFile, "${dest.name}.part")
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "ShabekiPlayer/1.0.0")
+            .header("User-Agent", SHABEKI_USER_AGENT)
             .build()
         downloadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")

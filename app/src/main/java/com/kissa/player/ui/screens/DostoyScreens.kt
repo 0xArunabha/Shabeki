@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
@@ -63,9 +64,13 @@ fun DostoyRoomShell(
     isLoadingFeaturedBooks: Boolean,
     bookSearchQuery: String,
     bookSearchFilter: DostoyCatalogFilter,
+    bookSearchLanguage: BookLanguageFilter = BookLanguageFilter.ALL,
     bookSearchResults: List<BookItem>,
     modernSearchResults: List<BookItem>,
     isSearchingBooks: Boolean,
+    bookSearchHasMore: Boolean = false,
+    isLoadingMoreBooks: Boolean = false,
+    bookSearchErrors: List<String> = emptyList(),
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
@@ -74,13 +79,16 @@ fun DostoyRoomShell(
     onSelectDestination: (DostoyDestination) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectCatalogFilter: (DostoyCatalogFilter) -> Unit,
+    onSelectCatalogLanguage: (BookLanguageFilter) -> Unit = {},
     onSubmitBookSearch: () -> Unit,
+    onLoadMoreBooks: () -> Unit = {},
     onSelectQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
+    onOpenSourcesSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
@@ -111,10 +119,14 @@ fun DostoyRoomShell(
         DostoyDestination.CATALOG -> DostoyCatalogScreen(
             query = bookSearchQuery,
             filter = bookSearchFilter,
+            language = bookSearchLanguage,
             modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
             results = remember(bookSearchResults, savedById) { bookSearchResults.hydrateWith(savedById) },
             modernResults = remember(modernSearchResults, savedById) { modernSearchResults.hydrateWith(savedById) },
             isSearching = isSearchingBooks,
+            hasMore = bookSearchHasMore,
+            isLoadingMore = isLoadingMoreBooks,
+            sourceErrors = bookSearchErrors,
             savedBookIds = savedBooks.mapTo(HashSet()) { it.id },
             bookProgressMap = bookProgressMap,
             offlineBookIds = offlineBookIds,
@@ -122,11 +134,14 @@ fun DostoyRoomShell(
             measuredWpm = measuredWpm,
             onQueryChange = onQueryChange,
             onSelectFilter = onSelectCatalogFilter,
+            onSelectLanguage = onSelectCatalogLanguage,
             onSubmitSearch = onSubmitBookSearch,
+            onLoadMore = onLoadMoreBooks,
             onSelectTopic = onSelectQuickTopic,
             onOpenBookDetail = onOpenBookDetail,
             onToggleSaveBook = onToggleSaveBook,
             onToggleOfflineBook = onToggleOfflineBook,
+            onOpenSourcesSettings = onOpenSourcesSettings,
             modifier = modifier
         )
 

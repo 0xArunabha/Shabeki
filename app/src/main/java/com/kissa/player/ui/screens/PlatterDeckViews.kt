@@ -290,9 +290,15 @@ internal fun MonolithSleeveDeck(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    val activeLine = remember(lyrics, positionMs) {
-        if (lyrics.isEmpty()) null
-        else lyrics.lastOrNull { it.timeMs <= positionMs } ?: lyrics.first()
+    val isUnsyncedOnly = remember(lyrics) {
+        lyrics.isNotEmpty() && lyrics.none { it.timeMs >= 0L }
+    }
+    val activeLine = remember(lyrics, positionMs, isUnsyncedOnly) {
+        when {
+            lyrics.isEmpty() -> null
+            isUnsyncedOnly -> lyrics.firstOrNull()
+            else -> lyrics.lastOrNull { it.timeMs >= 0L && it.timeMs <= positionMs } ?: lyrics.first()
+        }
     }
 
     Column(
@@ -388,7 +394,7 @@ internal fun MonolithSleeveDeck(
                 .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             Text(
-                text = "SLEEVE LYRICS",
+                text = if (isUnsyncedOnly) "SLEEVE LYRICS · NOT SYNCED" else "SLEEVE LYRICS",
                 style = typo.uiMicro,
                 color = colors.primary
             )
