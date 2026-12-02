@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -131,6 +132,8 @@ fun CrateScreen(
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
+    onSharePlaylist: (KissaPlaylist) -> Unit = {},
+    onImportPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -664,26 +667,56 @@ fun CrateScreen(
 
                 if (crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill == null) {
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.primary)
-                            .clickable { showCreatePlaylistDialog = true }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "New playlist",
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "NEW PLAYLIST",
-                            style = typo.uiMicro,
-                            color = colors.onPrimary,
-                            maxLines = 1
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surfaceContainer)
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button, onClickLabel = "Import shared playlist file") {
+                                    onImportPlaylist()
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FileDownload,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "IMPORT",
+                                style = typo.uiMicro,
+                                color = colors.primary,
+                                maxLines = 1
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.primary)
+                                .clickable { showCreatePlaylistDialog = true }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "New playlist",
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "NEW PLAYLIST",
+                                style = typo.uiMicro,
+                                color = colors.onPrimary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 } else if (visibleTracksForSummary.isNotEmpty()) {
                     Row(
@@ -912,6 +945,7 @@ fun CrateScreen(
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
                     onShareTrackCard = onShareTrackCard,
+                    onSharePlaylist = onSharePlaylist,
                     modifier = Modifier.weight(1f)
                 )
             }

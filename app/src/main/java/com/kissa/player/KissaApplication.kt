@@ -19,7 +19,11 @@ import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.BookCacheManager
+import com.kissa.player.data.source.CacheCategory
+import com.kissa.player.data.source.CacheEntryRecord
+import com.kissa.player.data.source.CrashReporter
 import com.kissa.player.data.source.DictionaryProvider
+import com.kissa.player.data.source.DownloadNetworkPolicy
 import com.kissa.player.data.source.GutendexProvider
 import com.kissa.player.data.source.LibriVoxProvider
 import com.kissa.player.data.source.LocalAudioCoverFetcher
@@ -30,6 +34,7 @@ import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.RadioBrowserProvider
 import com.kissa.player.data.source.ScrobbleClient
+import com.kissa.player.data.source.UnifiedCacheManager
 import com.kissa.player.data.source.YouTubeMusicProvider
 import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +43,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
@@ -49,6 +57,7 @@ class KissaApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         container = AppContainer(this)
     }
 
@@ -63,7 +72,7 @@ class KissaApplication : Application(), ImageLoaderFactory {
     }
 }
 
-class AppContainer(app: Application) {
+class AppContainer(private val app: Application) {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(Dispatcher().apply {
             maxRequests = 32
@@ -74,6 +83,7 @@ class AppContainer(app: Application) {
         .build()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cacheTrimMutex = Mutex()
 
     @Volatile
     var currentOpdsFeeds: List<OpdsFeedConfig> = OpdsBooksProvider.DEFAULT_PRESET_FEEDS
@@ -86,6 +96,14 @@ class AppContainer(app: Application) {
     @Volatile
     var currentStreamCacheLimitMb: Int = 512
         private set
+
+    @Volatile
+    var currentWifiOnlyDownloads: Boolean = true
+        private set
+
+    private val downloadGate: () -> String? = {
+        DownloadNetworkPolicy.checkContextAllowance(app, currentWifiOnlyDownloads).blockReason
+    }
 
     val localProvider = LocalMediaProvider(app)
     val ytmProvider = YouTubeMusicProvider(httpClient)
@@ -101,8 +119,24 @@ class AppContainer(app: Application) {
     val radioProvider = LosslessRadioProvider(httpClient)
     val scrobbleClient = ScrobbleClient(httpClient)
     val database = KissaDatabase.get(app)
-    val ytmCacheManager = YtmCacheManager(app, ytmProvider, httpClient, database.cachedYtmAudioDao())
-    val bookCacheManager = BookCacheManager(app, httpClient)
+    val ytmCacheManager: YtmCacheManager = YtmCacheManager(
+        context = app,
+        ytmProvider = ytmProvider,
+        httpClient = httpClient,
+        dao = database.cachedYtmAudioDao(),
+        canDownloadNow = downloadGate,
+        onCacheMutated = { protectedKey ->
+            enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
+        }
+    )
+    val bookCacheManager: BookCacheManager = BookCacheManager(
+        context = app,
+        httpClient = httpClient,
+        canDownloadNow = downloadGate,
+        onCacheMutated = { protectedKey ->
+            enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
+        }
+    )
     val repository = KissaRepository(
         app,
         localProvider,
@@ -146,7 +180,16 @@ class AppContainer(app: Application) {
             repository.replayGainModeFlow.collect { mode -> acousticsEngine.setReplayGainMode(mode) }
         }
         appScope.launch {
-            repository.streamCacheLimitMbFlow.collect { limitMb -> currentStreamCacheLimitMb = limitMb }
+            repository.streamCacheLimitMbFlow.collect { limitMb ->
+                currentStreamCacheLimitMb = limitMb
+                ytmCacheManager.updateLimitBytes(limitMb.toLong() * 1024L * 1024L)
+                enforceUnifiedCacheLimit(limitMb)
+            }
+        }
+        appScope.launch {
+            repository.wifiOnlyDownloadsFlow.collect { enabled ->
+                currentWifiOnlyDownloads = enabled
+            }
         }
         appScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -161,6 +204,46 @@ class AppContainer(app: Application) {
     fun currentStreamCacheUsedBytes(): Long =
         streamCacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
+    @OptIn(UnstableApi::class)
+    suspend fun enforceUnifiedCacheLimit(
+        limitMb: Int = currentStreamCacheLimitMb,
+        protectedKey: String? = null
+    ): Unit = withContext(Dispatchers.IO) {
+        cacheTrimMutex.withLock {
+            val capBytes = limitMb.coerceIn(64, 4096).toLong() * 1024L * 1024L
+            val allEntries = mutableListOf<CacheEntryRecord>()
+
+            runCatching {
+                val cache = streamCache
+                cache.keys.toList().forEach { key ->
+                    val spans = cache.getCachedSpans(key)
+                    val bytes = spans.sumOf { it.length.coerceAtLeast(0L) }
+                    val lastUsed = spans.maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+                    if (bytes > 0L) {
+                        allEntries += CacheEntryRecord(
+                            key = key,
+                            category = CacheCategory.STREAM,
+                            sizeBytes = bytes,
+                            lastUsedMs = lastUsed
+                        )
+                    }
+                }
+            }
+            allEntries += ytmCacheManager.getOldestFirstCacheRecords()
+            allEntries += UnifiedCacheManager.collectBookCacheRecords(bookCacheManager.cacheDirectory)
+
+            val protectedSet = protectedKey?.let { setOf(it) } ?: emptySet()
+            val plan = UnifiedCacheManager.planOldestFirstEviction(allEntries, capBytes, protectedSet)
+            plan.evictEntries.forEach { target ->
+                when (target.category) {
+                    CacheCategory.STREAM -> runCatching { streamCache.removeResource(target.key) }
+                    CacheCategory.TRACK -> ytmCacheManager.removeCachedTrack(target.key)
+                    CacheCategory.BOOK -> bookCacheManager.removeOfflineBook(target.key)
+                }
+            }
+        }
+    }
+
     fun clearStreamCache() {
         runCatching {
             val cache = streamCache
@@ -168,5 +251,11 @@ class AppContainer(app: Application) {
                 cache.removeResource(key)
             }
         }
+    }
+
+    suspend fun clearAllCaches() = withContext(Dispatchers.IO) {
+        clearStreamCache()
+        ytmCacheManager.clearCache()
+        bookCacheManager.clearAllCachedBooks()
     }
 }

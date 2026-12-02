@@ -249,6 +249,20 @@ internal class KissaSettingsCoordinator(
         scope.launch { repository.setStreamCacheLimitMb(clamped) }
     }
 
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        uiState.update {
+            it.copy(
+                wifiOnlyDownloads = enabled,
+                statusBanner = if (enabled) {
+                    "Wi-Fi-only downloads enabled"
+                } else {
+                    "Downloads allowed on mobile data & Wi-Fi"
+                }
+            )
+        }
+        scope.launch { repository.setWifiOnlyDownloads(enabled) }
+    }
+
     fun setUsbBitPerfectEnabled(enabled: Boolean) {
         acousticsEngine.setUsbBitPerfectEnabled(enabled)
         scope.launch { repository.setUsbBitPerfect(enabled) }

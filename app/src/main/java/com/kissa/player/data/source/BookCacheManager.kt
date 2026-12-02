@@ -28,9 +28,13 @@ import java.util.concurrent.TimeUnit
  */
 class BookCacheManager(
     private val context: Context,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val canDownloadNow: () -> String? = { null },
+    private val onCacheMutated: suspend (String?) -> Unit = {}
 ) {
     private val booksDir = File(context.filesDir, "sabeki_books_cache").apply { mkdirs() }
+    val cacheDirectory: File
+        get() = booksDir
 
     private val downloadClient: OkHttpClient by lazy {
         httpClient.newBuilder()
@@ -118,11 +122,14 @@ class BookCacheManager(
 
     suspend fun downloadBookOffline(book: BookItem): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            canDownloadNow()?.let { blockedReason -> error(blockedReason) }
             _downloadingBookIds.update { it + book.id }
             try {
                 if (book.mediaType == BookMediaType.EBOOK) {
                     val file = cacheEbookIfNeeded(book)
                         ?: error("No downloadable EPUB/TXT source available for this edition.")
+                    file.setLastModified(System.currentTimeMillis())
+                    onCacheMutated(book.id)
                     file.absolutePath
                 } else {
                     val chapters = book.chapters
@@ -135,7 +142,9 @@ class BookCacheManager(
                         if (!outFile.exists() || outFile.length() < 1024L) {
                             downloadUrlToFile(ch.streamUrl, outFile)
                         }
+                        outFile.setLastModified(System.currentTimeMillis())
                     }
+                    onCacheMutated(book.id)
                     dir.absolutePath
                 }
             } finally {
@@ -159,6 +168,7 @@ class BookCacheManager(
 
         val file = cacheEbookIfNeeded(book)
             ?: error("Unable to open book file.")
+        file.setLastModified(System.currentTimeMillis())
         val isZipEpub = FileInputStream(file).use { inp ->
             val hdr = ByteArray(4)
             inp.read(hdr) >= 4 &&
@@ -394,6 +404,9 @@ class BookCacheManager(
 
     fun resolveChapterPlaybackUri(book: BookItem, chapter: AudiobookChapter): String {
         val local = getCachedAudioChapterFile(book.id, chapter.index, chapter.streamUrl)
+        if (local != null) {
+            local.setLastModified(System.currentTimeMillis())
+        }
         return if (local != null) Uri.fromFile(local).toString() else chapter.streamUrl
     }
 

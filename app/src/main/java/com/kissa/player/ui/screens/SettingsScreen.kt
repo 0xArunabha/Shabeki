@@ -29,19 +29,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,6 +85,7 @@ import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.reader.summarizeDailyReading
@@ -172,6 +179,13 @@ fun SettingsScreen(
     onFlushScrobbles: () -> Unit = {},
     onShiftLedgerMonth: (Long) -> Unit = {},
     onShareMonthlyLedger: (MonthlyLedgerSummary) -> Unit = {},
+    wifiOnlyDownloads: Boolean = true,
+    crashReportSummary: CrashReportSummary? = null,
+    onToggleWifiOnlyDownloads: (Boolean) -> Unit = {},
+    onClearAllCaches: () -> Unit = {},
+    onShareCrashReport: () -> Unit = {},
+    onClearCrashReport: () -> Unit = {},
+    onReplayWelcome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -264,6 +278,9 @@ fun SettingsScreen(
                     navidromeConfig = navidromeConfig,
                     sleepTimerOption = sleepTimerOption,
                     sleepRemainingSec = sleepRemainingSec,
+                    wifiOnlyDownloads = wifiOnlyDownloads,
+                    streamCacheUsedBytes = streamCacheUsedBytes,
+                    streamCacheLimitMb = streamCacheLimitMb,
                     onSelectSection = onSelectSection,
                     onSelectSurfaceMode = onSelectSurfaceMode,
                     onSetSleepTimer = onSetSleepTimer
@@ -331,12 +348,15 @@ fun SettingsScreen(
                     cachedBooksBytes = cachedBooksBytes,
                     streamCacheLimitMb = streamCacheLimitMb,
                     streamCacheUsedBytes = streamCacheUsedBytes,
+                    wifiOnlyDownloads = wifiOnlyDownloads,
+                    onToggleWifiOnlyDownloads = onToggleWifiOnlyDownloads,
                     onRescanLocal = onRescanLocal,
                     onRemoveCachedTrack = onRemoveCachedTrack,
                     onClearYtmCache = onClearYtmCache,
                     onClearBookCache = onClearBookCache,
                     onSetStreamCacheLimitMb = onSetStreamCacheLimitMb,
-                    onClearStreamCache = onClearStreamCache
+                    onClearStreamCache = onClearStreamCache,
+                    onClearAllCaches = onClearAllCaches
                 )
 
                 SettingsSection.BACKUP -> SettingsBackupBody(
@@ -365,7 +385,12 @@ fun SettingsScreen(
                     onShareLedger = onShareMonthlyLedger
                 )
 
-                SettingsSection.ABOUT -> SettingsAboutBody()
+                SettingsSection.ABOUT -> SettingsAboutBody(
+                    crashReportSummary = crashReportSummary,
+                    onShareCrashReport = onShareCrashReport,
+                    onClearCrashReport = onClearCrashReport,
+                    onReplayWelcome = onReplayWelcome
+                )
             }
         }
         }
@@ -390,6 +415,9 @@ private fun SettingsOverviewBody(
     navidromeConfig: NavidromeConfig,
     sleepTimerOption: SleepTimerOption,
     sleepRemainingSec: Int?,
+    wifiOnlyDownloads: Boolean,
+    streamCacheUsedBytes: Long,
+    streamCacheLimitMb: Int,
     onSelectSection: (SettingsSection) -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit
@@ -397,8 +425,8 @@ private fun SettingsOverviewBody(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val readingSummary = remember(dailyReadingStats) { summarizeDailyReading(dailyReadingStats) }
-    val totalStorageMb = remember(cacheSummary.usedBytes, cachedBooksBytes) {
-        ((cacheSummary.usedBytes + cachedBooksBytes) / (1024f * 1024f))
+    val totalStorageMb = remember(cacheSummary.usedBytes, cachedBooksBytes, streamCacheUsedBytes) {
+        ((cacheSummary.usedBytes + cachedBooksBytes + streamCacheUsedBytes) / (1024f * 1024f))
     }
     val totalListenMin = remember(logs) { logs.sumOf { it.durationPlayedMs } / 60_000L }
 
@@ -451,7 +479,7 @@ private fun SettingsOverviewBody(
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "Downloads & Storage",
-                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB cached (${cacheSummary.cachedCount} tracks · $savedBookCount books)",
+                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB / $streamCacheLimitMb MB cap · ${if (wifiOnlyDownloads) "Wi-Fi only" else "All networks"}",
                     onClick = { onSelectSection(SettingsSection.DOWNLOADS) }
                 )
                 KissaLedgerDivider()
@@ -475,7 +503,7 @@ private fun SettingsOverviewBody(
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "About Shabeki",
-                    subtitle = "Version ${BuildConfig.VERSION_NAME} · SIL OFL font licences",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Crash log & licences",
                     onClick = { onSelectSection(SettingsSection.ABOUT) }
                 )
             }
@@ -881,20 +909,26 @@ private fun SettingsDownloadsBody(
     cachedBooksBytes: Long,
     streamCacheLimitMb: Int,
     streamCacheUsedBytes: Long,
+    wifiOnlyDownloads: Boolean,
+    onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onRescanLocal: () -> Unit,
     onRemoveCachedTrack: (String) -> Unit,
     onClearYtmCache: () -> Unit,
     onClearBookCache: () -> Unit,
     onSetStreamCacheLimitMb: (Int) -> Unit,
-    onClearStreamCache: () -> Unit
+    onClearStreamCache: () -> Unit,
+    onClearAllCaches: () -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    var cacheExpanded by remember { mutableStateOf(true) }
-    val usedMb = cacheSummary.usedBytes / (1024f * 1024f)
-    val limitMb = (cacheSummary.limitBytes / (1024f * 1024f)).coerceAtLeast(1f)
-    val usageFraction = (usedMb / limitMb).coerceIn(0f, 1f)
+    var cacheExpanded by remember { mutableStateOf(false) }
+    val streamMb = streamCacheUsedBytes / (1024f * 1024f)
+    val trackMb = cacheSummary.usedBytes / (1024f * 1024f)
     val bookMb = cachedBooksBytes / (1024f * 1024f)
+    val totalUsedBytes = streamCacheUsedBytes + cacheSummary.usedBytes + cachedBooksBytes
+    val totalUsedMb = totalUsedBytes / (1024f * 1024f)
+    val unifiedCapMb = streamCacheLimitMb.coerceAtLeast(1)
+    val unifiedFraction = (totalUsedMb / unifiedCapMb).coerceIn(0f, 1f)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -937,153 +971,69 @@ private fun SettingsDownloadsBody(
             }
         }
 
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(enabled = cachedTracks.isNotEmpty(), onClickLabel = "Toggle cached tracks list") {
-                                cacheExpanded = !cacheExpanded
-                            }
-                    ) {
-                        Text("YT MUSIC OFFLINE CACHE", style = typo.uiMicro, color = colors.onSurface)
-                        Text(
-                            text = "${cacheSummary.cachedCount} tracks · ${String.format(java.util.Locale.US, "%.1f", usedMb)} MB / ${limitMb.toInt()} MB",
-                            style = typo.body.copy(fontSize = 12.sp),
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (cachedTracks.isNotEmpty()) {
-                            Icon(
-                                imageVector = if (cacheExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (cacheExpanded) "Collapse cached tracks" else "Expand cached tracks",
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { cacheExpanded = !cacheExpanded }
-                                    .padding(6.dp)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (cacheSummary.cachedCount > 0) colors.primaryContainer else colors.surfaceContainer)
-                                .clickable(
-                                    enabled = cacheSummary.cachedCount > 0 || cacheSummary.usedBytes > 0L,
-                                    role = Role.Button,
-                                    onClickLabel = "Clear YT Music cache"
-                                ) { onClearYtmCache() }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Outlined.DeleteSweep, contentDescription = null, tint = if (cacheSummary.cachedCount > 0) colors.primary else colors.outline, modifier = Modifier.size(16.dp))
-                            Text("CLEAR", style = typo.uiMicro, color = if (cacheSummary.cachedCount > 0) colors.primary else colors.outline)
-                        }
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceContainerHigh)) {
-                    Box(modifier = Modifier.fillMaxWidth(usageFraction).height(4.dp).clip(RoundedCornerShape(4.dp)).background(colors.primary))
-                }
-                AnimatedVisibility(visible = cacheExpanded && cachedTracks.isNotEmpty()) {
-                    Column {
-                        cachedTracks.forEach { item ->
-                            val sizeMb = item.fileSizeBytes / (1024f * 1024f)
-                            KissaLedgerDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stylizeScriptText(item.title),
-                                        style = typo.ledgerTitle.forScript(item.title),
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val cachedMeta = "${item.artist} · ${item.codecLabel} · ${String.format(java.util.Locale.US, "%.2f", sizeMb)} MB"
-                                    Text(
-                                        text = stylizeScriptText(cachedMeta),
-                                        style = typo.body.copy(fontSize = 12.sp).forScript(cachedMeta),
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable(role = Role.Button, onClickLabel = "Remove cached ${item.title}") {
-                                            onRemoveCachedTrack(item.videoId)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${item.title}", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        // Phase 5: Wi-Fi-only switch for downloads (ON by default)
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Switch, onClickLabel = "Toggle Wi-Fi-only downloads") {
+                        onToggleWifiOnlyDownloads(!wifiOnlyDownloads)
+                    }
                     .padding(14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("OFFLINE BOOKS & CHAPTERS", style = typo.uiMicro, color = colors.onSurface)
-                    Text(
-                        text = String.format(java.util.Locale.US, "%.1f MB cached locally", bookMb),
-                        style = typo.body.copy(fontSize = 12.sp),
-                        color = colors.onSurfaceVariant
-                    )
-                }
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainer)
-                        .clickable(role = Role.Button, onClickLabel = "Clear book cache") { onClearBookCache() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
-                    Text("CLEAR", style = typo.uiMicro, color = colors.error)
+                    Icon(
+                        imageVector = Icons.Outlined.Wifi,
+                        contentDescription = null,
+                        tint = if (wifiOnlyDownloads) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Wi-Fi only for downloads",
+                            style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = if (wifiOnlyDownloads) {
+                                "ON by default · waits for Wi-Fi before saving songs or books offline"
+                            } else {
+                                "OFF · allows downloads over mobile data as well as Wi-Fi"
+                            },
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
                 }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = wifiOnlyDownloads,
+                    onCheckedChange = onToggleWifiOnlyDownloads,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onPrimary,
+                        checkedTrackColor = colors.primary
+                    )
+                )
             }
         }
 
+        // Phase 5: Unified Cache Limit (Streamed + Offline Tracks + Offline Books), oldest removed first + one-button Clear All
         item {
-            val streamUsedMb = streamCacheUsedBytes / (1024f * 1024f)
-            val streamFraction = (streamUsedMb / streamCacheLimitMb.coerceAtLeast(1)).coerceIn(0f, 1f)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1093,13 +1043,14 @@ private fun SettingsDownloadsBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("STREAM BUFFER CACHE", style = typo.uiMicro, color = colors.onSurface)
+                        Text("CACHE LIMIT · STREAMED & DOWNLOADED", style = typo.uiMicro, color = colors.onSurface)
+                        val capText = if (unifiedCapMb >= 1024) "${unifiedCapMb / 1024} GB" else "$unifiedCapMb MB"
                         Text(
                             text = String.format(
                                 java.util.Locale.US,
-                                "%.1f MB used / %d MB cap · avoids re-downloading played streams",
-                                streamUsedMb,
-                                streamCacheLimitMb
+                                "%.1f MB used / %s cap · oldest files removed first",
+                                totalUsedMb,
+                                capText
                             ),
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
@@ -1108,44 +1059,70 @@ private fun SettingsDownloadsBody(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable(role = Role.Button, onClickLabel = "Clear stream buffer cache") { onClearStreamCache() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .background(if (totalUsedBytes > 0L) colors.primaryContainer else colors.surfaceContainer)
+                            .clickable(
+                                enabled = totalUsedBytes > 0L,
+                                role = Role.Button,
+                                onClickLabel = "Clear all streamed and downloaded caches"
+                            ) { onClearAllCaches() }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
-                        Text("CLEAR", style = typo.uiMicro, color = colors.error)
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteSweep,
+                            contentDescription = null,
+                            tint = if (totalUsedBytes > 0L) colors.primary else colors.outline,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "CLEAR ALL",
+                            style = typo.uiMicro,
+                            color = if (totalUsedBytes > 0L) colors.primary else colors.outline
+                        )
                     }
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colors.surfaceContainer)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.surfaceContainerHigh)
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(streamFraction)
+                            .fillMaxWidth(unifiedFraction)
                             .height(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
                             .background(colors.primary)
                     )
                 }
+                Text(
+                    text = String.format(
+                        java.util.Locale.US,
+                        "Streams: %.1f MB · Offline music (%d): %.1f MB · Offline books: %.1f MB",
+                        streamMb,
+                        cacheSummary.cachedCount,
+                        trackMb,
+                        bookMb
+                    ),
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(128, 256, 512, 1024, 2048).forEach { capMb ->
+                    listOf(256, 512, 1024, 2048, 4096).forEach { capMb ->
                         val selected = streamCacheLimitMb == capMb
                         val capLabel = if (capMb >= 1024) "${capMb / 1024} GB" else "$capMb MB"
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (selected) colors.primary else colors.surfaceContainer)
-                                .clickable(role = Role.Button, onClickLabel = "Set stream cache limit to $capLabel") {
+                                .clickable(role = Role.Button, onClickLabel = "Set cache limit to $capLabel") {
                                     onSetStreamCacheLimitMb(capMb)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1155,6 +1132,83 @@ private fun SettingsDownloadsBody(
                                 style = typo.monoBold.copy(fontSize = 12.sp),
                                 color = if (selected) colors.onPrimary else colors.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (cachedTracks.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerLow)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClickLabel = "Toggle offline tracks list") { cacheExpanded = !cacheExpanded },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("OFFLINE TRACKS (${cachedTracks.size})", style = typo.uiMicro, color = colors.onSurface)
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1f MB · tap to inspect or delete individual tracks", trackMb),
+                                style = typo.body.copy(fontSize = 12.sp),
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (cacheExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (cacheExpanded) "Collapse offline tracks" else "Expand offline tracks",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    AnimatedVisibility(visible = cacheExpanded) {
+                        Column {
+                            cachedTracks.forEach { item ->
+                                val sizeMb = item.fileSizeBytes / (1024f * 1024f)
+                                KissaLedgerDivider()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stylizeScriptText(item.title),
+                                            style = typo.ledgerTitle.forScript(item.title),
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val cachedMeta = "${item.artist} · ${item.codecLabel} · ${String.format(java.util.Locale.US, "%.2f", sizeMb)} MB"
+                                        Text(
+                                            text = stylizeScriptText(cachedMeta),
+                                            style = typo.body.copy(fontSize = 12.sp).forScript(cachedMeta),
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(role = Role.Button, onClickLabel = "Remove cached ${item.title}") {
+                                                onRemoveCachedTrack(item.videoId)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${item.title}", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1248,7 +1302,12 @@ private fun SettingsBackupBody(
 }
 
 @Composable
-private fun SettingsAboutBody() {
+private fun SettingsAboutBody(
+    crashReportSummary: CrashReportSummary?,
+    onShareCrashReport: () -> Unit,
+    onClearCrashReport: () -> Unit,
+    onReplayWelcome: () -> Unit
+) {
     val context = LocalContext.current
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -1270,7 +1329,7 @@ private fun SettingsAboutBody() {
             ) {
                 Text("Shabeki", style = typo.trackHeadline, color = colors.onSurface)
                 Text(
-                    text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.APPLICATION_ID}",
+                    text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · ${BuildConfig.APPLICATION_ID}",
                     style = typo.monoMicro.copy(fontSize = 12.sp),
                     color = colors.primary
                 )
@@ -1279,6 +1338,129 @@ private fun SettingsAboutBody() {
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
+            }
+        }
+
+        // Phase 5: Local Crash Report (never sent automatically; share manually only)
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BugReport,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text("CRASH LOG · ON-DEVICE ONLY", style = typo.uiMicro, color = colors.onSurface)
+                }
+                Text(
+                    text = "If Shabeki crashes, the last report is saved locally here. Nothing is ever sent automatically.",
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
+                )
+                if (crashReportSummary != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Recorded ${crashReportSummary.recordedAtLabel}",
+                            style = typo.monoMicro.copy(fontSize = 12.sp),
+                            color = colors.primary
+                        )
+                        Text(
+                            text = crashReportSummary.previewLine,
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.primary)
+                                .clickable(role = Role.Button, onClickLabel = "Share last crash report file") {
+                                    onShareCrashReport()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("SHARE REPORT", style = typo.uiMicro, color = colors.onPrimary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainer)
+                                .clickable(role = Role.Button, onClickLabel = "Clear saved crash report") {
+                                    onClearCrashReport()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("CLEAR", style = typo.uiMicro, color = colors.error)
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No crash recorded on this device.",
+                        style = typo.bodyMedium.copy(fontSize = 13.sp),
+                        color = colors.primary
+                    )
+                }
+            }
+        }
+
+        // Phase 5: Replay Welcome Tour
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Open 3-screen welcome guide") {
+                        onReplayWelcome()
+                    }
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Replay, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                    Column {
+                        Text("Welcome Guide", style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
+                        Text("Replay the 3-screen intro (rooms, imports & backups)", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                    }
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
 

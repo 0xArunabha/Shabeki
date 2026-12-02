@@ -102,6 +102,7 @@ import com.kissa.player.ui.screens.LoungeScreen
 import com.kissa.player.ui.screens.PlatterScreen
 import com.kissa.player.ui.screens.SearchScreen
 import com.kissa.player.ui.screens.SettingsScreen
+import com.kissa.player.ui.screens.WelcomeOnboardingOverlay
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -198,6 +199,25 @@ fun KissaApp(
         }
     }
 
+    val importPlaylistLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                        inp.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Unable to open shared playlist file")
+                }
+            }.onSuccess { rawJson ->
+                viewModel.importPlaylistJson(rawJson)
+            }.onFailure { err ->
+                viewModel.showStatusMessage("Import failed: ${err.message ?: "Read error"}")
+            }
+        }
+    }
+
     var pendingAttachBook by remember { mutableStateOf<BookItem?>(null) }
 
     val importLocalBookLauncher = rememberLauncherForActivityResult(
@@ -210,6 +230,7 @@ fun KissaApp(
 
     LaunchedEffect(incomingBookImport?.token) {
         val req = incomingBookImport ?: return@LaunchedEffect
+        viewModel.completeWelcomeOnboarding()
         val pairs = req.uris.map { u -> u to resolveUriDisplayName(context, u) }
         viewModel.importLocalBooks(pairs, openFirstIfSingle = req.openSingleImmediately)
         onConsumeIncomingBookImport()
@@ -217,6 +238,7 @@ fun KissaApp(
 
     LaunchedEffect(incomingAudioPlayback?.token) {
         val req = incomingAudioPlayback ?: return@LaunchedEffect
+        viewModel.completeWelcomeOnboarding()
         viewModel.playExternalAudioUris(req.uris)
         onConsumeIncomingAudioPlayback()
     }
@@ -588,7 +610,11 @@ fun KissaApp(
                             },
                             onPlayNext = viewModel::playNext,
                             onAddToQueue = viewModel::addToQueue,
-                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) }
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
+                            onSharePlaylist = { pl -> viewModel.sharePlaylist(context, pl) },
+                            onImportPlaylist = {
+                                importPlaylistLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                            }
                         )
                     }
                         }
@@ -816,7 +842,14 @@ fun KissaApp(
                     onTestScrobble = viewModel::testScrobbleConnection,
                     onFlushScrobbles = viewModel::flushPendingScrobbles,
                     onShiftLedgerMonth = viewModel::shiftLedgerMonth,
-                    onShareMonthlyLedger = { summary -> viewModel.shareMonthlyLedgerCard(context, summary) }
+                    onShareMonthlyLedger = { summary -> viewModel.shareMonthlyLedgerCard(context, summary) },
+                    wifiOnlyDownloads = uiState.wifiOnlyDownloads,
+                    crashReportSummary = uiState.crashReportSummary,
+                    onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
+                    onClearAllCaches = viewModel::clearAllCaches,
+                    onShareCrashReport = { viewModel.shareLastCrashReport(context) },
+                    onClearCrashReport = { viewModel.clearLastCrashReport(context) },
+                    onReplayWelcome = viewModel::replayWelcomeOnboarding
                 )
             }
 
@@ -1027,6 +1060,35 @@ fun KissaApp(
                         viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
                     },
                     onBack = viewModel::dismissBookDetail
+                )
+            }
+
+            AnimatedVisibility(
+                visible = uiState.showWelcomeOnboarding,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                BackHandler(enabled = uiState.showWelcomeOnboarding) {
+                    viewModel.completeWelcomeOnboarding()
+                }
+                WelcomeOnboardingOverlay(
+                    hasAudioPermission = uiState.hasAudioPermission,
+                    onRequestAudioPermission = { permLauncher.launch(audioPermission) },
+                    onImportBooks = {
+                        viewModel.completeWelcomeOnboarding()
+                        viewModel.selectRoom(ShabekiRoom.DOSTOY)
+                        importLocalBookLauncher.launch(
+                            arrayOf(
+                                "application/epub+zip",
+                                "text/plain",
+                                "application/octet-stream"
+                            )
+                        )
+                    },
+                    onOpenBackupSettings = {
+                        viewModel.openSettings(SettingsSection.BACKUP)
+                    },
+                    onFinish = viewModel::completeWelcomeOnboarding
                 )
             }
         }

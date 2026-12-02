@@ -110,6 +110,8 @@ class KissaRepository(
     private val navidromePassKey = stringPreferencesKey("navidrome_pass")
     private val navidromeEnabledKey = booleanPreferencesKey("navidrome_enabled")
     private val lastSessionModeKey = stringPreferencesKey("last_session_mode")
+    private val wifiOnlyDownloadsKey = booleanPreferencesKey("wifi_only_downloads")
+    private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
     private val trackResumeJsonKey = stringPreferencesKey("track_resume_json")
     private val lastOpenBookIdKey = stringPreferencesKey("last_open_book_id")
     private val bookMusicPairingsKey = stringPreferencesKey("book_music_pairings_json")
@@ -238,6 +240,22 @@ class KissaRepository(
 
     val streamCacheLimitMbFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
         (prefs[streamCacheLimitMbKey] ?: 512).coerceIn(64, 4096)
+    }
+
+    val wifiOnlyDownloadsFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[wifiOnlyDownloadsKey] ?: true
+    }
+
+    val onboardingCompletedFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[onboardingCompletedKey] ?: false
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.kissaPrefs.edit { it[wifiOnlyDownloadsKey] = enabled }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.kissaPrefs.edit { it[onboardingCompletedKey] = completed }
     }
 
     val opdsFeedsFlow: Flow<List<OpdsFeedConfig>> = context.kissaPrefs.data.map { prefs ->

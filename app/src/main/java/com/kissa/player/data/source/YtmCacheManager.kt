@@ -38,7 +38,9 @@ class YtmCacheManager(
     context: Context,
     private val ytmProvider: YouTubeMusicProvider,
     private val httpClient: OkHttpClient,
-    private val dao: CachedYtmAudioDao
+    private val dao: CachedYtmAudioDao,
+    private val canDownloadNow: () -> String? = { null },
+    private val onCacheMutated: suspend (String?) -> Unit = {}
 ) {
     sealed interface DownloadResult {
         data object Success : DownloadResult
@@ -62,6 +64,13 @@ class YtmCacheManager(
     private val downloadMutex = Mutex()
     private val activeTokens = HashMap<String, DownloadToken>()
 
+    @Volatile
+    private var dynamicLimitBytes: Long = CACHE_LIMIT_BYTES
+
+    fun updateLimitBytes(maxBytes: Long) {
+        dynamicLimitBytes = maxBytes.coerceAtLeast(32L * 1024L * 1024L)
+    }
+
     private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingIds: StateFlow<Set<String>> = _downloadingIds.asStateFlow()
 
@@ -73,7 +82,7 @@ class YtmCacheManager(
         CacheSummary(
             cachedCount = rows.size,
             usedBytes = rows.sumOf { it.fileSizeBytes }.coerceAtLeast(0L),
-            limitBytes = CACHE_LIMIT_BYTES
+            limitBytes = dynamicLimitBytes
         )
     }
 
@@ -138,6 +147,9 @@ class YtmCacheManager(
         val cacheKey = track.offlineCacheKey ?: return@withContext DownloadResult.Failed("Missing download key")
         val isYtm = !track.ytmVideoId.isNullOrBlank()
         if (getCachedFile(cacheKey) != null) return@withContext DownloadResult.Success
+        canDownloadNow()?.let { blockedReason ->
+            return@withContext DownloadResult.Failed(blockedReason)
+        }
 
         val myToken = DownloadToken(coroutineContext[Job])
         val shouldStart = downloadMutex.withLock {
@@ -197,6 +209,7 @@ class YtmCacheManager(
                     )
                 )
                 evictIfOverLimit(excludeVideoId = cacheKey)
+                onCacheMutated(cacheKey)
                 return@withContext DownloadResult.Success
             }
 
@@ -254,6 +267,7 @@ class YtmCacheManager(
                         )
                     )
                     evictIfOverLimit(excludeVideoId = videoId)
+                    onCacheMutated(videoId)
                     return@withContext DownloadResult.Success
                 } catch (httpErr: HttpExpiredStreamException) {
                     partFile.delete()
@@ -316,11 +330,25 @@ class YtmCacheManager(
         dao.clearAll()
     }
 
+    suspend fun getOldestFirstCacheRecords(): List<CacheEntryRecord> = withContext(Dispatchers.IO) {
+        dao.getAllOldestFirstOnce().mapNotNull { entry ->
+            val f = File(entry.localFilePath)
+            val bytes = if (f.exists()) f.length() else entry.fileSizeBytes
+            if (bytes <= 0L) null
+            else CacheEntryRecord(
+                key = entry.videoId,
+                category = CacheCategory.TRACK,
+                sizeBytes = bytes,
+                lastUsedMs = entry.lastAccessedMs
+            )
+        }
+    }
+
     private suspend fun evictIfOverLimit(excludeVideoId: String) {
         val entries = dao.getAllOldestFirstOnce().toMutableList()
         var total = entries.sumOf { it.fileSizeBytes }
         for (entry in entries) {
-            if (total <= CACHE_LIMIT_BYTES) break
+            if (total <= dynamicLimitBytes) break
             if (entry.videoId == excludeVideoId) continue
             val f = File(entry.localFilePath)
             val freed = if (f.exists()) f.length() else entry.fileSizeBytes

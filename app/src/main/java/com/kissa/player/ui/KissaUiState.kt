@@ -24,6 +24,7 @@ import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.DictionaryResult
+import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.data.source.OpdsBooksProvider
 
@@ -126,5 +127,10 @@ data class KissaUiState(
     val scrobbleConfig: ScrobbleConfig = ScrobbleConfig(),
     val scrobbleStatusMessage: String? = null,
     val pendingScrobbleCount: Int = 0,
-    val selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth()
+    val selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth(),
+    // Phase 5: Ready for friends
+    val wifiOnlyDownloads: Boolean = true,
+    val crashReportSummary: CrashReportSummary? = null,
+    val hasLoadedOnboardingState: Boolean = false,
+    val showWelcomeOnboarding: Boolean = false
 )

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -84,6 +85,7 @@ internal fun PlaylistsLibrarySection(
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
+    onSharePlaylist: (KissaPlaylist) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -133,6 +135,11 @@ internal fun PlaylistsLibrarySection(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KissaHeaderIconButton(
+                                icon = Icons.Outlined.Share,
+                                contentDescription = "Share playlist file",
+                                onClick = { onSharePlaylist(activePlaylist) }
+                            )
                             KissaHeaderIconButton(
                                 icon = Icons.Outlined.Edit,
                                 contentDescription = "Rename playlist",
@@ -400,6 +407,19 @@ internal fun PlaylistsLibrarySection(
                         }
                         Spacer(Modifier.width(6.dp))
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable(role = Role.Button, onClickLabel = "Share playlist ${playlist.name}") {
+                                onSharePlaylist(playlist)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share playlist", tint = colors.primary, modifier = Modifier.size(15.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .size(32.dp)

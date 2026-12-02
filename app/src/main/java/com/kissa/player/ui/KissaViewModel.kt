@@ -42,12 +42,17 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
+import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.source.CrashReporter
 import com.kissa.player.data.source.LosslessRadioProvider
+import com.kissa.player.data.source.PlaylistShareCodec
 import com.kissa.player.data.source.SessionResumeEngine
 import com.kissa.player.data.source.ShareCardRenderer
 import com.kissa.player.ui.reader.ReaderSelection
 import com.kissa.player.widget.ShabekiWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -240,7 +245,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 radioStations = LosslessRadioProvider.BUILTIN_STATIONS,
                 isLoadingFeaturedHiRes = true,
                 streamCacheUsedBytes = container.currentStreamCacheUsedBytes(),
-                streamCacheLimitMb = container.currentStreamCacheLimitMb
+                streamCacheLimitMb = container.currentStreamCacheLimitMb,
+                crashReportSummary = CrashReporter.readLastCrashReport(application)
             )
         }
 
@@ -385,8 +391,33 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        viewModelScope.launch {
+            repository.wifiOnlyDownloadsFlow.collect { wifiOnly ->
+                _uiState.update { it.copy(wifiOnlyDownloads = wifiOnly) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.onboardingCompletedFlow.collect { completed ->
+                _uiState.update {
+                    it.copy(
+                        hasLoadedOnboardingState = true,
+                        showWelcomeOnboarding = !completed
+                    )
+                }
+            }
+        }
+
         // Phase 4 Resume: restore last open book or last track + exact second on startup
         viewModelScope.launch {
+            val onboarded = repository.onboardingCompletedFlow.first()
+            _uiState.update {
+                it.copy(
+                    hasLoadedOnboardingState = true,
+                    showWelcomeOnboarding = !onboarded
+                )
+            }
+            if (!onboarded) return@launch
             delay(140L)
             if (startupExternalIntentActive) return@launch
             val lastMode = repository.lastSessionModeFlow.first()
@@ -508,7 +539,16 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     )
     fun openPlatter() = settingsCoordinator.openPlatter()
     fun closePlatter() = settingsCoordinator.closePlatter()
-    fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) = settingsCoordinator.openSettings(section)
+    fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
+        _uiState.update {
+            it.copy(
+                crashReportSummary = CrashReporter.readLastCrashReport(getApplication()),
+                streamCacheUsedBytes = container.currentStreamCacheUsedBytes(),
+                cachedBooksBytes = container.bookCacheManager.totalCachedBytes()
+            )
+        }
+        settingsCoordinator.openSettings(section)
+    }
     fun closeSettings() = settingsCoordinator.closeSettings()
     fun setSettingsSection(section: SettingsSection) = settingsCoordinator.setSettingsSection(section)
     fun openCrateWith(filter: CrateFilter, viewMode: CrateViewMode = CrateViewMode.SONGS) =
@@ -649,7 +689,39 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { context.startActivity(chooser) }
             .onFailure { showStatusMessage("No app available to share image") }
     }
-    fun setStreamCacheLimitMb(limitMb: Int) = settingsCoordinator.setStreamCacheLimitMb(limitMb)
+    fun setStreamCacheLimitMb(limitMb: Int) {
+        val clamped = limitMb.coerceIn(64, 4096)
+        settingsCoordinator.setStreamCacheLimitMb(clamped)
+        viewModelScope.launch {
+            container.enforceUnifiedCacheLimit(clamped)
+            val booksList = repository.savedBooksFlow.first()
+            booksCoordinator.refreshOfflineBookSet(booksList)
+            _uiState.update {
+                it.copy(
+                    streamCacheUsedBytes = container.currentStreamCacheUsedBytes(),
+                    cachedBooksBytes = container.bookCacheManager.totalCachedBytes()
+                )
+            }
+        }
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) = settingsCoordinator.setWifiOnlyDownloads(enabled)
+
+    fun clearAllCaches() {
+        viewModelScope.launch {
+            container.clearStreamCache()
+            ytmCacheManager.clearCache()
+            booksCoordinator.clearBookCache()
+            _uiState.update {
+                it.copy(
+                    streamCacheUsedBytes = 0L,
+                    cachedBooksBytes = 0L,
+                    statusBanner = "Cleared streamed and downloaded offline caches"
+                )
+            }
+        }
+    }
+
     fun clearStreamCache() {
         container.clearStreamCache()
         _uiState.update {
@@ -658,6 +730,78 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 statusBanner = "Cleared stream buffer cache"
             )
         }
+    }
+
+    fun refreshCrashReportSummary() {
+        val summary = CrashReporter.readLastCrashReport(getApplication())
+        _uiState.update { it.copy(crashReportSummary = summary) }
+    }
+
+    fun shareLastCrashReport(context: Context) {
+        CrashReporter.buildShareIntent(context)
+            .onSuccess { intent ->
+                runCatching { context.startActivity(intent) }
+                    .onFailure { showStatusMessage("No app available to share crash report") }
+            }
+            .onFailure { err ->
+                showStatusMessage(err.message ?: "No crash report recorded")
+            }
+    }
+
+    fun clearLastCrashReport(context: Context) {
+        CrashReporter.clearLastCrashReport(context)
+        _uiState.update {
+            it.copy(
+                crashReportSummary = null,
+                statusBanner = "Cleared saved crash report"
+            )
+        }
+    }
+
+    fun sharePlaylist(context: Context, playlist: KissaPlaylist) {
+        PlaylistShareCodec.buildShareIntent(context, playlist)
+            .onSuccess { intent ->
+                runCatching { context.startActivity(intent) }
+                    .onFailure { showStatusMessage("No app available to share playlist file") }
+            }
+            .onFailure { err ->
+                showStatusMessage("Share failed: ${err.message ?: "error"}")
+            }
+    }
+
+    fun importPlaylistJson(rawJson: String) {
+        viewModelScope.launch {
+            val localTracks = _uiState.value.allTracks
+            val decoded = withContext(Dispatchers.Default) {
+                PlaylistShareCodec.decodePlaylist(rawJson, localLibrary = localTracks)
+            }
+            decoded.onSuccess { imported ->
+                repository.createPlaylistWithTracks(
+                    name = imported.playlist.name,
+                    note = imported.playlist.note,
+                    tracks = imported.playlist.tracks
+                )
+                val msg = buildString {
+                    append("Imported playlist '${imported.playlist.name}' (${imported.playlist.tracks.size} tracks)")
+                    if (imported.metadataOnlyLocalTracks > 0) {
+                        append(" · ${imported.metadataOnlyLocalTracks} local refs need matching files")
+                    }
+                }
+                _uiState.update { it.copy(statusBanner = msg) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusBanner = "Import failed: ${err.message ?: "Invalid file"}") }
+            }
+        }
+    }
+
+    fun completeWelcomeOnboarding() {
+        _uiState.update { it.copy(showWelcomeOnboarding = false) }
+        viewModelScope.launch { repository.setOnboardingCompleted(true) }
+    }
+
+    fun replayWelcomeOnboarding() {
+        settingsCoordinator.closeSettings()
+        _uiState.update { it.copy(showWelcomeOnboarding = true) }
     }
     fun setUsbBitPerfectEnabled(enabled: Boolean) = settingsCoordinator.setUsbBitPerfectEnabled(enabled)
     fun setBandLevel(index: Int, mb: Int) = acousticsEngine.setBandLevel(index, mb)
