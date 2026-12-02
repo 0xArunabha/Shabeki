@@ -31,18 +31,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.RepeatOne
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
@@ -51,11 +47,18 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +66,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -72,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.PlatterDeckMode
+import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
@@ -82,6 +90,7 @@ import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlatterScreen(
     playback: PlaybackSnapshot,
@@ -109,6 +118,12 @@ fun PlatterScreen(
     isFavorite: Boolean = false,
     isCachedOffline: Boolean = false,
     isDownloadingOffline: Boolean = false,
+    sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
+    sleepRemainingSec: Int? = null,
+    onSetSleepTimer: (SleepTimerOption) -> Unit = {},
+    onSetPlaybackSpeed: (Float) -> Unit = {},
+    onOpenLyrics: () -> Unit = onOpenLinerNotes,
+    onOpenQueue: () -> Unit = onOpenLinerNotes,
     onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
     onToggleOffline: (() -> Unit)? = null
@@ -118,6 +133,8 @@ fun PlatterScreen(
     val track = playback.currentTrack
     val safeDuration = playback.durationMs.coerceAtLeast(track?.durationMs ?: 1L).coerceAtLeast(1L)
     val progress = (playback.positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    var showSleepSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -129,116 +146,84 @@ fun PlatterScreen(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Single calibrated studio sub-header
+        // Minimal Option B Platter Header (Collapse · PLATTER · NOW PLAYING · View toggle)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.weight(0.9f),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (onClosePlatter != null) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainerHigh)
-                            .clickable(onClick = onClosePlatter),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Collapse Now Playing",
+                                onClick = onClosePlatter
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Collapse platter",
+                            contentDescription = "Collapse Now Playing",
                             tint = colors.onSurface,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
                 }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
                         .background(if (playback.isPlaying) colors.primary else colors.outline)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = track?.catalogNumber ?: "SHABEKI · NO. 04",
-                    style = typo.monoMicro,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "PLATTER · NOW PLAYING",
+                    style = typo.monoBold.copy(fontSize = 12.sp),
+                    color = colors.primary,
+                    maxLines = 1
                 )
             }
 
-            // Tap center layout badge to swap between Turntable & Monolith Sleeve view
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .clickable(onClick = onToggleDeckMode)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = if (deckMode == PlatterDeckMode.TURNTABLE) {
-                        Icons.Outlined.Album
-                    } else {
-                        Icons.Outlined.PhotoLibrary
-                    },
-                    contentDescription = "Switch platter layout",
-                    tint = colors.primary,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = deckMode.label,
-                    style = typo.monoMicro,
-                    color = colors.secondary,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-
-            Row(
-                modifier = Modifier.weight(1.1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
-            ) {
-                val compactCodec = (track?.codecLabel ?: "WAV 16/22").replace(" KHZ", "k", ignoreCase = true)
-                Box(
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                val toggleLabel = if (deckMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
+                Row(
                     modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceContainerLowest.copy(alpha = 0.65f))
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = compactCodec,
-                        style = typo.monoMicro,
-                        color = colors.tertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainerHigh)
-                        .clickable(onClick = onToggleSurface),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(99.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Switch to $toggleLabel view",
+                            onClick = onToggleDeckMode
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = if (isDarkSurface) Icons.Outlined.WbSunny else Icons.Outlined.DarkMode,
-                        contentDescription = "Toggle Stoneware / Kiln Surface",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = if (deckMode == PlatterDeckMode.SLEEVE) Icons.Outlined.Album else Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = toggleLabel,
+                        style = typo.bodyMedium.copy(fontSize = 12.sp),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -311,169 +296,58 @@ fun PlatterScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Editorial Metadata Section + Quick Actions (Favorite · Add Playlist · Offline Cache)
+        // Clean Metadata + Heart row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = track?.title ?: "No Track Loaded",
+                    style = typo.trackHeadline,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val artistLine = if (track != null) {
+                    listOf(track.artist, track.codecLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                } else {
+                    "Shabeki Quartet · FLAC"
+                }
+                Text(
+                    text = artistLine + if (playback.isBuffering && track?.sourceType != SourceType.LOCAL) " · Buffering" else "",
+                    style = typo.body.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (track != null) {
+                Spacer(Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.primaryContainer.copy(alpha = 0.65f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isFavorite) colors.primaryContainer else colors.surfaceContainer)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = if (isFavorite) "Remove from favorites" else "Save to favorites",
+                            onClick = onToggleFavorite
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = when {
-                            track?.sourceType == SourceType.YTM && isCachedOffline -> "OFFLINE CACHE"
-                            track?.isLiveStream == true -> "LIVE"
-                            else -> track?.sourceType?.badge ?: "SHABEKI MASTER"
-                        },
-                        style = typo.monoBold,
-                        color = colors.primary,
-                        maxLines = 1,
-                        softWrap = false
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Remove from favorites" else "Favorite",
+                        tint = if (isFavorite) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
-                }
-                val metaDetail = when {
-                    track == null -> "1976 · TRIO"
-                    track.isLiveStream -> track.yearLabel.ifBlank { track.catalogNumber.ifBlank { track.album } }
-                    track.sourceType == SourceType.ARCHIVE_ORG -> track.catalogNumber.ifBlank { "ARCHIVE.ORG" }
-                    track.sourceType == SourceType.YTM -> track.catalogNumber.ifBlank { "YT MUSIC STREAM" }
-                    track.yearLabel.isNotBlank() && !track.yearLabel.equals(track.sourceType.badge, ignoreCase = true) -> track.yearLabel
-                    else -> track.catalogNumber
-                }
-                if (metaDetail.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = metaDetail,
-                        style = typo.monoMicro,
-                        color = colors.outline,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-                AnimatedVisibility(
-                    visible = playback.isBuffering && (
-                        (track?.sourceType == SourceType.YTM && !isCachedOffline) ||
-                            track?.sourceType == SourceType.ARCHIVE_ORG ||
-                            track?.sourceType == SourceType.RADIO
-                        )
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "· BUFFERING",
-                            style = typo.monoMicro,
-                            color = colors.primary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-
-            if (track != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (track.sourceType == SourceType.YTM && onToggleOffline != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isCachedOffline || isDownloadingOffline) colors.primaryContainer else colors.surfaceContainer)
-                                .clickable(
-                                    onClickLabel = if (isDownloadingOffline) "Stop download" else "Toggle offline cache",
-                                    onClick = onToggleOffline
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isDownloadingOffline) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(color = colors.primary, strokeWidth = 1.6.dp, modifier = Modifier.size(17.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(RoundedCornerShape(1.dp))
-                                            .background(colors.primary)
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
-                                    contentDescription = if (isCachedOffline) "Cached offline" else "Download offline",
-                                    tint = if (isCachedOffline) colors.primary else colors.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isFavorite) colors.primaryContainer else colors.surfaceContainer)
-                            .clickable(onClick = onToggleFavorite),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = if (isFavorite) "Unfavorite" else "Favorite",
-                            tint = if (isFavorite) colors.primary else colors.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable(onClick = onAddToPlaylist),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "Add to playlist",
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = track?.title ?: "No Track Loaded",
-            style = typo.trackHeadline,
-            color = colors.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = if (track != null) {
-                listOf(track.artist, track.album).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-            } else "Shabeki Quartet · Scenery",
-            style = typo.body,
-            color = colors.secondary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -485,166 +359,333 @@ fun PlatterScreen(
             onSeekToMs = onSeekToMs
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // Tactile Ceramic Transport Cluster (5 balanced controls — never squished on narrow phones)
+        // ONE main transport group: Previous · Play/Pause · Next
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (playback.shuffleEnabled) colors.primaryContainer else colors.surfaceContainer)
-                    .border(
-                        1.dp,
-                        if (playback.shuffleEnabled) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.45f),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .clickable(onClick = onToggleShuffle),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = if (playback.shuffleEnabled) colors.primary else colors.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(colors.surfaceContainer)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), CircleShape)
-                    .clickable(onClick = onSkipPrevious),
+                    .clickable(role = Role.Button, onClickLabel = "Previous track", onClick = onSkipPrevious),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous track",
                     tint = colors.onSurface,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .shadow(4.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(colors.surfaceContainerHigh)
-                    .border(1.5.dp, colors.outlineVariant.copy(alpha = 0.7f), CircleShape)
-                    .clickable(onClick = onTogglePlayPause),
+                    .width(68.dp)
+                    .height(52.dp)
+                    .shadow(4.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.primary)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (playback.isPlaying) "Pause" else "Play",
+                        onClick = onTogglePlayPause
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                    tint = colors.primary,
-                    modifier = Modifier.size(30.dp)
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(28.dp)
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(colors.surfaceContainer)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), CircleShape)
-                    .clickable(onClick = onSkipNext),
+                    .clickable(role = Role.Button, onClickLabel = "Next track", onClick = onSkipNext),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next track",
                     tint = colors.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            val isRepeatActive = playback.repeatMode != 0 || playback.repeatOne
-            val isRepeatOne = playback.repeatMode == 1 || (playback.repeatMode == 0 && playback.repeatOne)
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isRepeatActive) colors.primaryContainer else colors.surfaceContainer)
-                    .border(
-                        1.dp,
-                        if (isRepeatActive) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.45f),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .clickable(onClick = onToggleRepeatOne),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isRepeatOne) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
-                    contentDescription = when {
-                        isRepeatOne -> "Repeat one"
-                        isRepeatActive -> "Repeat all"
-                        else -> "Repeat off"
-                    },
-                    tint = if (isRepeatActive) colors.primary else colors.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        // Studio Utility Bar: Crate · Liner Notes & Lyrics · Pitch / EQ (wide pills, never cramped)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // ONE "More" row holding Equaliser · Sleep · Speed · Lyrics · Queue
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceContainerLow)
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            MicroHardwarePill(
-                label = "CRATE",
-                icon = Icons.Outlined.Inventory2,
-                active = false,
-                onClick = onOpenCrates
+            Text(
+                text = "MORE",
+                style = typo.monoBold.copy(fontSize = 12.sp),
+                color = colors.outline,
+                modifier = Modifier.padding(horizontal = 6.dp)
             )
-
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenLinerNotes)
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "LYRICS & NOTES",
-                    style = typo.monoMicro,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1
+                val sleepLabel = when {
+                    sleepRemainingSec != null && sleepRemainingSec > 0 ->
+                        "${sleepRemainingSec / 60}m"
+                    sleepTimerOption != SleepTimerOption.OFF -> sleepTimerOption.label
+                    else -> "Sleep"
+                }
+                val speedLabel = if (kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f) {
+                    "${String.format(java.util.Locale.US, "%.2g", speedMultiplier)}×"
+                } else "Speed"
+                PlatterMoreButton(
+                    label = "EQ",
+                    icon = Icons.Outlined.GraphicEq,
+                    active = false,
+                    onClick = onOpenAcoustics,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "Open liner notes",
-                    tint = colors.primary,
-                    modifier = Modifier.size(16.dp)
+                PlatterMoreButton(
+                    label = sleepLabel,
+                    icon = Icons.Outlined.Timer,
+                    active = sleepTimerOption != SleepTimerOption.OFF,
+                    onClick = { showSleepSheet = true },
+                    modifier = Modifier.weight(1f)
+                )
+                PlatterMoreButton(
+                    label = speedLabel,
+                    icon = Icons.Rounded.Speed,
+                    active = kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f,
+                    onClick = { showSpeedSheet = true },
+                    modifier = Modifier.weight(1f)
+                )
+                PlatterMoreButton(
+                    label = "Lyrics",
+                    icon = Icons.Outlined.Lyrics,
+                    active = false,
+                    onClick = onOpenLyrics,
+                    modifier = Modifier.weight(1f)
+                )
+                PlatterMoreButton(
+                    label = "Queue",
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    active = false,
+                    onClick = onOpenQueue,
+                    modifier = Modifier.weight(1f)
                 )
             }
-
-            MicroHardwarePill(
-                label = "EQ",
-                icon = Icons.Outlined.GraphicEq,
-                active = kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f,
-                onClick = onOpenAcoustics
-            )
         }
+    }
+
+    if (showSleepSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSleepSheet = false },
+            sheetState = sheetState,
+            containerColor = colors.surfaceContainerLow,
+            contentColor = colors.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Sleep Timer", style = typo.editorialSubhead, color = colors.onSurface)
+                Text("Shared with Read Aloud and audiobooks", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SleepTimerOption.entries.take(3).forEach { opt ->
+                        PlatterSheetChoiceChip(
+                            label = opt.label,
+                            selected = opt == sleepTimerOption,
+                            onClick = { onSetSleepTimer(opt); showSleepSheet = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SleepTimerOption.entries.drop(3).forEach { opt ->
+                        PlatterSheetChoiceChip(
+                            label = opt.label,
+                            selected = opt == sleepTimerOption,
+                            onClick = { onSetSleepTimer(opt); showSleepSheet = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    if (showSpeedSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSpeedSheet = false },
+            sheetState = sheetState,
+            containerColor = colors.surfaceContainerLow,
+            contentColor = colors.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Playback Speed & Track", style = typo.editorialSubhead, color = colors.onSurface)
+                val speeds = listOf(0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    speeds.forEach { sp ->
+                        val active = kotlin.math.abs(speedMultiplier - sp) < 0.03f
+                        PlatterSheetChoiceChip(
+                            label = "${sp}×",
+                            selected = active,
+                            onClick = { onSetPlaybackSpeed(sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (track != null) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceContainer)
+                                .clickable(role = Role.Button, onClickLabel = "Add to playlist") {
+                                    showSpeedSheet = false
+                                    onAddToPlaylist()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add to Playlist", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
+                        }
+                        if (track.sourceType == SourceType.YTM && onToggleOffline != null) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isCachedOffline) colors.primaryContainer else colors.surfaceContainer)
+                                    .clickable(role = Role.Button, onClickLabel = "Toggle offline cache") {
+                                        onToggleOffline()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isCachedOffline) "Offline Saved" else if (isDownloadingOffline) "Downloading" else "Save Offline",
+                                    style = typo.bodyMedium.copy(fontSize = 12.sp),
+                                    color = colors.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlatterMoreButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) colors.primaryContainer.copy(alpha = 0.7f) else Color.Transparent)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = label,
+            style = typo.bodyMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun PlatterSheetChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.primary else colors.surfaceContainer)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 
@@ -734,7 +775,7 @@ private fun MonolithSleeveDeck(
                 ) {
                     Text(
                         text = "L\nT\nD",
-                        style = typo.monoBold.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        style = typo.monoBold.copy(fontSize = 12.sp, lineHeight = 13.sp),
                         color = colors.onPrimary
                     )
                     Text(
@@ -770,46 +811,6 @@ private fun MonolithSleeveDeck(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun MicroHardwarePill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-    Row(
-        modifier = Modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) colors.primaryContainer else colors.surfaceContainer)
-            .border(
-                1.dp,
-                if (active) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.55f),
-                RoundedCornerShape(8.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (active) colors.primary else colors.secondary,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = typo.monoBold,
-            color = if (active) colors.primary else colors.secondary,
-            maxLines = 1
-        )
     }
 }
 

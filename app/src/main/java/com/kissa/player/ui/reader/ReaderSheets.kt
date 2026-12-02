@@ -147,7 +147,12 @@ internal fun ReaderSettingsSheet(
     theme: ReaderSurfaceTheme,
     fontSizeSp: Int,
     measuredWpm: Int = 220,
+    isBookmarked: Boolean = false,
+    isReadingAloud: Boolean = false,
     palette: ReaderPalette,
+    onOpenContents: ((Int) -> Unit)? = null,
+    onToggleBookmark: (() -> Unit)? = null,
+    onToggleReadAloud: (() -> Unit)? = null,
     onChangePrefs: (ReaderPrefs) -> Unit,
     onSelectTheme: (ReaderSurfaceTheme) -> Unit,
     onChangeFontSize: (Int) -> Unit,
@@ -170,6 +175,26 @@ internal fun ReaderSettingsSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (onOpenContents != null || onToggleBookmark != null || onToggleReadAloud != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Book & Voice", style = SMALL, color = palette.inkMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onOpenContents != null) {
+                            Choice("Contents", false, palette) { onDismiss(); onOpenContents(0) }
+                            Choice("Search", false, palette) { onDismiss(); onOpenContents(2) }
+                            Choice("Notes", false, palette) { onDismiss(); onOpenContents(3) }
+                        }
+                        if (onToggleReadAloud != null) {
+                            Choice(if (isReadingAloud) "Pause Voice" else "Read Aloud", isReadingAloud, palette) {
+                                onDismiss()
+                                onToggleReadAloud()
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = palette.rule)
+            }
+
             ChoiceRow("Paper", ReaderSurfaceTheme.entries, theme, { it.label }, palette, onSelectTheme)
 
             // In-reader brightness slider with system-auto reset

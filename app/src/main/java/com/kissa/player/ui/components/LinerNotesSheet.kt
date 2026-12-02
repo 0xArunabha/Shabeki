@@ -19,8 +19,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -33,12 +41,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -52,6 +62,16 @@ fun LinerNotesSheet(
     positionMs: Long,
     lyricOffsetMs: Long,
     queue: List<Track>,
+    initialTab: Int = 0,
+    shuffleEnabled: Boolean = false,
+    repeatMode: Int = 0,
+    repeatOne: Boolean = false,
+    isCachedOffline: Boolean = false,
+    isDownloadingOffline: Boolean = false,
+    onToggleShuffle: () -> Unit = {},
+    onToggleRepeatOne: () -> Unit = {},
+    onAddToPlaylist: (() -> Unit)? = null,
+    onToggleOffline: (() -> Unit)? = null,
     onSeekToMs: (Long) -> Unit,
     onNudgeLyrics: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
@@ -61,7 +81,7 @@ fun LinerNotesSheet(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val tabs = listOf("LYRICS", "LINER NOTES", "UP NEXT [${queue.size}]")
 
     ModalBottomSheet(
@@ -152,8 +172,18 @@ fun LinerNotesSheet(
                 )
                 1 -> LinerNotesTabContent(track = track)
                 2 -> QueueTabContent(
+                    track = track,
                     queue = queue,
                     activeTrackId = track?.id,
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
+                    repeatOne = repeatOne,
+                    isCachedOffline = isCachedOffline,
+                    isDownloadingOffline = isDownloadingOffline,
+                    onToggleShuffle = onToggleShuffle,
+                    onToggleRepeatOne = onToggleRepeatOne,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onToggleOffline = onToggleOffline,
                     onSelectTrack = onSelectQueueTrack
                 )
             }
@@ -345,13 +375,69 @@ private fun NoteBlock(label: String, value: String, modifier: Modifier = Modifie
 
 @Composable
 private fun QueueTabContent(
+    track: Track?,
     queue: List<Track>,
     activeTrackId: String?,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    repeatOne: Boolean,
+    isCachedOffline: Boolean,
+    isDownloadingOffline: Boolean,
+    onToggleShuffle: () -> Unit,
+    onToggleRepeatOne: () -> Unit,
+    onAddToPlaylist: (() -> Unit)?,
+    onToggleOffline: (() -> Unit)?,
     onSelectTrack: (Track) -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val isRepeatActive = repeatMode != 0 || repeatOne
+    val isRepeatSingle = repeatMode == 1 || (repeatMode == 0 && repeatOne)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QueueModePill(
+                label = if (shuffleEnabled) "Shuffle On" else "Shuffle",
+                icon = Icons.Outlined.Shuffle,
+                active = shuffleEnabled,
+                onClick = onToggleShuffle,
+                modifier = Modifier.weight(1f)
+            )
+            QueueModePill(
+                label = when {
+                    isRepeatSingle -> "Repeat 1"
+                    isRepeatActive -> "Repeat All"
+                    else -> "Repeat"
+                },
+                icon = if (isRepeatSingle) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                active = isRepeatActive,
+                onClick = onToggleRepeatOne,
+                modifier = Modifier.weight(1f)
+            )
+            if (track != null && onAddToPlaylist != null) {
+                QueueModePill(
+                    label = "Playlist",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    active = false,
+                    onClick = onAddToPlaylist,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (track != null && track.sourceType == SourceType.YTM && onToggleOffline != null) {
+                QueueModePill(
+                    label = if (isCachedOffline) "Offline" else if (isDownloadingOffline) "Saving" else "Download",
+                    icon = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                    active = isCachedOffline || isDownloadingOffline,
+                    onClick = onToggleOffline,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         itemsIndexed(queue) { idx, item ->
             val isCurrent = item.id == activeTrackId
             Row(
@@ -398,5 +484,47 @@ private fun QueueTabContent(
             }
         }
         item { Spacer(modifier = Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun QueueModePill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+            .border(
+                1.dp,
+                if (active) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
+                RoundedCornerShape(8.dp)
+            )
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = typo.bodyMedium.copy(fontSize = 12.sp),
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

@@ -36,9 +36,9 @@ import com.kissa.player.data.model.ReaderSurfaceTheme
 import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.model.SabekiRoom
 import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
-import com.kissa.player.data.model.StudioSection
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +66,9 @@ data class KissaUiState(
     val currentTab: MainDestination = MainDestination.LOUNGE,
     val dostoyTab: DostoyDestination = DostoyDestination.DESK,
     val isPlatterExpanded: Boolean = false,
-    val studioSection: StudioSection = StudioSection.ACOUSTICS,
-    val deckMode: PlatterDeckMode = PlatterDeckMode.TURNTABLE,
+    val isSettingsOpen: Boolean = false,
+    val settingsSection: SettingsSection = SettingsSection.OVERVIEW,
+    val deckMode: PlatterDeckMode = PlatterDeckMode.SLEEVE,
     val crates: List<AlbumCrate> = emptyList(),
     val allTracks: List<Track> = emptyList(),
     val localTrackCount: Int = 0,
@@ -92,6 +93,7 @@ data class KissaUiState(
     val isLoadingLyrics: Boolean = false,
     val lyricOffsetMs: Long = 0L,
     val showLinerNotesSheet: Boolean = false,
+    val linerNotesTab: Int = 0,
     val albumSeedColor: Color? = null,
     val statusBanner: String? = null,
     val favoriteIds: Set<String> = emptySet(),
@@ -464,6 +466,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeRoom = SabekiRoom.MUSIC,
                 currentTab = tab,
+                isSettingsOpen = false,
                 isPlatterExpanded = false,
                 isAudiobookDeckExpanded = false
             )
@@ -474,6 +477,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 activeRoom = room,
+                isSettingsOpen = false,
                 isPlatterExpanded = false,
                 isAudiobookDeckExpanded = false
             )
@@ -515,6 +519,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeRoom = SabekiRoom.DOSTOY,
                 dostoyTab = tab,
+                isSettingsOpen = false,
                 isPlatterExpanded = false,
                 isAudiobookDeckExpanded = false
             )
@@ -530,36 +535,47 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPlatter() {
-        _uiState.update { it.copy(isPlatterExpanded = true, isAudiobookDeckExpanded = false) }
+        _uiState.update { it.copy(isPlatterExpanded = true, isAudiobookDeckExpanded = false, isSettingsOpen = false) }
     }
 
     fun closePlatter() {
         _uiState.update { it.copy(isPlatterExpanded = false) }
     }
 
-    fun setStudioSection(section: StudioSection) {
-        _uiState.update { it.copy(studioSection = section) }
+    fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
+        _uiState.update {
+            it.copy(
+                isSettingsOpen = true,
+                settingsSection = section,
+                isPlatterExpanded = false,
+                isAudiobookDeckExpanded = false
+            )
+        }
+    }
+
+    fun closeSettings() {
+        _uiState.update { it.copy(isSettingsOpen = false) }
+    }
+
+    fun setSettingsSection(section: SettingsSection) {
+        _uiState.update { it.copy(settingsSection = section) }
     }
 
     fun openCrateWith(filter: CrateFilter, viewMode: CrateViewMode = CrateViewMode.SONGS) {
         _uiState.update {
             it.copy(
+                activeRoom = SabekiRoom.MUSIC,
                 currentTab = MainDestination.CRATE,
                 crateFilter = filter,
                 crateViewMode = viewMode,
+                isSettingsOpen = false,
                 isPlatterExpanded = false
             )
         }
     }
 
-    fun openAcousticsInStudio() {
-        _uiState.update {
-            it.copy(
-                currentTab = MainDestination.STUDIO,
-                studioSection = StudioSection.ACOUSTICS,
-                isPlatterExpanded = false
-            )
-        }
+    fun openAcousticsInSettings() {
+        openSettings(SettingsSection.ACOUSTICS)
     }
 
     fun toggleDeckMode() {
@@ -596,6 +612,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCrateViewMode(mode: CrateViewMode) {
         _uiState.update { it.copy(crateViewMode = mode) }
+    }
+
+    fun setCrateSort(sort: CrateSort) {
+        _uiState.update { it.copy(crateSort = sort) }
     }
 
     fun cycleCrateSort() {
@@ -780,8 +800,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = controller.toggleShuffle()
     fun toggleRepeatOne() = controller.toggleRepeatOne()
 
-    fun setLinerNotesVisible(visible: Boolean) {
-        _uiState.update { it.copy(showLinerNotesSheet = visible) }
+    fun setLinerNotesVisible(visible: Boolean, initialTab: Int = 0) {
+        _uiState.update { it.copy(showLinerNotesSheet = visible, linerNotesTab = initialTab) }
     }
 
     fun nudgeLyrics(deltaMs: Long) {

@@ -132,26 +132,23 @@ fun LoungeScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Minimalist Editorial Header (single Search action; room & surface controls stay separated cleanly)
+        // 1. Editorial Header with plain subtitle (Search lives in bottom Search tab)
         item(key = "lounge_header") {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = "Lounge",
                     style = typo.crateDisplay,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f)
+                    color = colors.onSurface
                 )
-
-                KissaHeaderIconButton(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = "Open Search",
-                    onClick = onOpenSearch
+                Text(
+                    text = "Music, live radio & recent plays",
+                    style = typo.body.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant
                 )
             }
         }

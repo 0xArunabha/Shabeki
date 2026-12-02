@@ -100,7 +100,7 @@ fun MiniPlatterStrip(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = track.artist,
-                        style = typo.body.copy(fontSize = 11.5.sp),
+                        style = typo.body.copy(fontSize = 12.sp),
                         color = colors.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

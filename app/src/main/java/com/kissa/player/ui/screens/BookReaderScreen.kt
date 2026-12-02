@@ -540,11 +540,11 @@ fun BookReaderScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    BarButton(Icons.AutoMirrored.Rounded.ArrowBack, "Close reader", inkPrimary, onCloseReader)
-                    Spacer(Modifier.width(4.dp))
+                    BarButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Library", inkPrimary, onCloseReader)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = book.title,
@@ -571,29 +571,32 @@ fun BookReaderScreen(
                         )
                     }
                     if (activeChapter != null) {
-                        BarButton(
-                            Icons.Rounded.RecordVoiceOver,
-                            if (isThisBookReadAloud) "Toggle read aloud" else "Read aloud from this page",
-                            if (isThisBookReadAloud) accent else inkPrimary,
-                            ::requestAndStartReadAloud
-                        )
-                        BarButton(Icons.Rounded.Search, "Search inside book", inkPrimary) { contentsTab = 2 }
-                        BarButton(
-                            if (pageBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                            if (pageBookmark != null) "Remove bookmark" else "Bookmark this page",
-                            if (pageBookmark != null) accent else inkPrimary
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(chipBg)
+                                .border(1.dp, rule, RoundedCornerShape(99.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Display and Voice options"
+                                ) { showSettings = true }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            val item = pageBookmark?.scrollOffset ?: viewState.anchorItem
-                            val from = (item - 1).coerceAtLeast(0)
-                            val excerpt = (from until activeChapter.bodyParagraphs.size)
-                                .firstOrNull { activeChapter.kinds[it] != BlockKind.TITLE_ECHO }
-                                ?.let { activeChapter.bodyParagraphs[it] }
-                                ?: activeChapter.title
-                            onToggleBookmark(safeChapterIndex, item, activeChapter.title, excerpt, pageBookmark != null)
-                        }
-                        BarButton(Icons.Rounded.FormatSize, "Reading settings", inkPrimary) { showSettings = true }
-                        BarButton(Icons.AutoMirrored.Rounded.FormatListBulleted, "Contents and bookmarks", inkPrimary) {
-                            contentsTab = 0
+                            Icon(
+                                imageVector = Icons.Rounded.FormatSize,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Display & Voice",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = inkPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -743,27 +746,59 @@ fun BookReaderScreen(
                             )
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(chipBg.copy(alpha = 0.72f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val canGoBack = safeChapterIndex > 0
                             val canGoOn = safeChapterIndex < chapters.lastIndex
                             BarButton(
-                                Icons.Rounded.ChevronLeft,
-                                "Previous chapter",
-                                if (canGoBack) inkPrimary else inkMuted.copy(alpha = 0.35f)
-                            ) { if (canGoBack) onChangePosition(ReadingPosition(safeChapterIndex - 1, 0)) }
-                            Text(
-                                text = "Chapter ${safeChapterIndex + 1} of ${chapters.size} · $pct%",
-                                style = typo.body.copy(fontSize = 13.sp),
-                                color = accent
-                            )
+                                if (pageBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                if (pageBookmark != null) "Remove bookmark" else "Bookmark this page",
+                                if (pageBookmark != null) accent else inkPrimary
+                            ) {
+                                val item = pageBookmark?.scrollOffset ?: viewState.anchorItem
+                                val from = (item - 1).coerceAtLeast(0)
+                                val excerpt = (from until activeChapter.bodyParagraphs.size)
+                                    .firstOrNull { activeChapter.kinds[it] != BlockKind.TITLE_ECHO }
+                                    ?.let { activeChapter.bodyParagraphs[it] }
+                                    ?: activeChapter.title
+                                onToggleBookmark(safeChapterIndex, item, activeChapter.title, excerpt, pageBookmark != null)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BarButton(
+                                    Icons.Rounded.ChevronLeft,
+                                    "Previous chapter",
+                                    if (canGoBack) inkPrimary else inkMuted.copy(alpha = 0.35f)
+                                ) { if (canGoBack) onChangePosition(ReadingPosition(safeChapterIndex - 1, 0)) }
+                                Text(
+                                    text = "Ch. ${safeChapterIndex + 1}/${chapters.size} · $pct%",
+                                    style = typo.bodyMedium.copy(fontSize = 13.sp),
+                                    color = accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(role = Role.Button, onClickLabel = "Open table of contents") {
+                                            contentsTab = 0
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                                BarButton(
+                                    Icons.Rounded.ChevronRight,
+                                    "Next chapter",
+                                    if (canGoOn) inkPrimary else inkMuted.copy(alpha = 0.35f)
+                                ) { if (canGoOn) onChangePosition(ReadingPosition(safeChapterIndex + 1, 0)) }
+                            }
                             BarButton(
-                                Icons.Rounded.ChevronRight,
-                                "Next chapter",
-                                if (canGoOn) inkPrimary else inkMuted.copy(alpha = 0.35f)
-                            ) { if (canGoOn) onChangePosition(ReadingPosition(safeChapterIndex + 1, 0)) }
+                                Icons.Rounded.RecordVoiceOver,
+                                if (isThisBookReadAloud) "Toggle read aloud" else "Read aloud from this page",
+                                if (isThisBookReadAloud) accent else inkPrimary,
+                                ::requestAndStartReadAloud
+                            )
                         }
                         if (safeChapterIndex == chapters.lastIndex) {
                             Spacer(Modifier.height(4.dp))
@@ -797,7 +832,11 @@ fun BookReaderScreen(
             theme = readerTheme,
             fontSizeSp = fontSizeSp,
             measuredWpm = measuredWpm,
+            isBookmarked = pageBookmark != null,
+            isReadingAloud = isThisBookReadAloud && readAloudState.isSpeaking,
             palette = palette,
+            onOpenContents = { tab -> contentsTab = tab },
+            onToggleReadAloud = ::requestAndStartReadAloud,
             onChangePrefs = onChangePrefs,
             onSelectTheme = onSelectReaderTheme,
             onChangeFontSize = onChangeFontSize,

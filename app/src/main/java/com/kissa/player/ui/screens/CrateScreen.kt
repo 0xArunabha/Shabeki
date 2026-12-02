@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -61,6 +63,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -87,6 +91,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -100,6 +105,7 @@ import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LibraryOrganization
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
@@ -149,6 +155,7 @@ fun CrateScreen(
     onToggleSurface: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onSelectFilter: (CrateFilter) -> Unit,
+    onSelectSort: (CrateSort) -> Unit = {},
     onCycleSort: () -> Unit,
     onSelectViewMode: (CrateViewMode) -> Unit,
     onUpdateLibraryQuery: (String) -> Unit,
@@ -200,34 +207,32 @@ fun CrateScreen(
     val queryTrimmed = librarySearchQuery.trim()
     val queryLower = queryTrimmed.lowercase()
 
-    // Base tracks according to selected Source chip (ALL, LOCAL, YTM, HI_RES, FAVORITES, HISTORY)
-    val sourceTracks = remember(allTracks, historyTracks, favoriteIds, crateFilter) {
-        when (crateFilter) {
-            CrateFilter.ALL -> allTracks
-            CrateFilter.LOCAL -> allTracks.filter { it.sourceType == SourceType.LOCAL }
-            CrateFilter.YTM -> allTracks.filter { it.sourceType == SourceType.YTM }
-            CrateFilter.HI_RES -> allTracks.filter { it.sourceType == SourceType.ARCHIVE_ORG }
-            CrateFilter.FAVORITES -> allTracks.filter { it.id in favoriteIds }
-            CrateFilter.HISTORY -> historyTracks
-        }
+    // Base tracks & filtered/sorted tracks via LibraryOrganization
+    val filteredTracks = remember(allTracks, historyTracks, favoriteIds, crateFilter, crateSort, queryLower) {
+        LibraryOrganization.filterAndSortTracks(
+            allTracks = allTracks,
+            historyTracks = historyTracks,
+            favoriteIds = favoriteIds,
+            filter = crateFilter,
+            sort = crateSort,
+            query = queryLower
+        )
     }
 
-    val filteredTracks = remember(sourceTracks, crateSort, queryLower) {
-        val matched = if (queryLower.isBlank()) {
-            sourceTracks
-        } else {
-            sourceTracks.filter { trackMatchesLibraryQuery(it, queryLower) }
-        }
-        when (crateSort) {
-            CrateSort.FILED -> matched
-            CrateSort.TITLE -> matched.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-            CrateSort.ARTIST -> matched.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist })
-        }
+    val sourceTracks = remember(allTracks, historyTracks, favoriteIds, crateFilter) {
+        LibraryOrganization.filterAndSortTracks(
+            allTracks = allTracks,
+            historyTracks = historyTracks,
+            favoriteIds = favoriteIds,
+            filter = crateFilter,
+            sort = CrateSort.FILED,
+            query = ""
+        )
     }
 
     val sourceCrates = remember(crates, crateFilter, historyTracks, favoriteIds) {
         when (crateFilter) {
-            CrateFilter.ALL -> crates
+            CrateFilter.ALL, CrateFilter.PLAYLISTS -> crates
             CrateFilter.LOCAL -> filterCratesBySource(crates, SourceType.LOCAL)
             CrateFilter.YTM -> filterCratesBySource(crates, SourceType.YTM)
             CrateFilter.HI_RES -> filterCratesBySource(crates, SourceType.ARCHIVE_ORG)
@@ -306,7 +311,9 @@ fun CrateScreen(
             .fillMaxSize()
             .background(colors.surface)
     ) {
-        // 1. Clean Title Header (Search toggle · Rescan · Sort)
+        var showSortMenu by remember { mutableStateOf(false) }
+
+        // 1. Clean Title Header with plain subtitle + single library filter toggle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -314,108 +321,36 @@ fun CrateScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "The Crate",
-                style = typo.crateDisplay,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                KissaHeaderIconButton(
-                    icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = if (showLibrarySearch) "Close library filter" else "Filter library",
-                    tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
-                    onClick = {
-                        if (showLibrarySearch) {
-                            onUpdateLibraryQuery("")
-                            showLibrarySearch = false
-                        } else {
-                            showLibrarySearch = true
-                        }
-                    }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Crate",
+                    style = typo.crateDisplay,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-
-                if (hasAudioPermission) {
-                    KissaHeaderIconButton(
-                        icon = Icons.Outlined.Refresh,
-                        contentDescription = "Rescan local audio",
-                        onClick = onRescanLocal
-                    )
-                }
-
-                // Single-line compact Sort control
-                Row(
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainer)
-                        .clickable { onCycleSort() }
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapVert,
-                        contentDescription = "Sort order",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = crateSort.label,
-                        style = typo.monoBold,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                Text(
+                    text = "Saved songs, albums & playlists",
+                    style = typo.body.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-        }
 
-        // 2. View Mode Underline Tab Strip (Songs | Albums | Artists | Folders | Playlists | Crate)
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                CrateViewMode.entries.forEach { mode ->
-                    val selected = mode == crateViewMode
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { onSelectViewMode(mode) }
-                            .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = typo.bodyMedium.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            color = if (selected) colors.primary else colors.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .height(2.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) colors.primary else Color.Transparent)
-                        )
+            KissaHeaderIconButton(
+                icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = if (showLibrarySearch) "Close library filter" else "Filter within library",
+                tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
+                onClick = {
+                    if (showLibrarySearch) {
+                        onUpdateLibraryQuery("")
+                        showLibrarySearch = false
+                    } else {
+                        showLibrarySearch = true
                     }
                 }
-            }
-            KissaLedgerDivider()
+            )
         }
 
         // Expandable Library Search Bar
@@ -423,7 +358,7 @@ fun CrateScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
                     .heightIn(min = 42.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceContainerLowest)
@@ -466,42 +401,205 @@ fun CrateScreen(
                         tint = colors.outline,
                         modifier = Modifier
                             .size(18.dp)
-                            .clickable { onUpdateLibraryQuery("") }
+                            .clickable(role = Role.Button, onClickLabel = "Clear filter") { onUpdateLibraryQuery("") }
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-
-        // 3. Single Source Filter Chip Strip (All | Local | YT Music | Hi-Res | Favorites | History)
+        // 2. Simplified 4 Filter Pills (All · Local · Favorites · Playlists) + Sort & View Menu
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            CrateFilter.entries.forEach { filter ->
-                val count = when (filter) {
-                    CrateFilter.ALL -> allTracks.size
-                    CrateFilter.LOCAL -> localTrackCount
-                    CrateFilter.YTM -> ytmTrackCount
-                    CrateFilter.HI_RES -> hiResTrackCount
-                    CrateFilter.FAVORITES -> favoriteIds.size
-                    CrateFilter.HISTORY -> historyTracks.size
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LibraryOrganization.cratePrimaryPills.forEach { filter ->
+                    val selected = if (filter == CrateFilter.PLAYLISTS) {
+                        crateViewMode == CrateViewMode.PLAYLISTS || crateFilter == CrateFilter.PLAYLISTS
+                    } else {
+                        crateFilter == filter && crateViewMode != CrateViewMode.PLAYLISTS
+                    }
+                    LibraryChip(
+                        label = filter.label,
+                        selected = selected,
+                        accent = true,
+                        onClick = {
+                            if (filter == CrateFilter.PLAYLISTS) {
+                                onSelectFilter(CrateFilter.PLAYLISTS)
+                                onSelectViewMode(CrateViewMode.PLAYLISTS)
+                            } else {
+                                onSelectFilter(filter)
+                                if (crateViewMode == CrateViewMode.PLAYLISTS) {
+                                    onSelectViewMode(CrateViewMode.SONGS)
+                                }
+                            }
+                        }
+                    )
                 }
-                val selected = filter == crateFilter
-                LibraryChip(
-                    label = "${filter.label} ($count)",
-                    selected = selected,
-                    accent = true,
-                    onClick = { onSelectFilter(filter) }
-                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Box {
+                val activeSecondarySource = crateFilter.takeUnless { it.isPrimaryPill }
+                val sortBadgeText = when {
+                    activeSecondarySource != null -> "${activeSecondarySource.label} ▾"
+                    crateViewMode != CrateViewMode.SONGS && crateViewMode != CrateViewMode.PLAYLISTS -> "${crateViewMode.label} ▾"
+                    else -> "Sort ▾"
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (activeSecondarySource != null) colors.primaryContainer
+                            else colors.surfaceContainerHigh
+                        )
+                        .border(
+                            1.dp,
+                            colors.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable(role = Role.Button, onClickLabel = "Open Sort, View, and Source menu") {
+                            showSortMenu = true
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = sortBadgeText,
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (activeSecondarySource != null) colors.primary else colors.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { showSortMenu = false },
+                    containerColor = colors.surfaceContainerLow
+                ) {
+                    Text(
+                        text = "SORT ORDER",
+                        style = typo.monoBold.copy(fontSize = 12.sp),
+                        color = colors.outline,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                    CrateSort.entries.forEach { sortOpt ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = sortOpt.label,
+                                    style = typo.body.copy(fontSize = 13.sp),
+                                    color = if (sortOpt == crateSort) colors.primary else colors.onSurface
+                                )
+                            },
+                            trailingIcon = if (sortOpt == crateSort) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                onSelectSort(sortOpt)
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                    Text(
+                        text = "GROUP / VIEW",
+                        style = typo.monoBold.copy(fontSize = 12.sp),
+                        color = colors.outline,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                    listOf(
+                        CrateViewMode.SONGS,
+                        CrateViewMode.ALBUMS,
+                        CrateViewMode.ARTISTS,
+                        CrateViewMode.FOLDERS,
+                        CrateViewMode.DECK
+                    ).forEach { mode ->
+                        val activeMode = mode == crateViewMode
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = mode.label,
+                                    style = typo.body.copy(fontSize = 13.sp),
+                                    color = if (activeMode) colors.primary else colors.onSurface
+                                )
+                            },
+                            trailingIcon = if (activeMode) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                if (crateFilter == CrateFilter.PLAYLISTS) onSelectFilter(CrateFilter.ALL)
+                                onSelectViewMode(mode)
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                    Text(
+                        text = "OTHER SOURCES",
+                        style = typo.monoBold.copy(fontSize = 12.sp),
+                        color = colors.outline,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                    LibraryOrganization.crateExtraSourceFilters.forEach { src ->
+                        val activeSrc = src == crateFilter
+                        val countLabel = when (src) {
+                            CrateFilter.YTM -> "$ytmTrackCount"
+                            CrateFilter.HI_RES -> "$hiResTrackCount"
+                            CrateFilter.HISTORY -> "${historyTracks.size}"
+                            else -> ""
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "${src.label} ($countLabel)",
+                                    style = typo.body.copy(fontSize = 13.sp),
+                                    color = if (activeSrc) colors.primary else colors.onSurface
+                                )
+                            },
+                            trailingIcon = if (activeSrc) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                onSelectFilter(src)
+                                if (crateViewMode == CrateViewMode.PLAYLISTS) onSelectViewMode(CrateViewMode.SONGS)
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                    if (hasAudioPermission) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Rescan device audio",
+                                    style = typo.body.copy(fontSize = 13.sp),
+                                    color = colors.primary
+                                )
+                            },
+                            onClick = {
+                                onRescanLocal()
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Permission callout if Local audio isn't connected yet
         if (!hasAudioPermission && (crateFilter == CrateFilter.ALL || crateFilter == CrateFilter.LOCAL)) {
@@ -693,7 +791,7 @@ fun CrateScreen(
                         } else {
                             "$cachedFavCount/${favYtmTracks.size} YT Music favorites cached offline"
                         },
-                        style = typo.body.copy(fontSize = 11.5.sp),
+                        style = typo.body.copy(fontSize = 12.sp),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1354,13 +1452,15 @@ private fun PlaylistsLibrarySection(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(colors.surfaceContainer)
-                                            .clickable { onMoveTrack(activePlaylist.id, idx, idx - 1) }
-                                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                                            .clickable(role = Role.Button, onClickLabel = "Move track up") {
+                                                onMoveTrack(activePlaylist.id, idx, idx - 1)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
-                                        Spacer(Modifier.width(2.dp))
-                                        Text("UP", style = typo.monoMicro.copy(fontSize = 9.sp), color = colors.onSurfaceVariant)
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("UP", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
                                     }
                                     Spacer(Modifier.width(6.dp))
                                 }
@@ -1369,13 +1469,15 @@ private fun PlaylistsLibrarySection(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(colors.surfaceContainer)
-                                            .clickable { onMoveTrack(activePlaylist.id, idx, idx + 1) }
-                                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                                            .clickable(role = Role.Button, onClickLabel = "Move track down") {
+                                                onMoveTrack(activePlaylist.id, idx, idx + 1)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
-                                        Spacer(Modifier.width(2.dp))
-                                        Text("DOWN", style = typo.monoMicro.copy(fontSize = 9.sp), color = colors.onSurfaceVariant)
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("DOWN", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1753,7 +1855,7 @@ private fun AlbumsLibraryGrid(
                                 ) {
                                     Text(
                                         text = "${crate.tracks.size} TRK",
-                                        style = typo.monoMicro.copy(fontSize = 8.5.sp),
+                                        style = typo.monoMicro.copy(fontSize = 12.sp),
                                         color = colors.surfaceContainerLowest
                                     )
                                 }
@@ -1768,7 +1870,7 @@ private fun AlbumsLibraryGrid(
                             )
                             Text(
                                 text = crate.artist,
-                                style = typo.body.copy(fontSize = 11.5.sp),
+                                style = typo.body.copy(fontSize = 12.sp),
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2242,14 +2344,14 @@ private fun CrateSpineStrip(crate: AlbumCrate, widthFraction: Float, containerCo
     ) {
         Text(
             text = "${crate.catalogNumber} · ${crate.title.uppercase()}",
-            style = typo.monoMicro.copy(fontSize = 9.sp),
+            style = typo.monoMicro.copy(fontSize = 12.sp),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
-        Text(crate.artist, style = typo.body.copy(fontSize = 11.sp), color = colors.secondary, maxLines = 1)
+        Text(crate.artist, style = typo.body.copy(fontSize = 12.sp), color = colors.secondary, maxLines = 1)
     }
 }
 

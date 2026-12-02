@@ -135,7 +135,15 @@ private fun BookSpineFallback(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = book.title,
-                    style = typo.ledgerTitle.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                    style = typo.ledgerTitle.copy(
+                        fontFamily = if (com.kissa.player.ui.reader.containsBengaliScript(book.title)) {
+                            com.kissa.player.ui.theme.NotoSerifBengaliFamily
+                        } else {
+                            com.kissa.player.ui.theme.NewsreaderFamily
+                        },
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp
+                    ),
                     color = colors.onSurface,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis

@@ -50,7 +50,11 @@ fun KissaHeaderIconButton(
             .size(40.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceContainer)
-            .clickable(onClick = onClick),
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(

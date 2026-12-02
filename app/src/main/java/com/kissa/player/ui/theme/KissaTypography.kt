@@ -61,31 +61,31 @@ val SpaceMonoFamily = FontFamily(
 @Immutable
 data class KissaTypography(
     val crateDisplay: TextStyle = TextStyle(
-        fontFamily = NewsreaderFamily,
-        fontStyle = FontStyle.Italic,
-        fontWeight = FontWeight.Normal,
-        fontSize = 31.sp,
+        fontFamily = IbmPlexSansFamily,
+        fontStyle = FontStyle.Normal,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 30.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.5).sp
     ),
     val trackHeadline: TextStyle = TextStyle(
-        fontFamily = NewsreaderFamily,
-        fontStyle = FontStyle.Italic,
-        fontWeight = FontWeight.Medium,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontFamily = IbmPlexSansFamily,
+        fontStyle = FontStyle.Normal,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
         letterSpacing = (-0.3).sp
     ),
     val editorialSubhead: TextStyle = TextStyle(
-        fontFamily = NewsreaderFamily,
-        fontStyle = FontStyle.Italic,
-        fontWeight = FontWeight.Normal,
+        fontFamily = IbmPlexSansFamily,
+        fontStyle = FontStyle.Normal,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp
     ),
     val ledgerTitle: TextStyle = TextStyle(
-        fontFamily = NewsreaderFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = IbmPlexSansFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 20.sp
     ),
@@ -104,23 +104,23 @@ data class KissaTypography(
     val monoLabel: TextStyle = TextStyle(
         fontFamily = SpaceMonoFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.8.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp
     ),
     val monoMicro: TextStyle = TextStyle(
         fontFamily = SpaceMonoFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.7.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
     ),
     val monoBold: TextStyle = TextStyle(
         fontFamily = SpaceMonoFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.8.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp
     )
 )
 

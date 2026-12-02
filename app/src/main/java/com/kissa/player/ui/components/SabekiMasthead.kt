@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
@@ -29,17 +30,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.SabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
+private fun SabekiRoom.displayTitle(): String = when (this) {
+    SabekiRoom.MUSIC -> "Music"
+    SabekiRoom.DOSTOY -> "Books"
+}
+
 /**
- * Compact dual-room top masthead switching cleanly between:
- * - **SABEKI** (`সাবেকী`, Music Listening Room)
- * - **DOSTOY** (Literary Audiobooks & E-Books Reading Room)
+ * Shared top masthead for both Music and Books rooms:
+ * left audio/brand status indicator, centered room switcher, and one Settings gear.
  */
 @Composable
 fun SabekiMasthead(
@@ -48,6 +58,7 @@ fun SabekiMasthead(
     activeAudioLabel: String?,
     onSelectRoom: (SabekiRoom) -> Unit,
     onJumpToMusic: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
@@ -62,68 +73,80 @@ fun SabekiMasthead(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 7.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            Box(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                contentAlignment = Alignment.CenterStart
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (isAudioPlaying) colors.primary else colors.outlineVariant)
-                )
-                if (activeRoom == SabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
-                    Row(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable(onClick = onJumpToMusic)
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Music playing",
-                            tint = colors.primary,
-                            modifier = Modifier.size(12.dp)
-                        )
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isAudioPlaying) colors.primary else colors.outlineVariant)
+                    )
+                    if (activeRoom == SabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainer)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Open now playing track",
+                                    onClick = onJumpToMusic
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = activeAudioLabel,
+                                style = typo.monoMicro.copy(fontSize = 12.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
                         Text(
-                            text = activeAudioLabel,
-                            style = typo.monoMicro,
+                            text = "SHABEKI",
+                            style = typo.monoBold.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                } else {
-                    Text(
-                        text = if (activeRoom == SabekiRoom.MUSIC) {
-                            "সাবেকী · LISTENING ROOM"
-                        } else {
-                            "দস্তয় · READING ROOM"
-                        },
-                        style = typo.monoMicro,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
-
-            Spacer(Modifier.width(8.dp))
 
             SabekiRoomSwitch(
                 activeRoom = activeRoom,
                 onSelectRoom = onSelectRoom
             )
+
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                KissaHeaderIconButton(
+                    icon = Icons.Outlined.Settings,
+                    contentDescription = "Open Settings",
+                    onClick = onOpenSettings
+                )
+            }
         }
-        KissaLedgerDivider()
     }
 }
 
@@ -147,6 +170,7 @@ fun SabekiRoomSwitch(
     ) {
         SabekiRoom.entries.forEach { room ->
             val selected = room == activeRoom
+            val label = room.displayTitle()
             val pillBg by animateColorAsState(
                 targetValue = if (selected) colors.primary else Color.Transparent,
                 animationSpec = tween(220),
@@ -161,21 +185,29 @@ fun SabekiRoomSwitch(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(pillBg)
-                    .clickable { onSelectRoom(room) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .semantics {
+                        this.selected = selected
+                        contentDescription = "$label room"
+                    }
+                    .clickable(
+                        role = Role.Tab,
+                        onClickLabel = "Switch to $label room"
+                    ) { onSelectRoom(room) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = if (room == SabekiRoom.MUSIC) Icons.Rounded.Album else Icons.AutoMirrored.Rounded.MenuBook,
-                    contentDescription = room.label,
+                    contentDescription = null,
                     tint = pillFg,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = room.label,
-                    style = typo.monoMicro.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                    text = label,
+                    style = typo.bodyMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     color = pillFg,
                     maxLines = 1,

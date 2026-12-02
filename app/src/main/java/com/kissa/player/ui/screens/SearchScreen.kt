@@ -163,17 +163,22 @@ fun SearchScreen(
             .fillMaxSize()
             .background(colors.surface)
     ) {
-        // Header
-        Row(
+        // Header with plain subtitle
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = "Search",
                 style = typo.crateDisplay,
                 color = colors.onSurface
+            )
+            Text(
+                text = "Find songs, albums & live lossless radio",
+                style = typo.body.copy(fontSize = 13.sp),
+                color = colors.onSurfaceVariant
             )
         }
 

@@ -28,15 +28,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,19 +62,14 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
-import com.kissa.player.data.model.DailyReadingStat
+import com.kissa.player.data.model.BookShelfSort
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
-import com.kissa.player.data.model.ReaderSurfaceTheme
+import com.kissa.player.data.model.LibraryOrganization
 import com.kissa.player.data.model.ShelfFilter
-import com.kissa.player.data.model.SleepTimerOption
-import com.kissa.player.data.model.SurfaceMode
-import com.kissa.player.ui.components.KissaHeaderIconButton
 import com.kissa.player.ui.components.KissaLedgerDivider
-import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
-import com.kissa.player.ui.theme.NewsreaderFamily
 import kotlin.math.roundToInt
 
 private data class LiteraryTopic(
@@ -93,8 +91,6 @@ private val DOSTOY_TOPICS = listOf(
     LiteraryTopic("Speculative & Sci-Fi", "H.G. Wells Mary Shelley", "CLASSIC SCI-FI", Color(0xFF3E5E63))
 )
 
-private val AUDIOBOOK_SPEED_OPTIONS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
-
 @Composable
 fun DostoyRoomShell(
     destination: DostoyDestination,
@@ -111,15 +107,7 @@ fun DostoyRoomShell(
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
-    surfaceMode: SurfaceMode,
-    readerTheme: ReaderSurfaceTheme,
-    readerFontSizeSp: Int,
-    audiobookSpeed: Float,
-    sleepTimerOption: SleepTimerOption,
-    sleepRemainingSec: Int?,
-    cachedBooksBytes: Long,
     measuredWpm: Int = 220,
-    dailyReadingStats: List<DailyReadingStat> = emptyList(),
     onSelectDestination: (DostoyDestination) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectCatalogFilter: (DostoyCatalogFilter) -> Unit,
@@ -130,12 +118,6 @@ fun DostoyRoomShell(
     onResumeBook: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
-    onSelectSurfaceMode: (SurfaceMode) -> Unit,
-    onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
-    onChangeReaderFontSize: (Int) -> Unit,
-    onSelectAudiobookSpeed: (Float) -> Unit,
-    onSelectSleepTimer: (SleepTimerOption) -> Unit,
-    onClearBookCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
@@ -179,7 +161,6 @@ fun DostoyRoomShell(
             onSelectFilter = onSelectCatalogFilter,
             onSubmitSearch = onSubmitBookSearch,
             onSelectTopic = onSelectQuickTopic,
-            onImportLocalBook = onImportLocalBook,
             onOpenBookDetail = onOpenBookDetail,
             onToggleSaveBook = onToggleSaveBook,
             onToggleOfflineBook = onToggleOfflineBook,
@@ -197,26 +178,6 @@ fun DostoyRoomShell(
             onOpenBookDetail = onOpenBookDetail,
             onToggleSaveBook = onToggleSaveBook,
             onToggleOfflineBook = onToggleOfflineBook,
-            modifier = modifier
-        )
-
-        DostoyDestination.STUDY -> DostoyStudyScreen(
-            surfaceMode = surfaceMode,
-            readerTheme = readerTheme,
-            readerFontSizeSp = readerFontSizeSp,
-            audiobookSpeed = audiobookSpeed,
-            sleepTimerOption = sleepTimerOption,
-            sleepRemainingSec = sleepRemainingSec,
-            cachedBooksBytes = cachedBooksBytes,
-            savedBookCount = savedBooks.size,
-            measuredWpm = measuredWpm,
-            dailyReadingStats = dailyReadingStats,
-            onSelectSurfaceMode = onSelectSurfaceMode,
-            onSelectReaderTheme = onSelectReaderTheme,
-            onChangeReaderFontSize = onChangeReaderFontSize,
-            onSelectAudiobookSpeed = onSelectAudiobookSpeed,
-            onSelectSleepTimer = onSelectSleepTimer,
-            onClearBookCache = onClearBookCache,
             modifier = modifier
         )
     }
@@ -263,22 +224,38 @@ private fun DostoyDeskScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Dostoy",
-                    style = typo.crateDisplay,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KissaHeaderIconButton(
-                        icon = Icons.Outlined.FileOpen,
-                        contentDescription = "Import EPUB or TXT books",
-                        onClick = onImportLocalBook
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Desk",
+                        style = typo.crateDisplay,
+                        color = colors.onSurface
                     )
-                    KissaHeaderIconButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = "Search books and audiobooks",
-                        onClick = { onOpenCatalog(DostoyCatalogFilter.ALL) }
+                    Text(
+                        text = "Continue reading & curated picks",
+                        style = typo.body.copy(fontSize = 13.sp),
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") { onImportLocalBook() }
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FileOpen,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "+ Import",
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.onSurface
                     )
                 }
             }
@@ -507,7 +484,6 @@ private fun DostoyCatalogScreen(
     onSelectFilter: (DostoyCatalogFilter) -> Unit,
     onSubmitSearch: () -> Unit,
     onSelectTopic: (String, DostoyCatalogFilter) -> Unit,
-    onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
@@ -522,36 +498,22 @@ private fun DostoyCatalogScreen(
             .fillMaxSize()
             .background(colors.surface)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = "Catalog",
                 style = typo.crateDisplay,
                 color = colors.onSurface
             )
-            Row(
-                modifier = Modifier
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-                    .clickable(onClick = onImportLocalBook)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.FileOpen,
-                    contentDescription = "Import EPUB or TXT",
-                    tint = colors.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text("IMPORT EPUB/TXT", style = typo.monoBold, color = colors.onSurface)
-            }
+            Text(
+                text = "Find e-books, audiobooks & modern titles",
+                style = typo.body.copy(fontSize = 13.sp),
+                color = colors.onSurfaceVariant
+            )
         }
 
         // Search input
@@ -843,14 +805,17 @@ private fun DostoyShelfScreen(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     var filter by remember { mutableStateOf(ShelfFilter.ALL) }
+    var sort by remember { mutableStateOf(BookShelfSort.RECENT) }
+    var showSortMenu by remember { mutableStateOf(false) }
 
-    val filtered = remember(savedBooks, filter, bookProgressMap) {
-        when (filter) {
-            ShelfFilter.ALL -> savedBooks
-            ShelfFilter.READING -> savedBooks.filter { (bookProgressMap[it.id]?.progressFraction ?: 0f) > 0.01f }
-            ShelfFilter.AUDIOBOOK -> savedBooks.filter { it.mediaType == BookMediaType.AUDIOBOOK }
-            ShelfFilter.EBOOK -> savedBooks.filter { it.mediaType == BookMediaType.EBOOK }
-        }
+    val filtered = remember(savedBooks, filter, sort, bookProgressMap, measuredWpm) {
+        LibraryOrganization.filterAndSortBooks(
+            savedBooks = savedBooks,
+            progressMap = bookProgressMap,
+            filter = filter,
+            sort = sort,
+            measuredWpm = measuredWpm
+        )
     }
 
     Column(
@@ -865,46 +830,137 @@ private fun DostoyShelfScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "The Shelf",
-                style = typo.crateDisplay,
-                color = colors.onSurface
-            )
-            KissaHeaderIconButton(
-                icon = Icons.Outlined.FileOpen,
-                contentDescription = "Import EPUB or TXT books",
-                onClick = onImportLocalBook
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Shelf",
+                    style = typo.crateDisplay,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = "Offline books & reading progress",
+                    style = typo.body.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.primary)
+                    .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") { onImportLocalBook() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FileOpen,
+                    contentDescription = null,
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "+ Import",
+                    style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.onPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            ShelfFilter.entries.forEach { tab ->
-                val selected = tab == filter
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-                        .border(
-                            1.dp,
-                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                            CircleShape
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ShelfFilter.entries.forEach { tab ->
+                    val selected = tab == filter
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) colors.primary else colors.surfaceContainer)
+                            .border(
+                                1.dp,
+                                if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
+                                CircleShape
+                            )
+                            .clickable(role = Role.Tab, onClickLabel = "Filter ${tab.label}") { filter = tab }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = typo.bodyMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        .clickable { filter = tab }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Open shelf sort menu") {
+                            showSortMenu = true
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = tab.label.uppercase(),
-                        style = typo.monoMicro.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
-                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        text = if (sort == BookShelfSort.RECENT) "Sort ▾" else "${sort.label} ▾",
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.onSurface,
                         maxLines = 1,
                         softWrap = false
                     )
+                }
+
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { showSortMenu = false },
+                    containerColor = colors.surfaceContainerLow
+                ) {
+                    Text(
+                        text = "SORT SHELF BY",
+                        style = typo.monoBold.copy(fontSize = 12.sp),
+                        color = colors.outline,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                    BookShelfSort.entries.forEach { sortOpt ->
+                        val active = sortOpt == sort
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = sortOpt.label,
+                                    style = typo.body.copy(fontSize = 13.sp),
+                                    color = if (active) colors.primary else colors.onSurface
+                                )
+                            },
+                            trailingIcon = if (active) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                sort = sortOpt
+                                showSortMenu = false
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -975,366 +1031,19 @@ private fun DostoyShelfScreen(
                         onToggleOffline = { onToggleOfflineBook(book) }
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DostoyStudyScreen(
-    surfaceMode: SurfaceMode,
-    readerTheme: ReaderSurfaceTheme,
-    readerFontSizeSp: Int,
-    audiobookSpeed: Float,
-    sleepTimerOption: SleepTimerOption,
-    sleepRemainingSec: Int?,
-    cachedBooksBytes: Long,
-    savedBookCount: Int,
-    measuredWpm: Int = 220,
-    dailyReadingStats: List<DailyReadingStat> = emptyList(),
-    onSelectSurfaceMode: (SurfaceMode) -> Unit,
-    onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
-    onChangeReaderFontSize: (Int) -> Unit,
-    onSelectAudiobookSpeed: (Float) -> Unit,
-    onSelectSleepTimer: (SleepTimerOption) -> Unit,
-    onClearBookCache: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            Column {
-                Text("Reader Study", style = typo.crateDisplay, color = colors.onSurface)
-                Text(
-                    text = "$savedBookCount EDITIONS · TYPESETTING & AUDIOBOOK DESK",
-                    style = typo.monoMicro,
-                    color = colors.onSurfaceVariant
-                )
-            }
-        }
-
-        // Daily Reading Log & Measured Pace
-        item {
-            val summary = remember(dailyReadingStats) { summarizeDailyReading(dailyReadingStats) }
-            val maxSec = remember(summary) { (summary.recentDays.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(60L) }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("READING LOG", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
-                    Text("PACE · $measuredWpm WPM", style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.primary)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    listOf(
-                        "TODAY" to "${summary.todayMinutes} min",
-                        "LAST 7 DAYS" to "${summary.sevenDayMinutes} min",
-                        "ALL TIME" to "${summary.totalMinutes} min"
-                    ).forEach { (label, value) ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceContainer)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(label, style = typo.monoMicro.copy(fontSize = 12.sp), color = colors.outline)
-                            Text(value, style = typo.monoBold.copy(fontSize = 12.sp), color = colors.onSurface)
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    summary.recentDays.forEach { day ->
-                        val frac = (day.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = "${day.dayShort}: ${day.minutes} minutes read"
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(colors.surfaceContainer),
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                if (day.seconds > 0L) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height((6f + 28f * frac).dp)
-                                            .background(colors.primary)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = day.dayShort,
-                                style = typo.monoMicro.copy(fontSize = 12.sp),
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Typography & Reader Paper Theme
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("BOOK TYPOGRAPHY", style = typo.monoBold, color = colors.onSurface)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable { onChangeReaderFontSize((readerFontSizeSp - 1).coerceIn(14, 24)) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Smaller type", tint = colors.onSurface, modifier = Modifier.size(16.dp))
-                        }
-                        Text("${readerFontSizeSp}sp", style = typo.monoBold, color = colors.primary)
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable { onChangeReaderFontSize((readerFontSizeSp + 1).coerceIn(14, 24)) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Larger type", tint = colors.onSurface, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-
-                // Live specimen block
-                Text(
-                    text = "“Man is a mystery. It needs to be unravelled, and if you spend your whole life unravelling it, don't say you've wasted time.”",
-                    fontFamily = NewsreaderFamily,
-                    fontSize = readerFontSizeSp.sp,
-                    lineHeight = (readerFontSizeSp * 1.48f).sp,
-                    color = colors.onSurface
-                )
-
-                Text("READER PAGE FINISH", style = typo.monoMicro, color = colors.outline)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ReaderSurfaceTheme.entries.forEach { theme ->
-                        val selected = theme == readerTheme
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) colors.primary else colors.surfaceContainer)
-                                .clickable { onSelectReaderTheme(theme) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = theme.label.uppercase(),
-                                style = typo.monoBold,
-                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Audiobook Speed & Sleep Timer
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("NARRATION SPEED", style = typo.monoBold, color = colors.onSurface)
-                    Text("${audiobookSpeed}×", style = typo.monoBold, color = colors.primary)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AUDIOBOOK_SPEED_OPTIONS.forEach { sp ->
-                        val selected = kotlin.math.abs(audiobookSpeed - sp) < 0.03f
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) colors.primary else colors.surfaceContainer)
-                                .clickable { onSelectAudiobookSpeed(sp) }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${sp}×",
-                                style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
-                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                KissaLedgerDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("SLEEP TIMER", style = typo.monoBold, color = colors.onSurface)
-                    val remainingLabel = when {
-                        sleepRemainingSec != null && sleepRemainingSec > 0 ->
-                            "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
-                        else -> sleepTimerOption.label.uppercase()
-                    }
-                    Text(remainingLabel, style = typo.monoMicro, color = colors.primary)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SleepTimerOption.entries.forEach { opt ->
-                        val selected = opt == sleepTimerOption
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) colors.primary else colors.surfaceContainer)
-                                .clickable { onSelectSleepTimer(opt) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = opt.label.uppercase(),
-                                style = typo.monoBold,
-                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // App Surface & Offline Book Cache
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("APP SURFACE FINISH", style = typo.monoBold, color = colors.onSurface)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SurfaceMode.entries.forEach { mode ->
-                        val selected = mode == surfaceMode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) colors.primary else colors.surfaceContainer)
-                                .clickable { onSelectSurfaceMode(mode) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = mode.label,
-                                style = typo.monoBold,
-                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                KissaLedgerDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("OFFLINE BOOKS & CHAPTERS", style = typo.monoBold, color = colors.onSurface)
-                        val mb = cachedBooksBytes / (1024f * 1024f)
+                if (savedBooks.size <= 3) {
+                    item(key = "shelf_import_tip") {
                         Text(
-                            text = String.format(java.util.Locale.US, "%.1f MB cached locally", mb),
+                            text = "Tip: Open any .epub or .txt from Files, WhatsApp, or Chrome using Open with Shabeki.",
                             style = typo.body.copy(fontSize = 12.sp),
-                            color = colors.onSurfaceVariant
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceContainerLow)
+                                .padding(12.dp)
                         )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable(onClick = onClearBookCache)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Clear cache", tint = colors.error, modifier = Modifier.size(16.dp))
-                        Text("CLEAR", style = typo.monoBold, color = colors.error)
                     }
                 }
             }

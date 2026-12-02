@@ -16,19 +16,20 @@ enum class SurfaceMode(val label: String) {
     KILN_CHARCOAL("KILN")
 }
 
-enum class CrateFilter(val label: String) {
-    ALL("All"),
-    LOCAL("Local"),
+enum class CrateFilter(val label: String, val isPrimaryPill: Boolean = false) {
+    ALL("All", isPrimaryPill = true),
+    LOCAL("Local", isPrimaryPill = true),
+    FAVORITES("Favorites", isPrimaryPill = true),
+    PLAYLISTS("Playlists", isPrimaryPill = true),
     YTM("YT Music"),
     HI_RES("Hi-Res"),
-    FAVORITES("Favorites"),
-    HISTORY("History")
+    HISTORY("Recently Played")
 }
 
 enum class CrateSort(val label: String) {
-    FILED("FILED"),
-    TITLE("TITLE"),
-    ARTIST("ARTIST")
+    FILED("Recently Added"),
+    TITLE("Title (A–Z)"),
+    ARTIST("Artist")
 }
 
 enum class SearchCatalogSource(val label: String) {
@@ -39,16 +40,19 @@ enum class SearchCatalogSource(val label: String) {
 }
 
 enum class MainDestination(val label: String) {
-    LOUNGE("Lounge"),
+    LOUNGE("Home"),
     SEARCH("Search"),
-    CRATE("Crate"),
-    STUDIO("Studio")
+    CRATE("Library")
 }
 
-enum class StudioSection(val label: String) {
-    ACOUSTICS("Acoustics EQ"),
-    LOGBOOK("Logbook"),
-    SYSTEM("System")
+enum class SettingsSection(val title: String) {
+    OVERVIEW("Settings"),
+    ACOUSTICS("Acoustics & Equaliser"),
+    READER("Reader Defaults & Log"),
+    DOWNLOADS("Downloads & Storage"),
+    BACKUP("Backup & Restore"),
+    LOGBOOK("Listening Logbook"),
+    ABOUT("About Shabeki")
 }
 
 enum class PlatterDeckMode(val label: String) {
@@ -210,10 +214,9 @@ enum class SabekiRoom(val label: String) {
 }
 
 enum class DostoyDestination(val label: String) {
-    DESK("Desk"),
-    CATALOG("Catalog"),
-    SHELF("Shelf"),
-    STUDY("Study")
+    DESK("Home"),
+    CATALOG("Search"),
+    SHELF("Library")
 }
 
 enum class BookMediaType(val badge: String) {
@@ -228,7 +231,7 @@ enum class ReaderSurfaceTheme(val label: String) {
 }
 
 enum class DostoyCatalogFilter(val label: String) {
-    ALL("All Editions"),
+    ALL("All"),
     AUDIOBOOK("Audiobooks"),
     EBOOK("E-Books"),
     MODERN("Modern")
@@ -236,9 +239,17 @@ enum class DostoyCatalogFilter(val label: String) {
 
 enum class ShelfFilter(val label: String) {
     ALL("All"),
-    READING("Active"),
-    AUDIOBOOK("Audiobooks"),
-    EBOOK("E-Books")
+    READING("Reading"),
+    EBOOK("Books"),
+    AUDIOBOOK("Audio")
+}
+
+enum class BookShelfSort(val label: String) {
+    RECENT("Recently Read"),
+    TITLE("Title (A–Z)"),
+    AUTHOR("Author"),
+    TIME_LEFT("Shortest Left"),
+    FINISHED("Finished First")
 }
 
 enum class BlockKind {
