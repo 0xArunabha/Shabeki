@@ -1,9 +1,26 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +52,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +65,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontStyle
@@ -57,7 +85,9 @@ import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.TrackCoverImage
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -168,6 +198,7 @@ internal fun PlatterSpeedTrackSheet(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
+                                .kissaTactilePress(pressedScale = 0.94f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.surfaceContainer)
                                 .clickable(role = Role.Button, onClickLabel = "Add to playlist") {
@@ -186,6 +217,7 @@ internal fun PlatterSpeedTrackSheet(
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .kissaTactilePress(pressedScale = 0.94f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (isCachedOffline) colors.primaryContainer else colors.surfaceContainer)
                                     .clickable(role = Role.Button, onClickLabel = "Toggle offline cache") {
@@ -212,6 +244,7 @@ internal fun PlatterSpeedTrackSheet(
                         if (onShareTrackCard != null) {
                             Row(
                                 modifier = Modifier
+                                    .kissaTactilePress(pressedScale = 0.94f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(colors.surfaceContainer)
                                     .clickable(role = Role.Button, onClickLabel = "Share track card") {
@@ -245,10 +278,21 @@ internal fun PlatterMoreButton(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val bgColor by animateColorAsState(
+        targetValue = if (active) colors.primaryContainer.copy(alpha = 0.7f) else Color.Transparent,
+        animationSpec = tween(200),
+        label = "platterMoreBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "platterMoreFg"
+    )
     Column(
         modifier = modifier
+            .kissaTactilePress(pressedScale = 0.92f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) colors.primaryContainer.copy(alpha = 0.7f) else Color.Transparent)
+            .background(bgColor)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -257,7 +301,7 @@ internal fun PlatterMoreButton(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (active) colors.primary else colors.onSurfaceVariant,
+            tint = contentColor,
             modifier = Modifier.size(19.dp)
         )
         Text(
@@ -266,7 +310,7 @@ internal fun PlatterMoreButton(
                 fontSize = 12.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (active) colors.primary else colors.onSurfaceVariant,
+            color = contentColor,
             maxLines = 1,
             softWrap = false
         )
@@ -282,10 +326,21 @@ internal fun PlatterSheetChoiceChip(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.surfaceContainer,
+        animationSpec = tween(180),
+        label = "sheetChoiceBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "sheetChoiceFg"
+    )
     Box(
         modifier = modifier
+            .kissaTactilePress(pressedScale = 0.94f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.primary else colors.surfaceContainer)
+            .background(bg)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -293,7 +348,7 @@ internal fun PlatterSheetChoiceChip(
         Text(
             text = label,
             style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            color = fg,
             maxLines = 1
         )
     }
@@ -305,10 +360,56 @@ internal fun MonolithSleeveDeck(
     lyrics: List<LyricLine>,
     positionMs: Long,
     resolveCoverResId: (String?) -> Int,
-    onOpenLinerNotes: () -> Unit
+    onOpenLinerNotes: () -> Unit,
+    isPlaying: Boolean = false,
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
+
+    var swipeDragOffset by remember { mutableFloatStateOf(0f) }
+    val animatedSwipeOffset by animateFloatAsState(
+        targetValue = swipeDragOffset,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = 420f
+        ),
+        label = "sleeveSwipeOffset"
+    )
+
+    // Smooth peeking vinyl disc emergence + inertial rotation while playing
+    val peekingDiscOffset by animateDpAsState(
+        targetValue = if (isPlaying) 0.dp else (-18).dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = 320f
+        ),
+        label = "sleeveDiscPeek"
+    )
+    var vinylAngle by remember { mutableFloatStateOf(0f) }
+    var vinylVel by remember { mutableFloatStateOf(if (isPlaying) 54f else 0f) }
+    LaunchedEffect(isPlaying) {
+        var last = 0L
+        while (isPlaying || vinylVel > 0.1f) {
+            withFrameNanos { now ->
+                if (last != 0L) {
+                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    if (isPlaying) {
+                        vinylVel += (54f - vinylVel) * (dt * 6f).coerceIn(0f, 1f)
+                    } else {
+                        vinylVel = (vinylVel - 120f * dt).coerceAtLeast(0f)
+                    }
+                    vinylAngle = (vinylAngle + vinylVel * dt) % 360f
+                }
+                last = now
+            }
+            if (!isPlaying && vinylVel <= 0.1f) break
+        }
+    }
 
     val isUnsyncedOnly = remember(lyrics) {
         lyrics.isNotEmpty() && lyrics.none { it.timeMs >= 0L }
@@ -336,97 +437,170 @@ internal fun MonolithSleeveDeck(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(bottom = 10.dp),
+                .padding(bottom = 10.dp)
+                .pointerInput(track?.id) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (swipeDragOffset <= -swipeThresholdPx) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSkipNext()
+                            } else if (swipeDragOffset >= swipeThresholdPx) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSkipPrevious()
+                            }
+                            swipeDragOffset = 0f
+                        },
+                        onDragCancel = { swipeDragOffset = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            swipeDragOffset = (swipeDragOffset + dragAmount * 0.72f)
+                                .coerceIn(-swipeThresholdPx * 1.45f, swipeThresholdPx * 1.45f)
+                        }
+                    )
+                },
             contentAlignment = Alignment.Center
         ) {
-            // Subtle vinyl peeking out right side of gatefold sleeve
+            // Subtle vinyl peeking out right side of gatefold sleeve, spinning gently when active
             Canvas(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .offset(x = peekingDiscOffset)
                     .padding(end = 4.dp)
                     .size(196.dp)
+                    .graphicsLayer { rotationZ = vinylAngle }
             ) {
                 val c = Offset(size.width / 2f, size.height / 2f)
                 val r = size.minDimension / 2f
                 drawCircle(color = colors.vinylBody, radius = r, center = c)
                 for (g in 1..6) {
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = Color.White.copy(alpha = if (g % 2 == 0) 0.11f else 0.06f),
                         radius = r * (0.45f + g * 0.08f),
                         center = c,
                         style = Stroke(width = 1f)
                     )
                 }
+                // Warm specular sheen arc that turns visibly with disc angle
+                drawArc(
+                    color = Color.White.copy(alpha = 0.12f),
+                    startAngle = -28f,
+                    sweepAngle = 52f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r * 0.78f, c.y - r * 0.78f),
+                    size = androidx.compose.ui.geometry.Size(r * 1.56f, r * 1.56f),
+                    style = Stroke(width = 16f)
+                )
             }
 
-            // Heavyweight Cardstock Sleeve with Japanese Obi Strip
-            Box(
+            // Heavyweight Cardstock Sleeve with Japanese Obi Strip (animated track change + swipe follow)
+            AnimatedContent(
+                targetState = track?.id ?: "",
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
-                    .aspectRatio(1f)
-                    .shadow(6.dp, RoundedCornerShape(4.dp))
-                    .clip(RoundedCornerShape(4.dp))
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-            ) {
-                TrackCoverImage(
-                    track = track,
-                    resolveCoverResId = resolveCoverResId,
-                    contentDescription = track?.album ?: "Album Sleeve"
-                )
+                    .graphicsLayer {
+                        translationX = animatedSwipeOffset
+                        rotationZ = (animatedSwipeOffset / swipeThresholdPx) * 2.5f
+                    },
+                transitionSpec = {
+                    (slideInHorizontally(tween(240)) { it / 5 } +
+                        scaleIn(initialScale = 0.94f, animationSpec = tween(240)) +
+                        fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
+                },
+                label = "sleeveArtworkSwap"
+            ) { _ ->
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.22f))
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
                         .fillMaxHeight()
-                        .width(24.dp)
-                        .background(colors.primary)
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .aspectRatio(1f)
+                        .shadow(6.dp, RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                 ) {
-                    Text(
-                        text = "L\nT\nD",
-                        style = typo.monoBold.copy(fontSize = 12.sp, lineHeight = 13.sp),
-                        color = colors.onPrimary
+                    TrackCoverImage(
+                        track = track,
+                        resolveCoverResId = resolveCoverResId,
+                        contentDescription = track?.album ?: "Album Sleeve"
                     )
-                    Text(
-                        text = track?.sideCode ?: "A1",
-                        style = typo.monoMicro,
-                        color = colors.onPrimary
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.22f))
                     )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxHeight()
+                            .width(24.dp)
+                            .background(colors.primary)
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "L\nT\nD",
+                            style = typo.monoBold.copy(fontSize = 12.sp, lineHeight = 13.sp),
+                            color = colors.onPrimary
+                        )
+                        Text(
+                            text = track?.sideCode ?: "A1",
+                            style = typo.monoMicro,
+                            color = colors.onPrimary
+                        )
+                    }
                 }
             }
         }
 
-        // Inline Synced Lyric Strip at bottom of Monolith Sleeve
+        // Inline Synced Lyric Strip at bottom of Monolith Sleeve (animated line transition + EQ meter)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .kissaTactilePress(pressedScale = 0.98f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.surfaceContainerLow)
                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                 .clickable(onClick = onOpenLinerNotes)
                 .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
-            Text(
-                text = if (isUnsyncedOnly) "SLEEVE LYRICS · NOT SYNCED" else "SLEEVE LYRICS",
-                style = typo.uiMicro,
-                color = colors.primary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isUnsyncedOnly) "SLEEVE LYRICS · NOT SYNCED" else "SLEEVE LYRICS",
+                    style = typo.uiMicro,
+                    color = colors.primary
+                )
+                if (isPlaying) {
+                    AnimatedEqualizerBars(
+                        isPlaying = true,
+                        color = colors.primary,
+                        barCount = 3,
+                        modifier = Modifier.size(width = 13.dp, height = 10.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             val sleeveLine = activeLine?.text ?: (track?.linerNote?.ifBlank { "Pure instrumental pressing" } ?: "Tap to open liner notes")
-            Text(
-                text = stylizeScriptText(sleeveLine, useSerif = true),
-                style = typo.editorialSubhead.copy(fontSize = 15.sp, fontStyle = FontStyle.Italic).forScript(sleeveLine, useSerif = true),
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            AnimatedContent(
+                targetState = sleeveLine,
+                transitionSpec = {
+                    (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                        (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
+                },
+                label = "sleeveLyricLine"
+            ) { line ->
+                Text(
+                    text = stylizeScriptText(line, useSerif = true),
+                    style = typo.editorialSubhead.copy(fontSize = 15.sp, fontStyle = FontStyle.Italic).forScript(line, useSerif = true),
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

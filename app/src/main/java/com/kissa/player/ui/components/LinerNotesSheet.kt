@@ -1,5 +1,16 @@
 package com.kissa.player.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -156,22 +169,34 @@ fun LinerNotesSheet(
             ) {
                 tabs.forEachIndexed { idx, label ->
                     val active = selectedTab == idx
+                    val tabBg by animateColorAsState(
+                        targetValue = if (active) colors.surfaceContainerHigh else colors.surfaceContainer,
+                        animationSpec = tween(180),
+                        label = "linerTabBg"
+                    )
+                    val tabBorder by animateColorAsState(
+                        targetValue = if (active) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.5f),
+                        animationSpec = tween(180),
+                        label = "linerTabBorder"
+                    )
+                    val tabFg by animateColorAsState(
+                        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+                        animationSpec = tween(180),
+                        label = "linerTabFg"
+                    )
                     Column(
                         modifier = Modifier
+                            .kissaTactilePress(pressedScale = 0.94f)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (active) colors.surfaceContainerHigh else colors.surfaceContainer)
-                            .border(
-                                1.dp,
-                                if (active) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.5f),
-                                RoundedCornerShape(4.dp)
-                            )
+                            .background(tabBg)
+                            .border(1.dp, tabBorder, RoundedCornerShape(4.dp))
                             .clickable { selectedTab = idx }
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = label,
                             style = typo.uiMicro,
-                            color = if (active) colors.primary else colors.onSurfaceVariant
+                            color = tabFg
                         )
                     }
                 }
@@ -181,40 +206,50 @@ fun LinerNotesSheet(
             HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.55f))
             Spacer(modifier = Modifier.height(12.dp))
 
-            when (selectedTab) {
-                0 -> LyricsTabContent(
-                    lyrics = lyrics,
-                    lyricsSynced = lyricsSynced,
-                    lyricsSourceLabel = lyricsSourceLabel,
-                    isLoading = isLoadingLyrics,
-                    positionMs = positionMs + lyricOffsetMs,
-                    lyricOffsetMs = lyricOffsetMs,
-                    onSeekToMs = onSeekToMs,
-                    onNudgeLyrics = onNudgeLyrics,
-                    onResetLyricOffset = onResetLyricOffset
-                )
-                1 -> LinerNotesTabContent(track = track)
-                2 -> QueueTabContent(
-                    track = track,
-                    queue = queue,
-                    activeTrackId = track?.id,
-                    shuffleEnabled = shuffleEnabled,
-                    repeatMode = repeatMode,
-                    repeatOne = repeatOne,
-                    isCachedOffline = isCachedOffline,
-                    isDownloadingOffline = isDownloadingOffline,
-                    onToggleShuffle = onToggleShuffle,
-                    onToggleRepeatOne = onToggleRepeatOne,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onToggleOffline = onToggleOffline,
-                    onSelectTrack = onSelectQueueTrack,
-                    onMoveQueueItem = onMoveQueueItem,
-                    onRemoveQueueItem = onRemoveQueueItem,
-                    onClearQueue = onClearQueue,
-                    onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
-                    onPlayVinylSides = onPlayVinylSides,
-                    onShareTrackCard = onShareTrackCard
-                )
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(150)) { if (forward) -it / 10 else it / 10 } + fadeOut(tween(150)))
+                },
+                label = "linerSheetTabTransition"
+            ) { activeTab ->
+                when (activeTab) {
+                    0 -> LyricsTabContent(
+                        lyrics = lyrics,
+                        lyricsSynced = lyricsSynced,
+                        lyricsSourceLabel = lyricsSourceLabel,
+                        isLoading = isLoadingLyrics,
+                        positionMs = positionMs + lyricOffsetMs,
+                        lyricOffsetMs = lyricOffsetMs,
+                        onSeekToMs = onSeekToMs,
+                        onNudgeLyrics = onNudgeLyrics,
+                        onResetLyricOffset = onResetLyricOffset
+                    )
+                    1 -> LinerNotesTabContent(track = track)
+                    2 -> QueueTabContent(
+                        track = track,
+                        queue = queue,
+                        activeTrackId = track?.id,
+                        shuffleEnabled = shuffleEnabled,
+                        repeatMode = repeatMode,
+                        repeatOne = repeatOne,
+                        isCachedOffline = isCachedOffline,
+                        isDownloadingOffline = isDownloadingOffline,
+                        onToggleShuffle = onToggleShuffle,
+                        onToggleRepeatOne = onToggleRepeatOne,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onToggleOffline = onToggleOffline,
+                        onSelectTrack = onSelectQueueTrack,
+                        onMoveQueueItem = onMoveQueueItem,
+                        onRemoveQueueItem = onRemoveQueueItem,
+                        onClearQueue = onClearQueue,
+                        onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
+                        onPlayVinylSides = onPlayVinylSides,
+                        onShareTrackCard = onShareTrackCard
+                    )
+                }
             }
         }
     }
@@ -342,17 +377,36 @@ private fun LyricsTabContent(
         ) {
             itemsIndexed(lyrics) { idx, line ->
                 val isActive = idx == activeIdx
+                val lineBg by animateColorAsState(
+                    targetValue = if (isActive) colors.primaryContainer.copy(alpha = 0.36f) else Color.Transparent,
+                    animationSpec = tween(220),
+                    label = "lyricRowBg"
+                )
+                val lineScale by animateFloatAsState(
+                    targetValue = if (isActive) 1.015f else 0.985f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = 380f
+                    ),
+                    label = "lyricRowScale"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
+                        .graphicsLayer {
+                            scaleX = lineScale
+                            scaleY = lineScale
+                        }
+                        .kissaTactilePress(pressedScale = 0.98f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(lineBg)
                         .clickable { onSeekToMs(line.timeMs.coerceAtLeast(0L)) }
-                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                        .padding(vertical = 6.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(if (isActive) 8.dp else 6.dp)
                             .clip(CircleShape)
                             .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
                     )
@@ -365,7 +419,7 @@ private fun LyricsTabContent(
                                 fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
                                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
                             ).forScript(line.text, useSerif = true),
-                            color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.72f)
+                            color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.68f)
                         )
                     }
                     Text(
@@ -590,17 +644,25 @@ private fun QueueTabContent(
             }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(queue) { idx, item ->
+        itemsIndexed(
+            items = queue,
+            key = { idx, item ->
+                val seenCount = queue.subList(0, idx).count { it.id == item.id }
+                "${item.id}#$seenCount"
+            }
+        ) { idx, item ->
             val isCurrent = item.id == activeTrackId
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
+                    .animateItem()
+                    .kissaTactilePress(pressedScale = 0.98f)
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (isCurrent) colors.primaryContainer else colors.surfaceContainer)
                     .border(
                         1.dp,
                         if (isCurrent) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.4f),
-                        RoundedCornerShape(4.dp)
+                        RoundedCornerShape(6.dp)
                     )
                     .clickable { onSelectTrack(item) }
                     .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
@@ -688,10 +750,21 @@ private fun QueueModePill(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val pillBg by animateColorAsState(
+        targetValue = if (active) colors.primaryContainer else colors.surfaceContainer,
+        animationSpec = tween(180),
+        label = "queueModePillBg"
+    )
+    val pillFg by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "queueModePillFg"
+    )
     Row(
         modifier = modifier
+            .kissaTactilePress(pressedScale = 0.94f)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+            .background(pillBg)
             .border(
                 1.dp,
                 if (active) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
@@ -705,14 +778,14 @@ private fun QueueModePill(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (active) colors.primary else colors.onSurfaceVariant,
+            tint = pillFg,
             modifier = Modifier.size(15.dp)
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,
             style = typo.bodyMedium.copy(fontSize = 12.sp),
-            color = if (active) colors.primary else colors.onSurfaceVariant,
+            color = pillFg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

@@ -13,10 +13,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -60,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -386,10 +395,28 @@ fun KissaApp(
                 uiState.activeReadingBook != null ||
                 uiState.isAudiobookDeckExpanded ||
                 uiState.selectedBookForDetail != null
+            val shellScale by animateFloatAsState(
+                targetValue = if (hasFullScreenOverlay) 0.945f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = 380f
+                ),
+                label = "shellOverlayDepthScale"
+            )
+            val shellAlpha by animateFloatAsState(
+                targetValue = if (hasFullScreenOverlay) 0.78f else 1f,
+                animationSpec = tween(220),
+                label = "shellOverlayDepthAlpha"
+            )
             // Dual-room Shabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = shellScale
+                        scaleY = shellScale
+                        alpha = shellAlpha
+                    }
                     .then(if (hasFullScreenOverlay) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
                 ShabekiMasthead(
@@ -409,7 +436,13 @@ fun KissaApp(
                     AnimatedContent(
                         targetState = uiState.activeRoom,
                         transitionSpec = {
-                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                            val toDostoy = targetState == ShabekiRoom.DOSTOY
+                            val enter = slideInHorizontally(tween(260)) { if (toDostoy) it / 8 else -it / 8 } +
+                                scaleIn(initialScale = 0.97f, animationSpec = tween(260)) +
+                                fadeIn(tween(240))
+                            val exit = slideOutHorizontally(tween(200)) { if (toDostoy) -it / 10 else it / 10 } +
+                                fadeOut(tween(180))
+                            enter togetherWith exit
                         },
                         label = "shabekiRoomTransition"
                     ) { room ->
@@ -458,7 +491,20 @@ fun KissaApp(
                                 onOpenSourcesSettings = { viewModel.openSettings(SettingsSection.SOURCES) }
                             )
                         } else {
-                            when (uiState.currentTab) {
+                            AnimatedContent(
+                                targetState = uiState.currentTab,
+                                transitionSpec = {
+                                    val forward = targetState.ordinal > initialState.ordinal
+                                    val enter = slideInHorizontally(tween(240)) { if (forward) it / 10 else -it / 10 } +
+                                        scaleIn(initialScale = 0.98f, animationSpec = tween(240)) +
+                                        fadeIn(tween(220))
+                                    val exit = slideOutHorizontally(tween(180)) { if (forward) -it / 12 else it / 12 } +
+                                        fadeOut(tween(160))
+                                    enter togetherWith exit
+                                },
+                                label = "musicTabTransition"
+                            ) { activeTab ->
+                                when (activeTab) {
                         MainDestination.LOUNGE -> LoungeScreen(
                             playback = playback,
                             positionMsFlow = viewModel.playbackPositionMs,
@@ -617,15 +663,23 @@ fun KissaApp(
                             }
                         )
                     }
+                            }
                         }
                     }
 
                     val banner = uiState.statusBanner
-                    if (!banner.isNullOrBlank() && !uiState.isPlatterExpanded) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !banner.isNullOrBlank() && !uiState.isPlatterExpanded,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+                        ) { it / 2 } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
+                    ) {
+                        val visibleBanner = banner.orEmpty()
                         val typo = LocalKissaTypography.current
                         Row(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .clip(RoundedCornerShape(8.dp))
@@ -636,8 +690,8 @@ fun KissaApp(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = stylizeScriptText(banner),
-                                style = typo.uiMicro.forScript(banner),
+                                text = stylizeScriptText(visibleBanner),
+                                style = typo.uiMicro.forScript(visibleBanner),
                                 color = colors.surfaceContainerLowest,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -655,17 +709,33 @@ fun KissaApp(
                 }
 
                 // Classic full-width hairline ceramic mini-strip anchored directly above KissaBottomBar
-                MiniPlatterStrip(
-                    track = playback.currentTrack,
-                    isPlaying = playback.isPlaying,
-                    durationMs = playback.durationMs,
-                    positionMsFlow = viewModel.playbackPositionMs,
-                    resolveCoverResId = viewModel::resolveCoverResId,
-                    onOpenPlatter = viewModel::openActiveDeck,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipPrevious = viewModel::skipPrevious,
-                    onSkipNext = viewModel::skipNext
-                )
+                var lastActiveTrack by remember { mutableStateOf(playback.currentTrack) }
+                if (playback.currentTrack != null) {
+                    lastActiveTrack = playback.currentTrack
+                }
+                AnimatedVisibility(
+                    visible = playback.currentTrack != null,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
+                    ) + slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
+                    ) { it / 2 } + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(200)) +
+                        slideOutVertically(tween(180)) { it / 2 } +
+                        fadeOut(tween(150))
+                ) {
+                    MiniPlatterStrip(
+                        track = playback.currentTrack ?: lastActiveTrack,
+                        isPlaying = playback.isPlaying,
+                        durationMs = playback.durationMs,
+                        positionMsFlow = viewModel.playbackPositionMs,
+                        resolveCoverResId = viewModel::resolveCoverResId,
+                        onOpenPlatter = viewModel::openActiveDeck,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSkipNext = viewModel::skipNext
+                    )
+                }
 
                 KissaBottomBar(
                     selectedTab = uiState.currentTab,
@@ -856,8 +926,12 @@ fun KissaApp(
             // Full-screen Expandable Turntable Platter Sheet (only collects positionMs when open!)
             AnimatedVisibility(
                 visible = uiState.isPlatterExpanded,
-                enter = slideInVertically { it / 2 } + fadeIn(),
-                exit = slideOutVertically { it / 2 } + fadeOut()
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
+                ) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(
+                    animationSpec = tween(240)
+                ) { it } + fadeOut(tween(180))
             ) {
                 val positionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 val activeTrack = playback.currentTrack

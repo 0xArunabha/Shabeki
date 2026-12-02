@@ -1,5 +1,8 @@
 package com.kissa.player.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -23,10 +26,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -47,12 +55,21 @@ fun RulerSeekbar(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val haptic = LocalHapticFeedback.current
 
     val safeDuration = durationMs.coerceAtLeast(1L)
     val liveFraction = if (isLiveStream) 1f else (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(liveFraction) }
+    val scrubFocus by animateFloatAsState(
+        targetValue = if (!isLiveStream && isScrubbing) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = 480f
+        ),
+        label = "rulerScrubFocus"
+    )
 
     val displayedFraction = if (!isLiveStream && isScrubbing) scrubFraction else liveFraction
     val displayedPositionMs = if (!isLiveStream && isScrubbing) (scrubFraction * safeDuration).toLong() else positionMs
@@ -68,6 +85,7 @@ fun RulerSeekbar(
                     if (isLiveStream) return@pointerInput
                     detectTapGestures { offset ->
                         val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSeekToMs((frac * safeDuration).toLong())
                     }
                 }
@@ -76,6 +94,7 @@ fun RulerSeekbar(
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isScrubbing = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             scrubFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                         },
                         onDragEnd = {
@@ -93,30 +112,40 @@ fun RulerSeekbar(
             val w = size.width
             val centerY = size.height * 0.56f
             val tickCount = 32
+            val fillWidth = (w * displayedFraction).coerceIn(0f, w)
+            val markerRadius = (7f + 3f * scrubFocus).dp.toPx()
+            val markerX = fillWidth.coerceIn(markerRadius, (w - markerRadius).coerceAtLeast(markerRadius))
 
-            // Calibrated millimeter tick marks
+            // Calibrated millimeter tick marks (nearby ticks illuminate & lift while scrubbing)
             for (i in 0..tickCount) {
                 val x = (i / tickCount.toFloat()) * w
-                val tickHeight = when {
+                val proximity = if (scrubFocus > 0.01f && w > 0f) {
+                    (1f - (abs(x - markerX) / (w * 0.14f))).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val baseTickHeight = when {
                     i % 8 == 0 -> 13.dp.toPx()
                     i % 4 == 0 -> 9.dp.toPx()
                     else -> 5.dp.toPx()
                 }
-                val tickColor = if (i % 4 == 0) {
+                val tickHeight = baseTickHeight + (2.5f * proximity * scrubFocus).dp.toPx()
+                val baseColor = if (i % 4 == 0) {
                     colors.outline.copy(alpha = 0.72f)
                 } else {
                     colors.outlineVariant.copy(alpha = 0.58f)
                 }
+                val tickColor = lerp(baseColor, colors.primary, proximity * 0.85f * scrubFocus)
                 drawLine(
                     color = tickColor,
                     start = Offset(x, centerY - tickHeight),
                     end = Offset(x, centerY - 2.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
+                    strokeWidth = (1f + 0.5f * proximity * scrubFocus).dp.toPx()
                 )
             }
 
-            // Recessed groove track
-            val trackHeight = 4.dp.toPx()
+            // Recessed groove track (expands subtly under fingertip during scrub)
+            val trackHeight = (4f + 2f * scrubFocus).dp.toPx()
             val trackTop = centerY - trackHeight / 2f
             drawRoundRect(
                 color = colors.surfaceContainerHighest,
@@ -126,7 +155,6 @@ fun RulerSeekbar(
             )
 
             // Active terracotta groove fill
-            val fillWidth = (w * displayedFraction).coerceIn(0f, w)
             if (fillWidth > 0f) {
                 drawRoundRect(
                     color = colors.primary,
@@ -136,27 +164,35 @@ fun RulerSeekbar(
                 )
             }
 
+            // Tactile scrub halo around needle head
+            if (scrubFocus > 0.01f) {
+                drawCircle(
+                    color = colors.primary.copy(alpha = 0.16f * scrubFocus),
+                    radius = (8f + 9f * scrubFocus).dp.toPx(),
+                    center = Offset(markerX, centerY)
+                )
+            }
+
             // Floating stylus needle head marker
-            val markerX = fillWidth.coerceIn(7.dp.toPx(), w - 7.dp.toPx())
             drawCircle(
-                color = Color.Black.copy(alpha = 0.16f),
-                radius = 7.5.dp.toPx(),
-                center = Offset(markerX, centerY + 1.dp.toPx())
+                color = Color.Black.copy(alpha = 0.16f + 0.06f * scrubFocus),
+                radius = markerRadius + 0.5.dp.toPx(),
+                center = Offset(markerX, centerY + (1f + 1.4f * scrubFocus).dp.toPx())
             )
             drawCircle(
                 color = colors.surfaceBright,
-                radius = 7.dp.toPx(),
+                radius = markerRadius,
                 center = Offset(markerX, centerY)
             )
             drawCircle(
-                color = colors.primary.copy(alpha = 0.35f),
-                radius = 7.dp.toPx(),
+                color = colors.primary.copy(alpha = 0.35f + 0.35f * scrubFocus),
+                radius = markerRadius,
                 center = Offset(markerX, centerY),
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = (1f + 0.4f * scrubFocus).dp.toPx())
             )
             drawCircle(
                 color = colors.primary,
-                radius = 2.8.dp.toPx(),
+                radius = (2.8f + 1.0f * scrubFocus).dp.toPx(),
                 center = Offset(markerX, centerY)
             )
         }
@@ -171,7 +207,12 @@ fun RulerSeekbar(
             Text(
                 text = formatTimecode(displayedPositionMs),
                 style = typo.monoBold,
-                color = colors.primary
+                color = colors.primary,
+                modifier = Modifier.graphicsLayer {
+                    val s = 1f + 0.12f * scrubFocus
+                    scaleX = s
+                    scaleY = s
+                }
             )
             Text(
                 text = if (isLiveStream) "CONTINUOUS STREAM" else "$progressLabel $groovePercent%",
