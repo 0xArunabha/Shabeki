@@ -189,6 +189,34 @@ data class DailyReadingEntity(
     val updatedAtMs: Long
 )
 
+@Entity(
+    tableName = "related_song_map",
+    primaryKeys = ["seedTrackId", "relatedTrackId"]
+)
+data class RelatedSongEntity(
+    val seedTrackId: String,
+    val relatedTrackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val sourceType: String,
+    val mediaUri: String,
+    val artworkUri: String?,
+    val ytmVideoId: String?,
+    val artistBrowseId: String?,
+    val cachedAtMs: Long
+)
+
+data class ForgottenFavoriteRow(
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val sourceType: String,
+    val oldPlayMs: Long
+)
+
 @Dao
 interface ListeningLogDao {
     @Query("SELECT * FROM listening_log ORDER BY playedAtMs DESC LIMIT 100")
@@ -201,13 +229,68 @@ interface ListeningLogDao {
     suspend fun insertLog(entry: ListeningLogEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLogReturningId(entry: ListeningLogEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllLogs(entries: List<ListeningLogEntity>)
 
     @Query("UPDATE listening_log SET note = :note WHERE id = :id")
     suspend fun updateNote(id: Long, note: String)
 
+    @Query("UPDATE listening_log SET durationPlayedMs = :durationPlayedMs WHERE id = :id")
+    suspend fun updateDurationPlayed(id: Long, durationPlayedMs: Long)
+
+    @Query(
+        """
+        SELECT old_t.trackId AS trackId,
+               old_t.title AS title,
+               old_t.artist AS artist,
+               old_t.album AS album,
+               old_t.sourceType AS sourceType,
+               old_t.oldPlayMs AS oldPlayMs
+        FROM (
+            SELECT trackId,
+                   MAX(title) AS title,
+                   MAX(artist) AS artist,
+                   MAX(album) AS album,
+                   MAX(sourceType) AS sourceType,
+                   SUM(durationPlayedMs) AS oldPlayMs
+            FROM listening_log
+            WHERE playedAtMs < :cutoffMs AND sourceType != 'AUDIOBOOK'
+            GROUP BY trackId
+        ) AS old_t
+        LEFT JOIN (
+            SELECT trackId, SUM(durationPlayedMs) AS newPlayMs
+            FROM listening_log
+            WHERE playedAtMs >= :cutoffMs AND sourceType != 'AUDIOBOOK'
+            GROUP BY trackId
+        ) AS new_t ON old_t.trackId = new_t.trackId
+        WHERE (0.2 * old_t.oldPlayMs) > COALESCE(new_t.newPlayMs, 0)
+          AND old_t.oldPlayMs >= :minOldPlayMs
+        ORDER BY old_t.oldPlayMs DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun queryForgottenFavorites(
+        cutoffMs: Long,
+        minOldPlayMs: Long = 60_000L,
+        limit: Int = 60
+    ): List<ForgottenFavoriteRow>
+
     @Query("DELETE FROM listening_log")
     suspend fun clearAll()
+}
+
+@Dao
+interface RelatedSongDao {
+    @Query("SELECT * FROM related_song_map WHERE seedTrackId = :seedTrackId ORDER BY cachedAtMs DESC LIMIT :limit")
+    suspend fun getForSeedOnce(seedTrackId: String, limit: Int = 24): List<RelatedSongEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(items: List<RelatedSongEntity>)
+
+    @Query("DELETE FROM related_song_map WHERE cachedAtMs < :olderThanMs")
+    suspend fun pruneOlderThan(olderThanMs: Long)
 }
 
 @Dao
@@ -605,6 +688,30 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS related_song_map (
+                seedTrackId TEXT NOT NULL,
+                relatedTrackId TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                durationMs INTEGER NOT NULL,
+                sourceType TEXT NOT NULL,
+                mediaUri TEXT NOT NULL,
+                artworkUri TEXT,
+                ytmVideoId TEXT,
+                artistBrowseId TEXT,
+                cachedAtMs INTEGER NOT NULL,
+                PRIMARY KEY(seedTrackId, relatedTrackId)
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         ListeningLogEntity::class,
@@ -618,9 +725,10 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
         BookProgressEntity::class,
         BookBookmarkEntity::class,
         BookHighlightEntity::class,
-        DailyReadingEntity::class
+        DailyReadingEntity::class,
+        RelatedSongEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class KissaDatabase : RoomDatabase() {
@@ -634,6 +742,7 @@ abstract class KissaDatabase : RoomDatabase() {
     abstract fun bookProgressDao(): BookProgressDao
     abstract fun bookHighlightDao(): BookHighlightDao
     abstract fun dailyReadingDao(): DailyReadingDao
+    abstract fun relatedSongDao(): RelatedSongDao
 
     companion object {
         internal val ALL_MIGRATIONS = arrayOf(
@@ -641,7 +750,8 @@ abstract class KissaDatabase : RoomDatabase() {
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
-            MIGRATION_5_6
+            MIGRATION_5_6,
+            MIGRATION_6_7
         )
 
         @Volatile

@@ -118,19 +118,27 @@ fun ShabekiMasthead(
                         }
                     )
             ) {
-                Text(
-                    text = "Shabeki",
-                    style = typo.crateDisplay.copy(
-                        fontFamily = NewsreaderFamily,
-                        fontStyle = FontStyle.Italic,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 26.sp,
-                        lineHeight = 30.sp,
-                        letterSpacing = (-0.25).sp
-                    ),
-                    color = colors.onSurface,
-                    maxLines = 1
-                )
+                AnimatedContent(
+                    targetState = activeRoom,
+                    transitionSpec = {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                    },
+                    label = "mastheadRoomWordmark"
+                ) { room ->
+                    Text(
+                        text = if (room == ShabekiRoom.DOSTOY) "Dostoy" else "Shabeki",
+                        style = typo.crateDisplay.copy(
+                            fontFamily = NewsreaderFamily,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 26.sp,
+                            lineHeight = 30.sp,
+                            letterSpacing = (-0.25).sp
+                        ),
+                        color = colors.onSurface,
+                        maxLines = 1
+                    )
+                }
                 AnimatedContent(
                     targetState = isAudioPlaying,
                     transitionSpec = {

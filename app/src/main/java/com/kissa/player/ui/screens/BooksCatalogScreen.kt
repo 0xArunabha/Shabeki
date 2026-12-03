@@ -74,9 +74,7 @@ import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.SearchHistoryEngine
 import com.kissa.player.ui.components.HotSearchBooksGroup
-import com.kissa.player.ui.components.HotSearchTracksGroup
 import com.kissa.player.ui.components.SearchMotionShell
-import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.SearchTypingSuggestionRow
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.rememberSearchScrollDismissConnection
@@ -238,15 +236,6 @@ fun DostoyCatalogScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             ) {
-                SearchScopeToggleBar(
-                    activeScope = activeSearchScope,
-                    onSelectScope = { scope ->
-                        focusManager.clearFocus()
-                        onSelectSearchScope(scope)
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-
                 // Entire pill captures focus immediately on tap
                 Row(
                     modifier = Modifier
@@ -618,24 +607,11 @@ internal fun BooksHotBrowsePane(
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
             )
         }
-        item(key = "cat_hot_songs") {
-            HotSearchTracksGroup(
-                shelf = hotCatalog.musicMainstream,
-                activeTrackId = activeTrackId,
-                resolvingHotTrackId = resolvingHotTrackId,
-                resolveCoverResId = resolveCoverResId,
-                onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
-            )
-        }
-        item(key = "cat_hot_radio") {
-            HotSearchTracksGroup(
-                shelf = hotCatalog.musicRadio,
-                activeTrackId = activeTrackId,
-                resolvingHotTrackId = resolvingHotTrackId,
-                resolveCoverResId = resolveCoverResId,
-                onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+        item(key = "cat_hot_own_books") {
+            HotSearchBooksGroup(
+                shelf = hotCatalog.booksPersonal,
+                onOpenBook = onOpenBookDetail,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
             )
         }
     }

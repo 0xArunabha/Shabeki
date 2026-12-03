@@ -3,4 +3,5 @@
     <cache-path name="share_cards" path="share_cards/" />
     <cache-path name="crash_reports" path="crash_reports/" />
     <cache-path name="shared_playlists" path="shared_playlists/" />
+    <cache-path name="app_updates" path="app_updates/" />
 </paths>

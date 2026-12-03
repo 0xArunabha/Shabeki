@@ -74,10 +74,8 @@ import com.kissa.player.data.model.TasteInterest
 import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.SearchHistoryEngine
-import com.kissa.player.ui.components.HotSearchBooksGroup
 import com.kissa.player.ui.components.HotSearchTracksGroup
 import com.kissa.player.ui.components.SearchMotionShell
-import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.SearchTypingSuggestionRow
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaTactilePress
@@ -98,11 +96,11 @@ internal val MUSIC_QUICK_PILLS = listOf(
 
 internal val MUSIC_DEFAULT_SUGGESTIONS = listOf(
     SearchQuerySuggestion("late night jazz piano trio", "NOCTURNE"),
-    SearchQuerySuggestion("bengali modern rabindra sangeet", "বাংলা গান"),
     SearchQuerySuggestion("24bit concert", "HI-RES FLAC"),
     SearchQuerySuggestion("chill lofi beats instrumental", "STUDY"),
-    SearchQuerySuggestion("jagjit singh ghazal classics", "GHAZAL"),
-    SearchQuerySuggestion("kishore kumar retro classics", "HINDI")
+    SearchQuerySuggestion("bossa nova acoustic trio", "LOUNGE"),
+    SearchQuerySuggestion("modal jazz quartet", "JAZZ"),
+    SearchQuerySuggestion("ambient electronic", "ATMOS")
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -243,14 +241,6 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             ) {
-                SearchScopeToggleBar(
-                    activeScope = activeSearchScope,
-                    onSelectScope = { scope ->
-                        focusManager.clearFocus()
-                        onSelectSearchScope(scope)
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier
@@ -558,6 +548,16 @@ internal fun MusicHotBrowsePane(
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
             )
         }
+        item(key = "discover_hot_hires") {
+            HotSearchTracksGroup(
+                shelf = hotCatalog.musicHiRes,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicHiRes.key) }
+            )
+        }
         item(key = "discover_hot_radio") {
             HotSearchTracksGroup(
                 shelf = hotCatalog.musicRadio,
@@ -568,18 +568,14 @@ internal fun MusicHotBrowsePane(
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
             )
         }
-        item(key = "discover_hot_ebooks") {
-            HotSearchBooksGroup(
-                shelf = hotCatalog.booksEbooks,
-                onOpenBook = onOpenHotBook,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
-            )
-        }
-        item(key = "discover_hot_audiobooks") {
-            HotSearchBooksGroup(
-                shelf = hotCatalog.booksAudiobooks,
-                onOpenBook = onOpenHotBook,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+        item(key = "discover_hot_own") {
+            HotSearchTracksGroup(
+                shelf = hotCatalog.musicPersonal,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) }
             )
         }
     }

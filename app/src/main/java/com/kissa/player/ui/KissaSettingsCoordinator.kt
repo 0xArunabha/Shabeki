@@ -20,17 +20,22 @@ import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.AppUpdateCheckOutcome
+import com.kissa.player.data.source.AppUpdateManager
+import com.kissa.player.data.source.AppUpdatePhase
 import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.ScrobbleClient
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 internal class KissaSettingsCoordinator(
     private val scope: CoroutineScope,
@@ -42,8 +47,11 @@ internal class KissaSettingsCoordinator(
     private val surfaceMode: StateFlow<SurfaceMode>,
     private val navidromeProvider: NavidromeProvider,
     private val scrobbleClient: ScrobbleClient,
+    private val appUpdateManager: AppUpdateManager,
     private val onRefreshFeaturedBooks: () -> Unit
 ) {
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
     fun selectTab(tab: MainDestination) {
         uiState.update {
             it.copy(
@@ -58,9 +66,15 @@ internal class KissaSettingsCoordinator(
     }
 
     fun selectRoom(room: ShabekiRoom) {
-        uiState.update {
-            it.copy(
+        uiState.update { cur ->
+            val wasOnSearch = (cur.activeRoom == ShabekiRoom.MUSIC && cur.currentTab == MainDestination.SEARCH) ||
+                (cur.activeRoom == ShabekiRoom.DOSTOY && cur.dostoyTab == DostoyDestination.CATALOG)
+            val nextMainTab = if (wasOnSearch && room == ShabekiRoom.MUSIC) MainDestination.SEARCH else cur.currentTab
+            val nextDostoyTab = if (wasOnSearch && room == ShabekiRoom.DOSTOY) DostoyDestination.CATALOG else cur.dostoyTab
+            cur.copy(
                 activeRoom = room,
+                currentTab = nextMainTab,
+                dostoyTab = nextDostoyTab,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
                 isAudiobookDeckExpanded = false,
@@ -407,5 +421,283 @@ internal class KissaSettingsCoordinator(
     fun dismissBanner() {
         controller.clearPlaybackError()
         uiState.update { it.copy(statusBanner = null) }
+    }
+
+    fun maybeAutoCheckAppUpdate() {
+        val current = uiState.value.appUpdate
+        if (current.phase == AppUpdatePhase.CHECKING || current.phase == AppUpdatePhase.DOWNLOADING) return
+        scope.launch {
+            val lastCheckMs = repository.lastUpdateCheckMsFlow.first()
+            val twelveHoursMs = 12L * 60L * 60L * 1000L
+            if (System.currentTimeMillis() - lastCheckMs < twelveHoursMs) return@launch
+            checkForAppUpdate(userInitiated = false)
+        }
+    }
+
+    fun checkForAppUpdate(userInitiated: Boolean) {
+        val current = uiState.value.appUpdate
+        if (current.phase == AppUpdatePhase.DOWNLOADING) {
+            if (userInitiated) {
+                uiState.update { it.copy(appUpdate = it.appUpdate.copy(isSheetVisible = true)) }
+            }
+            return
+        }
+        updateCheckJob?.cancel()
+        updateCheckJob = scope.launch {
+            if (userInitiated) {
+                uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isSheetVisible = true,
+                            phase = AppUpdatePhase.CHECKING,
+                            errorMessage = null
+                        )
+                    )
+                }
+            }
+            val outcome = appUpdateManager.checkForUpdate()
+            repository.setLastUpdateCheckMs(System.currentTimeMillis())
+
+            when (outcome) {
+                is AppUpdateCheckOutcome.UpdateAvailable -> {
+                    val release = outcome.release
+                    val cached = appUpdateManager.existingDownloadedFile(release.versionName, release.sizeBytes)
+                    val canInstall = appUpdateManager.canRequestPackageInstalls()
+                    val dismissedVersion = repository.dismissedUpdateVersionFlow.first()
+                    val snap = uiState.value
+                    val isBusyInDeckOrReader = snap.showWelcomeOnboarding ||
+                        snap.activeReadingBook != null ||
+                        snap.isPlatterExpanded ||
+                        snap.isAudiobookDeckExpanded
+                    val shouldShowSheet = userInitiated ||
+                        (dismissedVersion != release.versionName && !isBusyInDeckOrReader)
+
+                    uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isSheetVisible = shouldShowSheet || it.appUpdate.isSheetVisible,
+                                phase = when {
+                                    cached == null -> AppUpdatePhase.AVAILABLE
+                                    canInstall -> AppUpdatePhase.READY_TO_INSTALL
+                                    else -> AppUpdatePhase.PERMISSION_REQUIRED
+                                },
+                                release = release,
+                                downloadedBytes = cached?.length() ?: 0L,
+                                totalBytes = release.sizeBytes,
+                                downloadedFilePath = cached?.absolutePath,
+                                errorMessage = null,
+                                canInstallUpdates = canInstall,
+                                pendingInstallAfterPermission = false
+                            )
+                        )
+                    }
+                }
+                AppUpdateCheckOutcome.UpToDate -> {
+                    if (userInitiated) {
+                        uiState.update {
+                            it.copy(
+                                appUpdate = it.appUpdate.copy(
+                                    isSheetVisible = true,
+                                    phase = AppUpdatePhase.UP_TO_DATE,
+                                    release = null,
+                                    downloadedFilePath = null,
+                                    errorMessage = null
+                                )
+                            )
+                        }
+                    }
+                }
+                is AppUpdateCheckOutcome.Failed -> {
+                    if (userInitiated) {
+                        uiState.update {
+                            it.copy(
+                                appUpdate = it.appUpdate.copy(
+                                    isSheetVisible = true,
+                                    phase = AppUpdatePhase.ERROR,
+                                    errorMessage = outcome.message
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun openAppUpdateSheet() {
+        val current = uiState.value.appUpdate
+        if (current.release != null || current.phase == AppUpdatePhase.DOWNLOADING) {
+            val canInstall = appUpdateManager.canRequestPackageInstalls()
+            uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isSheetVisible = true,
+                        canInstallUpdates = canInstall
+                    )
+                )
+            }
+        } else {
+            checkForAppUpdate(userInitiated = true)
+        }
+    }
+
+    fun dismissAppUpdateSheet(snoozeThisVersion: Boolean = false) {
+        val release = uiState.value.appUpdate.release
+        uiState.update {
+            it.copy(
+                appUpdate = it.appUpdate.copy(
+                    isSheetVisible = false,
+                    pendingInstallAfterPermission = false
+                )
+            )
+        }
+        if (snoozeThisVersion && release != null) {
+            scope.launch {
+                repository.setDismissedUpdateVersion(release.versionName)
+            }
+        }
+    }
+
+    fun startAppUpdateDownload() {
+        val release = uiState.value.appUpdate.release ?: return
+        if (uiState.value.appUpdate.phase == AppUpdatePhase.DOWNLOADING) return
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = scope.launch {
+            uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isSheetVisible = true,
+                        phase = AppUpdatePhase.DOWNLOADING,
+                        downloadedBytes = 0L,
+                        totalBytes = release.sizeBytes,
+                        errorMessage = null
+                    )
+                )
+            }
+
+            val result = appUpdateManager.downloadReleaseApk(release) { downloaded, total ->
+                uiState.update { state ->
+                    if (state.appUpdate.phase != AppUpdatePhase.DOWNLOADING) state
+                    else state.copy(
+                        appUpdate = state.appUpdate.copy(
+                            downloadedBytes = downloaded,
+                            totalBytes = total.coerceAtLeast(state.appUpdate.totalBytes)
+                        )
+                    )
+                }
+            }
+
+            result.onSuccess { file ->
+                val canInstall = appUpdateManager.canRequestPackageInstalls()
+                uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            phase = if (canInstall) AppUpdatePhase.READY_TO_INSTALL else AppUpdatePhase.PERMISSION_REQUIRED,
+                            downloadedBytes = file.length(),
+                            totalBytes = file.length(),
+                            downloadedFilePath = file.absolutePath,
+                            canInstallUpdates = canInstall,
+                            errorMessage = null
+                        )
+                    )
+                }
+                if (canInstall) {
+                    appUpdateManager.launchInstaller(file)
+                }
+            }.onFailure { err ->
+                uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            errorMessage = err.message ?: "Couldn't finish the download. Please try again."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        val release = uiState.value.appUpdate.release
+        uiState.update {
+            it.copy(
+                appUpdate = it.appUpdate.copy(
+                    phase = if (release != null) AppUpdatePhase.AVAILABLE else AppUpdatePhase.IDLE,
+                    downloadedBytes = 0L,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val state = uiState.value.appUpdate
+        val file = state.downloadedFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        if (file == null) {
+            if (state.release != null) startAppUpdateDownload()
+            return
+        }
+        val canInstall = appUpdateManager.canRequestPackageInstalls()
+        if (!canInstall) {
+            uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        phase = AppUpdatePhase.PERMISSION_REQUIRED,
+                        canInstallUpdates = false,
+                        pendingInstallAfterPermission = true
+                    )
+                )
+            }
+            appUpdateManager.openInstallPermissionSettings()
+            return
+        }
+        uiState.update {
+            it.copy(
+                appUpdate = it.appUpdate.copy(
+                    phase = AppUpdatePhase.READY_TO_INSTALL,
+                    canInstallUpdates = true,
+                    pendingInstallAfterPermission = false
+                )
+            )
+        }
+        if (!appUpdateManager.launchInstaller(file)) {
+            uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        phase = AppUpdatePhase.ERROR,
+                        errorMessage = "Couldn't open the installer on this phone."
+                    )
+                )
+            }
+        }
+    }
+
+    fun onAppResumedForUpdate() {
+        val state = uiState.value.appUpdate
+        if (state.downloadedFilePath == null && state.phase != AppUpdatePhase.PERMISSION_REQUIRED) return
+        val canInstall = appUpdateManager.canRequestPackageInstalls()
+        if (!canInstall) {
+            uiState.update {
+                it.copy(appUpdate = it.appUpdate.copy(canInstallUpdates = false))
+            }
+            return
+        }
+        val file = state.downloadedFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        val shouldAutoInstall = state.pendingInstallAfterPermission
+        uiState.update {
+            it.copy(
+                appUpdate = it.appUpdate.copy(
+                    phase = if (file != null) AppUpdatePhase.READY_TO_INSTALL else it.appUpdate.phase,
+                    canInstallUpdates = true,
+                    pendingInstallAfterPermission = false
+                )
+            )
+        }
+        if (shouldAutoInstall && file != null) {
+            appUpdateManager.launchInstaller(file)
+        }
     }
 }

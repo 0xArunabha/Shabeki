@@ -16,6 +16,7 @@ import com.kissa.player.data.db.KissaDatabase
 import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
+import com.kissa.player.data.source.AppUpdateManager
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.BookCacheManager
@@ -132,6 +133,7 @@ class AppContainer(private val app: Application) {
     val dictionaryProvider = DictionaryProvider(httpClient)
     val radioProvider = LosslessRadioProvider(httpClient)
     val scrobbleClient = ScrobbleClient(httpClient)
+    val appUpdateManager = AppUpdateManager(app, httpClient)
     val database = KissaDatabase.get(app)
     val ytmCacheManager: YtmCacheManager = YtmCacheManager(
         context = app,

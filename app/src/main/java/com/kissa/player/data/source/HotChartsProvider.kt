@@ -268,7 +268,7 @@ class HotChartsProvider(
                 val lb = lbDeferred.await()
                 val india = indiaDeferred.await()
                 val regional = regionalDeferred.await()
-                val merged = (regional + india + lb).distinctBy {
+                val merged = (lb + india + regional).distinctBy {
                     "${it.title.lowercase(Locale.ROOT)}|${it.artist.lowercase(Locale.ROOT)}"
                 }.take(16)
                 val label = when {
@@ -480,7 +480,7 @@ class HotChartsProvider(
         mapIndexed { index, item -> RankedHotItem(rank = index + 1, item = item) }
 
     companion object {
-        private const val CACHE_FILE_NAME = "hot_charts_cache_v1.json"
+        private const val CACHE_FILE_NAME = "hot_charts_cache_v2.json"
         private const val CACHE_TTL_MS = 4 * 60 * 60 * 1000L
 
         /**

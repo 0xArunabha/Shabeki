@@ -18,7 +18,8 @@ data class ShabekiBackupPayload(
     val listeningLogs: List<ListeningLogEntity>,
     val savedHiResTracks: List<SavedHiResTrackEntity> = emptyList(),
     val bookHighlights: List<BookHighlightEntity> = emptyList(),
-    val tastePreferences: Set<String> = emptySet()
+    val tastePreferences: Set<String> = emptySet(),
+    val notRecommendedIds: Set<String> = emptySet()
 )
 
 data class BackupRestoreSummary(
@@ -163,6 +164,9 @@ object ShabekiBackupCodec {
         val tastesArr = JSONArray().apply {
             payload.tastePreferences.forEach { put(it) }
         }
+        val blockedArr = JSONArray().apply {
+            payload.notRecommendedIds.forEach { put(it) }
+        }
 
         return JSONObject().apply {
             put("app", "Shabeki")
@@ -176,6 +180,9 @@ object ShabekiBackupCodec {
             put("bookHighlights", highlightsArr)
             if (tastesArr.length() > 0) {
                 put("tastePreferences", tastesArr)
+            }
+            if (blockedArr.length() > 0) {
+                put("notRecommendedIds", blockedArr)
             }
         }.toString(2)
     }
@@ -332,6 +339,15 @@ object ShabekiBackupCodec {
             }
         }
 
+        val notRecommendedIds = LinkedHashSet<String>()
+        val blockedArray = root.optJSONArray("notRecommendedIds")
+        if (blockedArray != null) {
+            for (i in 0 until blockedArray.length()) {
+                val id = blockedArray.optString(i).trim()
+                if (id.isNotBlank()) notRecommendedIds += id
+            }
+        }
+
         return ShabekiBackupPayload(
             playlists = playlists,
             playlistTracks = playlistTracks,
@@ -340,7 +356,8 @@ object ShabekiBackupCodec {
             listeningLogs = logs,
             savedHiResTracks = savedHiRes,
             bookHighlights = highlights,
-            tastePreferences = tastePreferences
+            tastePreferences = tastePreferences,
+            notRecommendedIds = notRecommendedIds
         )
     }
 

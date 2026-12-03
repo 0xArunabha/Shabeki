@@ -89,6 +89,8 @@ import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.AppUpdatePhase
+import com.kissa.player.data.source.AppUpdateUiState
 import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
@@ -193,7 +195,10 @@ fun SettingsScreen(
     onClearCrashReport: () -> Unit = {},
     onReplayWelcome: () -> Unit = {},
     tasteCount: Int = 0,
-    onEditInterests: () -> Unit = {}
+    onEditInterests: () -> Unit = {},
+    appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -297,6 +302,7 @@ fun SettingsScreen(
                     streamCacheUsedBytes = streamCacheUsedBytes,
                     streamCacheLimitMb = streamCacheLimitMb,
                     tasteCount = tasteCount,
+                    appUpdate = appUpdate,
                     onSelectSection = onSelectSection,
                     onSelectSurfaceMode = onSelectSurfaceMode,
                     onSetSleepTimer = onSetSleepTimer,
@@ -404,6 +410,9 @@ fun SettingsScreen(
 
                 SettingsSection.ABOUT -> SettingsAboutBody(
                     crashReportSummary = crashReportSummary,
+                    appUpdate = appUpdate,
+                    onCheckForUpdates = onCheckForUpdates,
+                    onOpenUpdateSheet = onOpenUpdateSheet,
                     onShareCrashReport = onShareCrashReport,
                     onClearCrashReport = onClearCrashReport,
                     onReplayWelcome = onReplayWelcome
@@ -436,6 +445,7 @@ private fun SettingsOverviewBody(
     streamCacheUsedBytes: Long,
     streamCacheLimitMb: Int,
     tasteCount: Int,
+    appUpdate: AppUpdateUiState = AppUpdateUiState(),
     onSelectSection: (SettingsSection) -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit,
@@ -528,7 +538,8 @@ private fun SettingsOverviewBody(
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "About Shabeki",
-                    subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Crash log & licences",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Updates & licences",
+                    badge = appUpdate.release?.let { "NEW v${it.versionName}" },
                     onClick = { onSelectSection(SettingsSection.ABOUT) }
                 )
             }
@@ -1340,6 +1351,9 @@ private fun SettingsBackupBody(
 @Composable
 private fun SettingsAboutBody(
     crashReportSummary: CrashReportSummary?,
+    appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {},
     onShareCrashReport: () -> Unit,
     onClearCrashReport: () -> Unit,
     onReplayWelcome: () -> Unit
@@ -1374,6 +1388,91 @@ private fun SettingsAboutBody(
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
+            }
+        }
+
+        // In-app edition update checker
+        item {
+            val availableRelease = appUpdate.release
+            val hasUpdate = availableRelease != null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .border(
+                        width = 1.dp,
+                        color = if (hasUpdate) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (hasUpdate) "Open Shabeki update" else "Check for updates"
+                    ) {
+                        if (hasUpdate || appUpdate.phase == AppUpdatePhase.DOWNLOADING) {
+                            onOpenUpdateSheet()
+                        } else {
+                            onCheckForUpdates()
+                        }
+                    }
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = when {
+                                appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Downloading Update"
+                                appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
+                                    appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Update Ready to Install"
+                                availableRelease != null -> "New Edition · v${availableRelease.versionName}"
+                                else -> "Check for Updates"
+                            },
+                            style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = when {
+                                appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Tap to view download progress"
+                                appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
+                                    appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Tap to finish installing v${availableRelease?.versionName.orEmpty()}"
+                                availableRelease != null -> "Tap to view what’s new and update"
+                                else -> "Running version ${BuildConfig.VERSION_NAME}"
+                            },
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+                if (hasUpdate) {
+                    Text(
+                        text = if (appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL) "INSTALL" else "UPDATE",
+                        style = typo.monoBold,
+                        color = colors.onPrimary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.primary)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 

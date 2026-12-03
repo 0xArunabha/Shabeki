@@ -131,6 +131,8 @@ data class Track(
     val roastPairing: String = "",
     val systemMatch: String = "",
     val ytmVideoId: String? = null,
+    val artistBrowseId: String? = null,
+    val relatedBrowseId: String? = null,
     val localFilePath: String? = null,
     val isLiveStream: Boolean = false,
     val streamChannelId: String? = null,
@@ -624,11 +626,15 @@ enum class TasteInterest(
     val prefersIndia: Boolean = false
 ) {
     MUSIC_LOFI("m_lofi", TasteGroup.MUSIC, "Lo-fi", false, musicQuerySeed = "lofi chill beats"),
-    MUSIC_CLASSICAL("m_classical", TasteGroup.MUSIC, "Classical", false, musicQuerySeed = "indian classical sitar instrumental"),
+    MUSIC_JAZZ("m_jazz", TasteGroup.MUSIC, "Jazz", false, musicQuerySeed = "bill evans modal jazz trio"),
+    MUSIC_INDIE("m_indie", TasteGroup.MUSIC, "Indie", false, musicQuerySeed = "indie acoustic live sessions"),
+    MUSIC_ROCK("m_rock", TasteGroup.MUSIC, "Rock", false, musicQuerySeed = "classic rock album cuts"),
+    MUSIC_SOUL("m_soul", TasteGroup.MUSIC, "Soul / R&B", false, musicQuerySeed = "neo soul r&b sessions"),
+    MUSIC_AMBIENT("m_ambient", TasteGroup.MUSIC, "Ambient", false, musicQuerySeed = "ambient electronic instrumental"),
+    MUSIC_CLASSICAL("m_classical", TasteGroup.MUSIC, "Classical", false, musicQuerySeed = "classical orchestra piano strings"),
     MUSIC_BENGALI("m_bn", TasteGroup.MUSIC, "বাংলা গান", true, musicQuerySeed = "bengali modern rabindra sangeet", prefersIndia = true),
     MUSIC_OLD_HINDI("m_hindi", TasteGroup.MUSIC, "Old Hindi", false, musicQuerySeed = "kishore kumar lata mangeshkar classics", prefersIndia = true),
     MUSIC_GHAZAL("m_ghazal", TasteGroup.MUSIC, "Ghazal", false, musicQuerySeed = "jagjit singh ghazal classics", prefersIndia = true),
-    MUSIC_JAZZ("m_jazz", TasteGroup.MUSIC, "Jazz", false, musicQuerySeed = "bill evans modal jazz trio"),
 
     BOOKS_CLASSICS("b_classics", TasteGroup.BOOKS, "Classics", false, bookQuerySeed = "classics literature"),
     BOOKS_MYSTERY("b_mystery", TasteGroup.BOOKS, "Mystery", false, bookQuerySeed = "mystery detective"),
@@ -645,7 +651,8 @@ enum class TasteInterest(
     RADIO_CRICKET("r_cricket", TasteGroup.RADIO, "Cricket", false, radioTag = "sports", prefersIndia = true);
 
     companion object {
-        val DEFAULT_SELECTED_IDS: Set<String> = setOf("m_lofi", "m_bn", "b_classics", "b_bn", "r_chill")
+        val DEFAULT_SELECTED_IDS: Set<String> = setOf("m_lofi", "m_jazz", "m_classical", "b_classics", "r_chill")
+        val LEGACY_DEFAULT_SELECTED_IDS: Set<String> = setOf("m_lofi", "m_bn", "b_classics", "b_bn", "r_chill")
         fun byGroup(group: TasteGroup): List<TasteInterest> = entries.filter { it.group == group }
         fun fromId(id: String): TasteInterest? = entries.firstOrNull { it.id == id }
     }
@@ -723,8 +730,29 @@ data class HotCatalogState(
         key = "hot_own_books",
         title = "Your own hot",
         sourceLine = "Most read this month · On this phone"
-    )
-)
+    ),
+    val musicQuickPicks: HotShelf<Track> = HotShelf(
+        key = "rec_quick_picks",
+        title = "Quick picks",
+        sourceLine = "Tailored mix · Based on your plays & related tracks"
+    ),
+    val musicForgotten: HotShelf<Track> = HotShelf(
+        key = "rec_forgotten",
+        title = "Forgotten favorites",
+        sourceLine = "Loved earlier, quiet lately · On this phone"
+    ),
+    val musicRecommendationShelves: List<HotShelf<Track>> = emptyList()
+) {
+    fun findTrackShelf(shelfKey: String): HotShelf<Track>? = when (shelfKey) {
+        musicMainstream.key -> musicMainstream
+        musicRadio.key -> musicRadio
+        musicHiRes.key -> musicHiRes
+        musicPersonal.key -> musicPersonal
+        musicQuickPicks.key -> musicQuickPicks
+        musicForgotten.key -> musicForgotten
+        else -> musicRecommendationShelves.firstOrNull { it.key == shelfKey }
+    }
+}
 
 @Immutable
 data class SearchQuerySuggestion(
@@ -732,4 +760,11 @@ data class SearchQuerySuggestion(
     val tag: String = "",
     val isRecent: Boolean = false,
     val isLiveAction: Boolean = false
+)
+
+@Immutable
+data class SkipSignal(
+    val timestampMs: Long,
+    val trackId: String,
+    val artist: String
 )

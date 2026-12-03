@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.palette.graphics.Palette
@@ -25,9 +26,11 @@ import com.kissa.player.data.db.KissaDatabase
 import com.kissa.player.data.db.ListeningLogEntity
 import com.kissa.player.data.db.PlaylistEntity
 import com.kissa.player.data.db.PlaylistTrackEntity
+import com.kissa.player.data.db.RelatedSongEntity
 import com.kissa.player.data.db.SavedBookEntity
 import com.kissa.player.data.db.SavedHiResTrackEntity
 import com.kissa.player.data.db.SavedYtmTrackEntity
+import com.kissa.player.data.model.SkipSignal
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
@@ -120,7 +123,10 @@ class KissaRepository(
     private val lastSessionModeKey = stringPreferencesKey("last_session_mode")
     private val wifiOnlyDownloadsKey = booleanPreferencesKey("wifi_only_downloads")
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
+    private val lastUpdateCheckMsKey = longPreferencesKey("last_update_check_ms_v1")
+    private val dismissedUpdateVersionKey = stringPreferencesKey("dismissed_update_version_v1")
     private val tastePreferencesJsonKey = stringPreferencesKey("taste_preferences_v1")
+    private val tasteDefaultsMigratedV2Key = booleanPreferencesKey("taste_defaults_v2_migrated")
     private val recentMusicSearchesKey = stringPreferencesKey("recent_music_searches_v1")
     private val recentBookSearchesKey = stringPreferencesKey("recent_book_searches_v1")
     private val trackResumeJsonKey = stringPreferencesKey("track_resume_json")
@@ -134,6 +140,9 @@ class KissaRepository(
     private val scrobbleLfmSecretKey = stringPreferencesKey("scrobble_lfm_secret")
     private val scrobbleLfmSessionKey = stringPreferencesKey("scrobble_lfm_session")
     private val pendingScrobblesJsonKey = stringPreferencesKey("pending_scrobbles_json")
+    private val skipSignalsJsonKey = stringPreferencesKey("listening_signals_skips_v1")
+    private val notRecommendedIdsJsonKey = stringPreferencesKey("not_recommended_songs_v1")
+    private val autoplayEnabledKey = booleanPreferencesKey("autoplay_enabled_v1")
 
     val lastSessionModeFlow: Flow<LastSessionMode> = context.kissaPrefs.data.map { prefs ->
         LastSessionMode.entries.firstOrNull { it.name == prefs[lastSessionModeKey] } ?: LastSessionMode.NONE
@@ -187,6 +196,100 @@ class KissaRepository(
     val pendingScrobblesFlow: Flow<List<PendingScrobble>> = context.kissaPrefs.data.map { prefs ->
         val raw = prefs[pendingScrobblesJsonKey].orEmpty()
         if (raw.isBlank()) emptyList() else ScrobbleClient.decodePendingScrobbles(raw)
+    }
+
+    val skipSignalsFlow: Flow<List<SkipSignal>> = context.kissaPrefs.data.map { prefs ->
+        decodeSkipSignals(prefs[skipSignalsJsonKey])
+    }
+
+    val notRecommendedIdsFlow: Flow<Set<String>> = context.kissaPrefs.data.map { prefs ->
+        decodeStringSet(prefs[notRecommendedIdsJsonKey])
+    }
+
+    val autoplayEnabledFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[autoplayEnabledKey] ?: true
+    }
+
+    suspend fun setAutoplayEnabled(enabled: Boolean) {
+        context.kissaPrefs.edit { it[autoplayEnabledKey] = enabled }
+    }
+
+    suspend fun recordSkipSignal(track: Track, nowMs: Long = System.currentTimeMillis()) {
+        val nextSignal = SkipSignal(timestampMs = nowMs, trackId = track.id, artist = track.artist)
+        context.kissaPrefs.edit { prefs ->
+            val current = decodeSkipSignals(prefs[skipSignalsJsonKey])
+            val updated = com.kissa.player.data.source.RecommendationEngine.appendSkipSignal(current, nextSignal)
+            prefs[skipSignalsJsonKey] = encodeSkipSignals(updated)
+        }
+    }
+
+    suspend fun markNotRecommended(trackId: String) {
+        val clean = trackId.trim()
+        if (clean.isEmpty()) return
+        context.kissaPrefs.edit { prefs ->
+            val updated = decodeStringSet(prefs[notRecommendedIdsJsonKey]).toMutableSet().apply { add(clean) }
+            prefs[notRecommendedIdsJsonKey] = encodeStringSet(updated)
+        }
+    }
+
+    suspend fun unmarkNotRecommended(trackId: String) {
+        val clean = trackId.trim()
+        if (clean.isEmpty()) return
+        context.kissaPrefs.edit { prefs ->
+            val updated = decodeStringSet(prefs[notRecommendedIdsJsonKey]).toMutableSet().apply { remove(clean) }
+            prefs[notRecommendedIdsJsonKey] = encodeStringSet(updated)
+        }
+    }
+
+    private fun decodeSkipSignals(raw: String?): List<SkipSignal> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val trackId = o.optString("trackId").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        SkipSignal(
+                            timestampMs = o.optLong("timestampMs", 0L),
+                            trackId = trackId,
+                            artist = o.optString("artist", "")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeSkipSignals(signals: List<SkipSignal>): String {
+        val arr = JSONArray()
+        signals.takeLast(com.kissa.player.data.source.RecommendationEngine.MAX_SKIP_SIGNALS).forEach { s ->
+            arr.put(JSONObject().apply {
+                put("timestampMs", s.timestampMs)
+                put("trackId", s.trackId)
+                put("artist", s.artist)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeStringSet(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching {
+            val arr = JSONArray(raw)
+            LinkedHashSet<String>().apply {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (id.isNotBlank()) add(id)
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    private fun encodeStringSet(items: Set<String>): String {
+        val arr = JSONArray()
+        items.forEach { if (it.isNotBlank()) arr.put(it) }
+        return arr.toString()
     }
 
     suspend fun setLastSessionMode(mode: LastSessionMode) {
@@ -299,12 +402,31 @@ class KissaRepository(
         prefs[onboardingCompletedKey] ?: false
     }
 
+    val lastUpdateCheckMsFlow: Flow<Long> = context.kissaPrefs.data.map { prefs ->
+        prefs[lastUpdateCheckMsKey] ?: 0L
+    }
+
+    val dismissedUpdateVersionFlow: Flow<String> = context.kissaPrefs.data.map { prefs ->
+        prefs[dismissedUpdateVersionKey].orEmpty()
+    }
+
     suspend fun setWifiOnlyDownloads(enabled: Boolean) {
         context.kissaPrefs.edit { it[wifiOnlyDownloadsKey] = enabled }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.kissaPrefs.edit { it[onboardingCompletedKey] = completed }
+    }
+
+    suspend fun setLastUpdateCheckMs(timestampMs: Long) {
+        context.kissaPrefs.edit { it[lastUpdateCheckMsKey] = timestampMs }
+    }
+
+    suspend fun setDismissedUpdateVersion(versionName: String) {
+        context.kissaPrefs.edit {
+            if (versionName.isBlank()) it.remove(dismissedUpdateVersionKey)
+            else it[dismissedUpdateVersionKey] = versionName
+        }
     }
 
     val tastePreferencesFlow: Flow<TastePreferences> = context.kissaPrefs.data.map { prefs ->
@@ -319,7 +441,14 @@ class KissaRepository(
                     val id = arr.optString(i).trim()
                     if (TasteInterest.fromId(id) != null) ids += id
                 }
-                TastePreferences(selectedIds = ids)
+                val upgraded = if (prefs[tasteDefaultsMigratedV2Key] != true &&
+                    ids == TasteInterest.LEGACY_DEFAULT_SELECTED_IDS
+                ) {
+                    TasteInterest.DEFAULT_SELECTED_IDS
+                } else {
+                    ids
+                }
+                TastePreferences(selectedIds = upgraded)
             }.getOrElse { TastePreferences() }
         }
     }
@@ -328,7 +457,10 @@ class KissaRepository(
         val valid = selectedIds.filter { TasteInterest.fromId(it) != null }
         val arr = JSONArray()
         valid.forEach { arr.put(it) }
-        context.kissaPrefs.edit { it[tastePreferencesJsonKey] = arr.toString() }
+        context.kissaPrefs.edit {
+            it[tastePreferencesJsonKey] = arr.toString()
+            it[tasteDefaultsMigratedV2Key] = true
+        }
     }
 
     val recentMusicSearchesFlow: Flow<List<String>> = context.kissaPrefs.data.map { prefs ->
@@ -1154,8 +1286,8 @@ class KissaRepository(
         }
     }
 
-    suspend fun logListeningSession(track: Track, durationPlayedMs: Long) {
-        db.listeningLogDao().insertLog(
+    suspend fun logListeningSession(track: Track, durationPlayedMs: Long): Long =
+        db.listeningLogDao().insertLogReturningId(
             ListeningLogEntity(
                 trackId = track.id,
                 title = track.title,
@@ -1168,7 +1300,93 @@ class KissaRepository(
                 durationPlayedMs = durationPlayedMs
             )
         )
+
+    suspend fun updateListeningSessionDuration(logId: Long, durationPlayedMs: Long) {
+        if (logId > 0L) {
+            db.listeningLogDao().updateDurationPlayed(logId, durationPlayedMs.coerceAtLeast(0L))
+        }
     }
+
+    suspend fun getForgottenFavoriteTracks(
+        knownTracks: List<Track>,
+        nowMs: Long = System.currentTimeMillis(),
+        limit: Int = 20
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val cutoffMs = nowMs - 30L * 86_400_000L
+        val rows = db.listeningLogDao().queryForgottenFavorites(cutoffMs = cutoffMs, limit = limit * 2)
+        val byId = knownTracks.associateBy { it.id }
+        val byPair = knownTracks.associateBy {
+            com.kissa.player.data.source.RecommendationEngine.normalizeTrackKey(it.title, it.artist)
+        }
+        rows.mapNotNull { row ->
+            val src = SourceType.entries.firstOrNull { it.name == row.sourceType } ?: SourceType.YTM
+            byId[row.trackId]
+                ?: byPair[com.kissa.player.data.source.RecommendationEngine.normalizeTrackKey(row.title, row.artist)]
+                ?: if (src == SourceType.YTM) {
+                    val vid = row.trackId.removePrefix("ytm_").takeIf { it.isNotBlank() }
+                    Track(
+                        id = row.trackId,
+                        title = row.title,
+                        artist = row.artist,
+                        album = row.album,
+                        catalogNumber = "OLD-FAV",
+                        sideCode = "FF",
+                        durationMs = 210_000L,
+                        sourceType = SourceType.YTM,
+                        mediaUri = vid?.let { "ytm://$it" } ?: "",
+                        codecLabel = "YTM AUDIO",
+                        formatShort = "YTM",
+                        ytmVideoId = vid
+                    )
+                } else null
+        }.distinctBy { it.id }.take(limit)
+    }
+
+    suspend fun getCachedRelatedSongs(seedTrackId: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
+        db.relatedSongDao().getForSeedOnce(seedTrackId, limit).map { row ->
+            val src = SourceType.entries.firstOrNull { it.name == row.sourceType } ?: SourceType.YTM
+            Track(
+                id = row.relatedTrackId,
+                title = row.title,
+                artist = row.artist,
+                album = row.album,
+                catalogNumber = "REL",
+                sideCode = "REL",
+                durationMs = row.durationMs,
+                sourceType = src,
+                mediaUri = row.mediaUri,
+                artworkUri = row.artworkUri,
+                codecLabel = src.badge,
+                formatShort = src.badge,
+                yearLabel = row.album,
+                ytmVideoId = row.ytmVideoId,
+                artistBrowseId = row.artistBrowseId
+            )
+        }
+    }
+
+    suspend fun cacheRelatedSongs(seedTrackId: String, tracks: List<Track>, nowMs: Long = System.currentTimeMillis()) =
+        withContext(Dispatchers.IO) {
+            if (tracks.isEmpty()) return@withContext
+            val rows = tracks.take(25).map { t ->
+                RelatedSongEntity(
+                    seedTrackId = seedTrackId,
+                    relatedTrackId = t.id,
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    durationMs = t.durationMs,
+                    sourceType = t.sourceType.name,
+                    mediaUri = t.mediaUri,
+                    artworkUri = t.artworkUri,
+                    ytmVideoId = t.ytmVideoId,
+                    artistBrowseId = t.artistBrowseId,
+                    cachedAtMs = nowMs
+                )
+            }
+            db.relatedSongDao().insertAllIgnore(rows)
+            db.relatedSongDao().pruneOlderThan(nowMs - 14L * 86_400_000L)
+        }
 
     suspend fun updateLogNote(id: Long, note: String) {
         db.listeningLogDao().updateNote(id, note)
@@ -1228,7 +1446,8 @@ class KissaRepository(
             listeningLogs = db.listeningLogDao().getAllLogsOnce(),
             savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce(),
             bookHighlights = db.bookHighlightDao().getAllHighlightsOnce(),
-            tastePreferences = tastePreferencesFlow.first().selectedIds
+            tastePreferences = tastePreferencesFlow.first().selectedIds,
+            notRecommendedIds = notRecommendedIdsFlow.first()
         )
         ShabekiBackupCodec.encode(payload)
     }
@@ -1270,6 +1489,12 @@ class KissaRepository(
         }
         if (payload.tastePreferences.isNotEmpty()) {
             setTastePreferences(payload.tastePreferences)
+        }
+        if (payload.notRecommendedIds.isNotEmpty()) {
+            context.kissaPrefs.edit { prefs ->
+                val merged = decodeStringSet(prefs[notRecommendedIdsJsonKey]) + payload.notRecommendedIds
+                prefs[notRecommendedIdsJsonKey] = encodeStringSet(merged)
+            }
         }
         BackupRestoreSummary(
             playlistsRestored = payload.playlists.size,

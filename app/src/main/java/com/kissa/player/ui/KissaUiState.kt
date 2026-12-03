@@ -26,6 +26,7 @@ import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.TastePreferences
+import com.kissa.player.data.source.AppUpdateUiState
 import com.kissa.player.data.source.DictionaryResult
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
@@ -144,5 +145,6 @@ data class KissaUiState(
     val resolvingHotTrackId: String? = null,
     val activeSearchScope: SearchScope = SearchScope.MUSIC,
     val recentMusicSearches: List<String> = emptyList(),
-    val recentBookSearches: List<String> = emptyList()
+    val recentBookSearches: List<String> = emptyList(),
+    val appUpdate: AppUpdateUiState = AppUpdateUiState()
 )

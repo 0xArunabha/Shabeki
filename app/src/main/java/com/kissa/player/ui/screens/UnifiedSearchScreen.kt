@@ -67,7 +67,6 @@ import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.SearchHistoryEngine
 import com.kissa.player.ui.components.SearchMotionShell
-import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.rememberSearchScrollDismissConnection
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -301,7 +300,7 @@ fun UnifiedSearchScreen(
                         text = if (booksActive) {
                             "Gutendex, LibriVox, Archive, OPDS & Open Library"
                         } else {
-                            "Find songs, live radio, ebooks & audiobooks"
+                            "Search YT Music, Hi-Res FLAC, radio & playlists"
                         },
                         style = typo.body,
                         color = colors.onSurfaceVariant,
@@ -317,13 +316,7 @@ fun UnifiedSearchScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             ) {
-                SearchScopeToggleBar(
-                    activeScope = activeSearchScope,
-                    onSelectScope = onSelectSearchScope
-                )
-                Spacer(Modifier.height(10.dp))
-
-                // Stationary pill synced across Music & Books scopes
+                // Stationary pill synced with the top room switch (Shabeki Listening vs Dostoy Reading)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

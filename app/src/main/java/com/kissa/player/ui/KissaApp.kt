@@ -104,6 +104,7 @@ import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.AppUpdateOverlay
 import com.kissa.player.ui.components.HotSeeAllSheet
 import com.kissa.player.ui.components.KissaBottomBar
 import com.kissa.player.ui.components.LinerNotesSheet
@@ -332,6 +333,7 @@ fun KissaApp(
                 if (granted && !currentHasPermission) {
                     viewModel.onPermissionUpdated(true)
                 }
+                viewModel.onAppResumedForUpdate()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1088,7 +1090,10 @@ fun KissaApp(
                     onEditInterests = {
                         viewModel.closeSettings()
                         viewModel.setTasteEditorVisible(true)
-                    }
+                    },
+                    appUpdate = uiState.appUpdate,
+                    onCheckForUpdates = viewModel::checkForAppUpdate,
+                    onOpenUpdateSheet = viewModel::openAppUpdateSheet
                 )
             }
 
@@ -1334,6 +1339,21 @@ fun KissaApp(
                     )
                 }
             }
+
+            AppUpdateOverlay(
+                state = uiState.appUpdate,
+                onStartDownload = viewModel::startAppUpdateDownload,
+                onCancelDownload = viewModel::cancelAppUpdateDownload,
+                onInstallNow = viewModel::installDownloadedUpdate,
+                onRetry = {
+                    if (uiState.appUpdate.release != null) {
+                        viewModel.startAppUpdateDownload()
+                    } else {
+                        viewModel.checkForAppUpdate()
+                    }
+                },
+                onDismiss = viewModel::dismissAppUpdateSheet
+            )
         }
     }
 }

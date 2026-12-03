@@ -90,6 +90,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val bookCacheManager = container.bookCacheManager
     private val readAloudEngine = container.readAloudEngine
     private val hotChartsProvider = container.hotChartsProvider
+    private val appUpdateManager = container.appUpdateManager
 
     private val _uiState = MutableStateFlow(KissaUiState())
     val uiState: StateFlow<KissaUiState> = _uiState.asStateFlow()
@@ -230,6 +231,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         surfaceMode = surfaceMode,
         navidromeProvider = navidromeProvider,
         scrobbleClient = scrobbleClient,
+        appUpdateManager = appUpdateManager,
         onRefreshFeaturedBooks = { booksCoordinator.refreshFeaturedBooks() }
     )
 
@@ -495,6 +497,9 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 LastSessionMode.NONE -> Unit
             }
+            // Quietly check GitHub Releases for a newer edition once the session settles.
+            delay(2_200L)
+            settingsCoordinator.maybeAutoCheckAppUpdate()
         }
 
         // Load Dostoy featured audiobooks + ebooks concurrently
@@ -955,6 +960,17 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearYtmCache() = musicCoordinator.clearYtmCache()
+
+    // ── In-App Updates ──────────────────────────────────────────
+
+    fun checkForAppUpdate() = settingsCoordinator.checkForAppUpdate(userInitiated = true)
+    fun openAppUpdateSheet() = settingsCoordinator.openAppUpdateSheet()
+    fun dismissAppUpdateSheet(snoozeThisVersion: Boolean = false) =
+        settingsCoordinator.dismissAppUpdateSheet(snoozeThisVersion)
+    fun startAppUpdateDownload() = settingsCoordinator.startAppUpdateDownload()
+    fun cancelAppUpdateDownload() = settingsCoordinator.cancelAppUpdateDownload()
+    fun installDownloadedUpdate() = settingsCoordinator.installDownloadedUpdate()
+    fun onAppResumedForUpdate() = settingsCoordinator.onAppResumedForUpdate()
 
     // ── OPDS & Navidrome Sources ────────────────────────────────
 

@@ -37,10 +37,10 @@ class ArchiveOrgProvider(
      */
     suspend fun loadFeaturedHiResPressings(): List<Track> = withContext(Dispatchers.IO) {
         searchCache[FEATURED_CACHE_KEY]?.let { return@withContext it }
-        val query = """collection:(etree OR netlabels) AND format:"24bit Flac" AND avg_rating:[4 TO 5]"""
+        val query = """collection:(etree OR netlabels) AND format:"24bit Flac" AND avg_rating:[4 TO 5] $NON_MUSIC_EXCLUSION_CLAUSE"""
         val results = executeArchiveSearch(
             rawLucasQuery = query,
-            maxItems = 5,
+            maxItems = 6,
             tracksPerItem = 3,
             totalLimit = 14
         )
@@ -74,19 +74,19 @@ class ArchiveOrgProvider(
             val sanitized = t.replace("\"", " ").replace("(", " ").replace(")", " ").trim()
             if (sanitized.isNotBlank()) "($sanitized) AND " else ""
         }.orEmpty()
-        val query = """${topicClause}mediatype:audio AND (collection:etree OR collection:netlabels OR collection:audio_music) AND format:("24bit Flac" OR "Flac")"""
+        val query = """${topicClause}mediatype:audio AND (collection:etree OR collection:netlabels) AND format:("24bit Flac" OR "Flac") $NON_MUSIC_EXCLUSION_CLAUSE"""
         var results = executeArchiveSearch(
             rawLucasQuery = query,
-            maxItems = maxItems,
+            maxItems = maxItems + 3,
             tracksPerItem = 2,
             totalLimit = maxItems * 2,
             sortSpec = "week+desc"
         )
         if (results.isEmpty() && cleanTopic != null) {
-            val broadQuery = """mediatype:audio AND (collection:etree OR collection:netlabels) AND format:("24bit Flac" OR "Flac")"""
+            val broadQuery = """mediatype:audio AND (collection:etree OR collection:netlabels) AND format:("24bit Flac" OR "Flac") $NON_MUSIC_EXCLUSION_CLAUSE"""
             results = executeArchiveSearch(
                 rawLucasQuery = broadQuery,
-                maxItems = maxItems,
+                maxItems = maxItems + 3,
                 tracksPerItem = 2,
                 totalLimit = maxItems * 2,
                 sortSpec = "week+desc"
@@ -114,7 +114,7 @@ class ArchiveOrgProvider(
             .trim()
         val lucene = """($escaped) AND mediatype:audio AND """ +
             """(collection:etree OR collection:netlabels OR collection:audio_music OR subject:(music OR jazz OR classical OR ambient OR acoustic OR live)) """ +
-            """AND format:("24bit Flac" OR "Flac")"""
+            """AND format:("24bit Flac" OR "Flac") $NON_MUSIC_EXCLUSION_CLAUSE"""
 
         val tracks = executeArchiveSearch(
             rawLucasQuery = lucene,
@@ -160,7 +160,7 @@ class ArchiveOrgProvider(
         val items = runCatching {
             val encoded = URLEncoder.encode(rawLucasQuery, "UTF-8")
             val url = "https://archive.org/advancedsearch.php?q=$encoded" +
-                "&fl[]=identifier,title,creator,year,date,downloads" +
+                "&fl[]=identifier,title,creator,year,date,downloads,collection,subject,description,mediatype" +
                 "&sort[]=$sortSpec&rows=$maxItems&output=json"
             val req = Request.Builder()
                 .url(url)
@@ -211,7 +211,87 @@ class ArchiveOrgProvider(
 
     companion object {
         private const val USER_AGENT = "ShabekiPlayer/1.0.0"
-        private const val FEATURED_CACHE_KEY = "__featured_hires__"
+        private const val FEATURED_CACHE_KEY = "__featured_hires_v2__"
+        private const val NON_MUSIC_EXCLUSION_CLAUSE =
+            """-collection:(librivoxaudio OR audio_bookspoetry OR podcasts OR opensource_audio OR radio OR spiritualityandreligion OR oldtimeradio OR 78rpm_spoken OR audio_tech OR newsandpublicaffairs OR audio_religion) """ +
+                """-subject:(audiobook OR "audio book" OR spoken OR "spoken word" OR lecture OR "poetry reading" OR "book reading" OR sermon OR speech OR interview OR podcast OR talk OR storytelling OR bible OR drama OR monologue)"""
+
+        private val SPOKEN_COLLECTIONS = setOf(
+            "librivoxaudio",
+            "audio_bookspoetry",
+            "podcasts",
+            "opensource_audio",
+            "radio",
+            "spiritualityandreligion",
+            "oldtimeradio",
+            "78rpm_spoken",
+            "audio_tech",
+            "newsandpublicaffairs",
+            "audio_religion"
+        )
+
+        private val SPOKEN_ITEM_REGEX = Regex(
+            """\b(audiobook|audio\s+book|librivox|spoken\s+word|spokenword|poetry\s+reading|read\s+by|narrated\s+by|dharma\s+talk|lecture|sermon|homily|podcast|interview|q\s*&\s*a|symposium|fireside\s+chat|storytelling|story\s+reading|book\s+reading|dramatic\s+reading|monologue|audiopoetry|panel\s+discussion|discussion\s+on|talk\s+show|radio\s+drama|bible\s+study|scripture\s+reading|chapter\s+\d+)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val SPOKEN_SUBJECT_TOKENS = setOf(
+            "audiobook",
+            "audiobooks",
+            "audio book",
+            "audio books",
+            "spoken word",
+            "spoken",
+            "poetry reading",
+            "reading",
+            "readings",
+            "lecture",
+            "lectures",
+            "sermon",
+            "sermons",
+            "speech",
+            "speeches",
+            "podcast",
+            "podcasts",
+            "storytelling",
+            "librivox",
+            "old time radio",
+            "talk"
+        )
+
+        private val SPOKEN_TRACK_REGEX = Regex(
+            """\b(chapter\s+\d+|ch\.?\s*\d+|preface|foreword|epilogue|prologue|audiobook|librivox|narrated\s+by|read\s+by|spoken\s+word|stage\s+banter|crowd\s+banter|tuning\s*/?\s*banter)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun extractStringList(raw: Any?): List<String> = when (raw) {
+            is org.json.JSONArray -> buildList {
+                for (i in 0 until raw.length()) {
+                    val v = raw.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+            is String -> raw.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+            else -> emptyList()
+        }
+
+        internal fun isSpokenOrNonMusic(
+            collections: List<String>,
+            subjects: List<String>,
+            title: String,
+            creator: String,
+            description: String = "",
+            identifier: String = ""
+        ): Boolean {
+            if (collections.any { it.lowercase() in SPOKEN_COLLECTIONS }) return true
+            if (subjects.any { subj ->
+                    val low = subj.lowercase().trim()
+                    low in SPOKEN_SUBJECT_TOKENS || SPOKEN_ITEM_REGEX.containsMatchIn(low)
+                }
+            ) return true
+            val combinedText = "$identifier $title $creator ${description.take(600)}"
+            return SPOKEN_ITEM_REGEX.containsMatchIn(combinedText)
+        }
 
         fun parseSearchDocs(root: JSONObject): List<ArchiveSearchDoc> {
             val docs = root.optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
@@ -225,6 +305,12 @@ class ArchiveOrgProvider(
                     is org.json.JSONArray -> creatorRaw.optString(0).ifBlank { "Archive Artist" }
                     is String -> creatorRaw.ifBlank { "Archive Artist" }
                     else -> "Archive Artist"
+                }
+                val collections = extractStringList(obj.opt("collection"))
+                val subjects = extractStringList(obj.opt("subject"))
+                val description = obj.optString("description")
+                if (isSpokenOrNonMusic(collections, subjects, title, creator, description, id)) {
+                    continue
                 }
                 val year = obj.optString("year").takeIf { it.isNotBlank() }
                     ?: obj.optString("date").takeIf { it.length >= 4 }?.take(4)
@@ -245,6 +331,17 @@ class ArchiveOrgProvider(
                 is org.json.JSONArray -> c.optString(0).ifBlank { doc.creator }
                 is String -> c.ifBlank { doc.creator }
                 else -> doc.creator
+            }
+            if (isSpokenOrNonMusic(
+                    collections = extractStringList(metaObj?.opt("collection")),
+                    subjects = extractStringList(metaObj?.opt("subject")),
+                    title = resolvedAlbum,
+                    creator = resolvedArtist,
+                    description = metaObj?.optString("description").orEmpty(),
+                    identifier = doc.identifier
+                )
+            ) {
+                return emptyList()
             }
             val artworkUrl = "https://archive.org/services/img/${doc.identifier}"
 
@@ -291,6 +388,9 @@ class ArchiveOrgProvider(
                     ?: fileName.substringAfterLast('/').substringBeforeLast('.')
                         .replace('_', ' ')
                         .trim()
+                if (SPOKEN_TRACK_REGEX.containsMatchIn("$rawTitle $fileName")) {
+                    return@mapIndexedNotNull null
+                }
 
                 Track(
                     id = "ia_${doc.identifier}_${fileName.hashCode()}",
