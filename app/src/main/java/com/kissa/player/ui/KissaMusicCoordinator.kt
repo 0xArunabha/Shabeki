@@ -203,9 +203,15 @@ internal class KissaMusicCoordinator(
         }
     }
 
-    fun searchYouTubeMusic(query: String = uiState.value.discoverQuery) {
+    fun searchYouTubeMusic(
+        query: String = uiState.value.discoverQuery,
+        recordHistory: Boolean = false
+    ) {
         val trimmed = query.trim()
         val tab = uiState.value.searchSourceTab
+        if (recordHistory && trimmed.length >= 2) {
+            scope.launch { repository.recordMusicSearch(trimmed) }
+        }
         if (trimmed.isEmpty()) {
             if (tab == SearchCatalogSource.RADIO) {
                 loadTopRadioBrowser()
@@ -322,7 +328,15 @@ internal class KissaMusicCoordinator(
                 discoverQuery = moodQuery
             )
         }
-        searchYouTubeMusic(moodQuery)
+        searchYouTubeMusic(moodQuery, recordHistory = true)
+    }
+
+    fun removeRecentMusicSearch(query: String) {
+        scope.launch { repository.removeMusicSearch(query) }
+    }
+
+    fun clearRecentMusicSearches() {
+        scope.launch { repository.clearMusicSearches() }
     }
 
     fun playAndSaveHiResTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {

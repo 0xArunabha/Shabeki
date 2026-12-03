@@ -725,3 +725,11 @@ data class HotCatalogState(
         sourceLine = "Most read this month · On this phone"
     )
 )
+
+@Immutable
+data class SearchQuerySuggestion(
+    val query: String,
+    val tag: String = "",
+    val isRecent: Boolean = false,
+    val isLiveAction: Boolean = false
+)

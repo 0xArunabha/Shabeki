@@ -210,9 +210,15 @@ internal class KissaBooksCoordinator(
         }
     }
 
-    fun searchBooks(query: String = uiState.value.bookSearchQuery) {
+    fun searchBooks(
+        query: String = uiState.value.bookSearchQuery,
+        recordHistory: Boolean = false
+    ) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
+        if (recordHistory && trimmed.length >= 2) {
+            scope.launch { repository.recordBookSearch(trimmed) }
+        }
         bookSearchJob?.cancel()
 
         val activeFilter = uiState.value.bookSearchFilter
@@ -403,7 +409,15 @@ internal class KissaBooksCoordinator(
                 bookSearchLanguage = language
             )
         }
-        searchBooks(topicQuery)
+        searchBooks(topicQuery, recordHistory = true)
+    }
+
+    fun removeRecentBookSearch(query: String) {
+        scope.launch { repository.removeBookSearch(query) }
+    }
+
+    fun clearRecentBookSearches() {
+        scope.launch { repository.clearBookSearches() }
     }
 
     private fun hydrateWithSavedBook(book: BookItem): BookItem {

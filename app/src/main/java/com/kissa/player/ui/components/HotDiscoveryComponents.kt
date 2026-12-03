@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Search
@@ -54,9 +55,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +74,7 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.HotShelf
 import com.kissa.player.data.model.RankedHotItem
+import com.kissa.player.data.model.SearchQuerySuggestion
 import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.TasteGroup
@@ -1640,18 +1647,40 @@ private fun SearchPaneContainer(
     }
 }
 
-data class SearchQuerySuggestion(
-    val query: String,
-    val tag: String = "",
-    val isLiveAction: Boolean = false
-)
+@Composable
+fun rememberSearchScrollDismissConnection(
+    hideKeyboardOnly: Boolean
+): NestedScrollConnection {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    return remember(hideKeyboardOnly, keyboardController, focusManager) {
+        object : NestedScrollConnection {
+            private var lastDismissAtMs = 0L
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && kotlin.math.abs(available.y) > 8f) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastDismissAtMs >= 450L) {
+                        lastDismissAtMs = now
+                        keyboardController?.hide()
+                        if (!hideKeyboardOnly) {
+                            focusManager.clearFocus(force = false)
+                        }
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+}
 
 @Composable
 fun SearchTypingSuggestionRow(
     suggestion: SearchQuerySuggestion,
     onRunQuery: (String) -> Unit,
     onPrefillQuery: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRemoveRecent: ((String) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -1662,7 +1691,7 @@ fun SearchTypingSuggestionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button) { onRunQuery(suggestion.query) }
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1674,9 +1703,9 @@ fun SearchTypingSuggestionRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Search,
+                imageVector = if (suggestion.isRecent) Icons.Rounded.History else Icons.Rounded.Search,
                 contentDescription = null,
-                tint = colors.primary,
+                tint = if (suggestion.isRecent) colors.onSurfaceVariant else colors.primary,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -1698,10 +1727,28 @@ fun SearchTypingSuggestionRow(
                 )
             }
         }
+        if (suggestion.isRecent && onRemoveRecent != null) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Remove ${suggestion.query}") {
+                        onRemoveRecent(suggestion.query)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Remove recent search",
+                    tint = colors.outline,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
         if (!suggestion.isLiveAction) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = "Fill ${suggestion.query}") {
                         onPrefillQuery(suggestion.query)

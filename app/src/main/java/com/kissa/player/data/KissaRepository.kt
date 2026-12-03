@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.room.withTransaction
 import androidx.compose.ui.graphics.Color
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -64,6 +65,7 @@ import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.ScrobbleClient
+import com.kissa.player.data.source.SearchHistoryEngine
 import com.kissa.player.data.source.SecretCredentials
 import com.kissa.player.data.source.SessionResumeEngine
 import com.kissa.player.data.source.YouTubeMusicProvider
@@ -119,6 +121,8 @@ class KissaRepository(
     private val wifiOnlyDownloadsKey = booleanPreferencesKey("wifi_only_downloads")
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
     private val tastePreferencesJsonKey = stringPreferencesKey("taste_preferences_v1")
+    private val recentMusicSearchesKey = stringPreferencesKey("recent_music_searches_v1")
+    private val recentBookSearchesKey = stringPreferencesKey("recent_book_searches_v1")
     private val trackResumeJsonKey = stringPreferencesKey("track_resume_json")
     private val lastOpenBookIdKey = stringPreferencesKey("last_open_book_id")
     private val bookMusicPairingsKey = stringPreferencesKey("book_music_pairings_json")
@@ -325,6 +329,49 @@ class KissaRepository(
         val arr = JSONArray()
         valid.forEach { arr.put(it) }
         context.kissaPrefs.edit { it[tastePreferencesJsonKey] = arr.toString() }
+    }
+
+    val recentMusicSearchesFlow: Flow<List<String>> = context.kissaPrefs.data.map { prefs ->
+        SearchHistoryEngine.decodeJson(prefs[recentMusicSearchesKey])
+    }
+
+    val recentBookSearchesFlow: Flow<List<String>> = context.kissaPrefs.data.map { prefs ->
+        SearchHistoryEngine.decodeJson(prefs[recentBookSearchesKey])
+    }
+
+    suspend fun recordMusicSearch(query: String) {
+        updateSearchHistory(recentMusicSearchesKey) { SearchHistoryEngine.addQuery(it, query) }
+    }
+
+    suspend fun removeMusicSearch(query: String) {
+        updateSearchHistory(recentMusicSearchesKey) { SearchHistoryEngine.removeQuery(it, query) }
+    }
+
+    suspend fun clearMusicSearches() {
+        context.kissaPrefs.edit { it.remove(recentMusicSearchesKey) }
+    }
+
+    suspend fun recordBookSearch(query: String) {
+        updateSearchHistory(recentBookSearchesKey) { SearchHistoryEngine.addQuery(it, query) }
+    }
+
+    suspend fun removeBookSearch(query: String) {
+        updateSearchHistory(recentBookSearchesKey) { SearchHistoryEngine.removeQuery(it, query) }
+    }
+
+    suspend fun clearBookSearches() {
+        context.kissaPrefs.edit { it.remove(recentBookSearchesKey) }
+    }
+
+    private suspend fun updateSearchHistory(
+        key: Preferences.Key<String>,
+        transform: (List<String>) -> List<String>
+    ) {
+        context.kissaPrefs.edit { prefs ->
+            val current = SearchHistoryEngine.decodeJson(prefs[key])
+            val updated = transform(current)
+            if (updated.isEmpty()) prefs.remove(key) else prefs[key] = SearchHistoryEngine.encodeJson(updated)
+        }
     }
 
     val opdsFeedsFlow: Flow<List<OpdsFeedConfig>> = context.kissaPrefs.data.map { prefs ->

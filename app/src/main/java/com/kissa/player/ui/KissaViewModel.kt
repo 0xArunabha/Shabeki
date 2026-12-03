@@ -510,6 +510,18 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            repository.recentMusicSearchesFlow.collect { queries ->
+                _uiState.update { it.copy(recentMusicSearches = queries) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.recentBookSearchesFlow.collect { queries ->
+                _uiState.update { it.copy(recentBookSearches = queries) }
+            }
+        }
+
+        viewModelScope.launch {
             combine(
                 listeningLogs,
                 savedBooks,
@@ -680,7 +692,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     // ── Music Playback, Search, Playlists & Caching ─────────────
 
     fun updateDiscoverQuery(query: String) = musicCoordinator.updateDiscoverQuery(query)
-    fun searchYouTubeMusic(query: String = _uiState.value.discoverQuery) = musicCoordinator.searchYouTubeMusic(query)
+    fun searchYouTubeMusic(query: String = _uiState.value.discoverQuery, recordHistory: Boolean = false) =
+        musicCoordinator.searchYouTubeMusic(query, recordHistory)
+    fun removeRecentMusicSearch(query: String) = musicCoordinator.removeRecentMusicSearch(query)
+    fun clearRecentMusicSearches() = musicCoordinator.clearRecentMusicSearches()
     fun openMoodInSearch(moodQuery: String, source: SearchCatalogSource = SearchCatalogSource.ALL) =
         musicCoordinator.openMoodInSearch(moodQuery, source)
     fun playAndSaveHiResTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) =
@@ -955,7 +970,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun updateBookSearchQuery(query: String) = booksCoordinator.updateBookSearchQuery(query)
     fun setBookSearchFilter(filter: DostoyCatalogFilter) = booksCoordinator.setBookSearchFilter(filter)
     fun setBookSearchLanguage(language: BookLanguageFilter) = booksCoordinator.setBookSearchLanguage(language)
-    fun searchBooks(query: String = _uiState.value.bookSearchQuery) = booksCoordinator.searchBooks(query)
+    fun searchBooks(query: String = _uiState.value.bookSearchQuery, recordHistory: Boolean = false) =
+        booksCoordinator.searchBooks(query, recordHistory)
+    fun removeRecentBookSearch(query: String) = booksCoordinator.removeRecentBookSearch(query)
+    fun clearRecentBookSearches() = booksCoordinator.clearRecentBookSearches()
     fun loadMoreBooks() = booksCoordinator.loadMoreBooks()
     fun searchBooksQuickTopic(
         topicQuery: String,

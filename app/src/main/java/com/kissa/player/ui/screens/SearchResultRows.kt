@@ -53,6 +53,7 @@ import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.components.KissaTrackOverflowMenu
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
+import com.kissa.player.ui.components.kissaShimmer
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -216,25 +217,49 @@ internal fun SearchLibraryRow(
 internal fun SearchLoadingCard(message: String) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerLow)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        CircularProgressIndicator(
-            color = colors.primary,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp)
-        )
         Text(
             text = message,
-            style = typo.body,
-            color = colors.onSurfaceVariant
+            style = typo.body.copy(fontSize = 12.sp),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .kissaShimmer(cornerRadius = 8.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.66f)
+                            .height(13.dp)
+                            .kissaShimmer(cornerRadius = 4.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.42f)
+                            .height(11.dp)
+                            .kissaShimmer(cornerRadius = 4.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

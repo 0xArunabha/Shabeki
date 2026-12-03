@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -54,6 +55,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -66,21 +68,22 @@ import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.HotCatalogState
+import com.kissa.player.data.model.SearchQuerySuggestion
 import com.kissa.player.data.model.SearchScope
-import com.kissa.player.data.model.TasteGroup
 import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.SearchHistoryEngine
 import com.kissa.player.ui.components.HotSearchBooksGroup
 import com.kissa.player.ui.components.HotSearchTracksGroup
 import com.kissa.player.ui.components.SearchMotionShell
-import com.kissa.player.ui.components.SearchQuerySuggestion
 import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.SearchTypingSuggestionRow
 import com.kissa.player.ui.components.kissaTactilePress
+import com.kissa.player.ui.components.rememberSearchScrollDismissConnection
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
-private val BOOK_DEFAULT_SUGGESTIONS = listOf(
+internal val BOOK_DEFAULT_SUGGESTIONS = listOf(
     SearchQuerySuggestion("Fyodor Dostoevsky", "RUSSIAN PROSE"),
     SearchQuerySuggestion("Rabindranath Tagore Gitanjali", "বাংলা / VERSE"),
     SearchQuerySuggestion("Sherlock Holmes complete audiobook", "DETECTIVE"),
@@ -123,6 +126,10 @@ fun DostoyCatalogScreen(
     activeTrackId: String? = null,
     resolvingHotTrackId: String? = null,
     tastePreferences: TastePreferences = TastePreferences(),
+    savedBooks: List<BookItem> = emptyList(),
+    recentBookSearches: List<String> = emptyList(),
+    onRemoveRecentBookSearch: (String) -> Unit = {},
+    onClearRecentBookSearches: () -> Unit = {},
     resolveCoverResId: (String?) -> Int = { 0 },
     onSelectSearchScope: (SearchScope) -> Unit = {},
     onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
@@ -137,11 +144,13 @@ fun DostoyCatalogScreen(
     val hotListState = rememberLazyListState()
     val suggestionsListState = rememberLazyListState()
     val resultsListState = rememberLazyListState()
+    val suggestionsScrollDismiss = rememberSearchScrollDismissConnection(hideKeyboardOnly = true)
+    val resultsScrollDismiss = rememberSearchScrollDismissConnection(hideKeyboardOnly = false)
 
     val trimmed = query.trim()
     val hasNonDefaultFilters = filter != DostoyCatalogFilter.ALL || language != BookLanguageFilter.ALL
-    val showResults = trimmed.isNotEmpty() || hasNonDefaultFilters
-    val isFocusedVisual = isSearchFocused || showResults
+    val showResults = trimmed.length >= 2 || hasNonDefaultFilters
+    val isFocusedVisual = isSearchFocused || showResults || trimmed.isNotEmpty()
 
     BackHandler(enabled = isSearchFocused && trimmed.isEmpty()) {
         focusManager.clearFocus()
@@ -151,24 +160,15 @@ fun DostoyCatalogScreen(
         if (language != BookLanguageFilter.ALL) onSelectLanguage(BookLanguageFilter.ALL)
     }
 
-    val typingSuggestions = remember(tastePreferences) {
-        buildList {
-            tastePreferences.interestsFor(TasteGroup.BOOKS).forEach { interest ->
-                if (interest.bookQuerySeed.isNotBlank()) {
-                    add(
-                        SearchQuerySuggestion(
-                            query = interest.bookQuerySeed,
-                            tag = interest.label.uppercase()
-                        )
-                    )
-                }
-            }
-            BOOK_DEFAULT_SUGGESTIONS.forEach { fallback ->
-                if (none { it.query.equals(fallback.query, ignoreCase = true) }) {
-                    add(fallback)
-                }
-            }
-        }.take(8)
+    val bookLocalHints = rememberBooksLocalHints(savedBooks = savedBooks, modernBooks = modernBooks)
+    val typingSuggestions = remember(trimmed, recentBookSearches, tastePreferences, bookLocalHints) {
+        SearchHistoryEngine.buildBookSuggestions(
+            query = trimmed,
+            recentQueries = recentBookSearches,
+            tastePreferences = tastePreferences,
+            localHints = bookLocalHints,
+            defaults = BOOK_DEFAULT_SUGGESTIONS
+        )
     }
 
     val searchPillBg by animateColorAsState(
@@ -347,112 +347,378 @@ fun DostoyCatalogScreen(
             }
         },
         resultFiltersContent = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    DostoyCatalogFilter.entries.forEach { tab ->
-                        val selected = tab == filter
-                        val tabFg by animateColorAsState(
-                            targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
-                            animationSpec = tween(160),
-                            label = "dostoyFilterFg"
-                        )
-                        Column(
-                            modifier = Modifier
-                                .clickable { onSelectFilter(tab) }
-                                .padding(top = 4.dp),
-                            horizontalAlignment = Alignment.Start
-                        ) {
-                            Text(
-                                text = tab.label.uppercase(),
-                                style = typo.uiMicro.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = tabFg,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(20.dp)
-                                    .height(2.dp)
-                                    .background(if (selected) colors.primary else Color.Transparent)
-                            )
-                        }
-                    }
+            BooksSearchFilterStrip(
+                filter = filter,
+                language = language,
+                onSelectFilter = onSelectFilter,
+                onSelectLanguage = onSelectLanguage,
+                onOpenSourcesSettings = {
+                    focusManager.clearFocus()
+                    onOpenSourcesSettings()
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .height(1.dp)
-                        .background(colors.outlineVariant.copy(alpha = 0.45f))
+            )
+        },
+        hotBrowseContent = {
+            BooksHotBrowsePane(
+                hotCatalog = hotCatalog,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                listState = hotListState,
+                onOpenBookDetail = onOpenBookDetail,
+                onPlayHotTrack = onPlayHotTrack,
+                onOpenHotSeeAll = onOpenHotSeeAll
+            )
+        },
+        typingSuggestionsContent = {
+            BooksTypingSuggestionsPane(
+                trimmedQuery = trimmed,
+                filter = filter,
+                suggestions = typingSuggestions,
+                hasRecentHistory = recentBookSearches.isNotEmpty(),
+                listState = suggestionsListState,
+                modifier = Modifier.nestedScroll(suggestionsScrollDismiss),
+                onSelectFilter = { tab ->
+                    onSelectFilter(tab)
+                    if (tab == DostoyCatalogFilter.MODERN) focusManager.clearFocus()
+                },
+                onSelectLanguage = onSelectLanguage,
+                onOpenSourcesSettings = {
+                    focusManager.clearFocus()
+                    onOpenSourcesSettings()
+                },
+                onRunTopic = { q, f ->
+                    onSelectTopic(q, f)
+                    focusManager.clearFocus()
+                },
+                onPrefillQuery = onQueryChange,
+                onRemoveRecent = onRemoveRecentBookSearch,
+                onClearHistory = onClearRecentBookSearches
+            )
+        },
+        resultsContent = {
+            BooksSearchResultsPane(
+                query = query,
+                filter = filter,
+                modernBooks = modernBooks,
+                results = results,
+                modernResults = modernResults,
+                isSearching = isSearching,
+                savedBookIds = savedBookIds,
+                bookProgressMap = bookProgressMap,
+                offlineBookIds = offlineBookIds,
+                downloadingBookIds = downloadingBookIds,
+                onQueryChange = onQueryChange,
+                onSubmitSearch = onSubmitSearch,
+                onSelectTopic = { q, f ->
+                    onSelectTopic(q, f)
+                    focusManager.clearFocus()
+                },
+                onOpenBookDetail = onOpenBookDetail,
+                onToggleSaveBook = onToggleSaveBook,
+                onToggleOfflineBook = onToggleOfflineBook,
+                language = language,
+                hasMore = hasMore,
+                isLoadingMore = isLoadingMore,
+                sourceErrors = sourceErrors,
+                measuredWpm = measuredWpm,
+                onLoadMore = onLoadMore,
+                typingSuggestions = typingSuggestions,
+                onRemoveRecentBookSearch = onRemoveRecentBookSearch,
+                listState = resultsListState,
+                modifier = Modifier.nestedScroll(resultsScrollDismiss)
+            )
+        }
+    )
+}
+
+@Composable
+internal fun rememberBooksLocalHints(
+    savedBooks: List<BookItem>,
+    modernBooks: List<BookItem>
+): List<Pair<String, String>> =
+    remember(savedBooks, modernBooks) {
+        buildList {
+            val seen = HashSet<String>()
+            savedBooks.forEach { b ->
+                val title = b.title.trim()
+                if (title.length >= 2 && seen.add(title.lowercase())) {
+                    add(title to "YOUR SHELF")
+                }
+                val author = b.author.trim()
+                if (author.length >= 2 && seen.add(author.lowercase())) {
+                    add(author to "AUTHOR · SHELF")
+                }
+            }
+            modernBooks.forEach { b ->
+                val title = b.title.trim()
+                if (title.length >= 2 && seen.add(title.lowercase())) {
+                    add(title to "MODERN")
+                }
+            }
+        }
+    }
+
+@Composable
+internal fun BooksSearchFilterStrip(
+    filter: DostoyCatalogFilter,
+    language: BookLanguageFilter,
+    onSelectFilter: (DostoyCatalogFilter) -> Unit,
+    onSelectLanguage: (BookLanguageFilter) -> Unit,
+    onOpenSourcesSettings: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            DostoyCatalogFilter.entries.forEach { tab ->
+                val selected = tab == filter
+                val tabFg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
+                    animationSpec = tween(160),
+                    label = "dostoyFilterFg"
                 )
-
-                Spacer(Modifier.height(8.dp))
-
-                // Language Filter Row + OPDS shortcut
-                Row(
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .clickable { onSelectFilter(tab) }
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    BookLanguageFilter.entries.forEach { lang ->
-                        val selected = lang == language
-                        val langBg by animateColorAsState(
-                            targetValue = if (selected) colors.primary else colors.surfaceContainer,
-                            animationSpec = tween(160),
-                            label = "dostoyLangBg"
-                        )
-                        val langFg by animateColorAsState(
-                            targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                            animationSpec = tween(160),
-                            label = "dostoyLangFg"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(langBg)
-                                .clickable(
-                                    role = Role.RadioButton,
-                                    onClickLabel = "Filter language ${lang.label}"
-                                ) { onSelectLanguage(lang) }
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = lang.label,
-                                style = typo.bodyMedium.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                ),
-                                color = langFg,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    Text(
+                        text = tab.label.uppercase(),
+                        style = typo.uiMicro.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = tabFg,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .width(20.dp)
+                            .height(2.dp)
+                            .background(if (selected) colors.primary else Color.Transparent)
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .height(1.dp)
+                .background(colors.outlineVariant.copy(alpha = 0.45f))
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BookLanguageFilter.entries.forEach { lang ->
+                val selected = lang == language
+                val langBg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.surfaceContainer,
+                    animationSpec = tween(160),
+                    label = "dostoyLangBg"
+                )
+                val langFg by animateColorAsState(
+                    targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = tween(160),
+                    label = "dostoyLangFg"
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(langBg)
+                        .clickable(
+                            role = Role.RadioButton,
+                            onClickLabel = "Filter language ${lang.label}"
+                        ) { onSelectLanguage(lang) }
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = lang.label,
+                        style = typo.bodyMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = langFg,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Manage OPDS catalogs") {
+                        onOpenSourcesSettings()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "OPDS",
+                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.primary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BooksHotBrowsePane(
+    hotCatalog: HotCatalogState,
+    activeTrackId: String?,
+    resolvingHotTrackId: String?,
+    resolveCoverResId: (String?) -> Int,
+    listState: LazyListState,
+    onOpenBookDetail: (BookItem) -> Unit,
+    onPlayHotTrack: (Track, List<Track>) -> Unit,
+    onOpenHotSeeAll: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "cat_hot_ebooks") {
+            HotSearchBooksGroup(
+                shelf = hotCatalog.booksEbooks,
+                onOpenBook = onOpenBookDetail,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
+            )
+        }
+        item(key = "cat_hot_audiobooks") {
+            HotSearchBooksGroup(
+                shelf = hotCatalog.booksAudiobooks,
+                onOpenBook = onOpenBookDetail,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+            )
+        }
+        item(key = "cat_hot_songs") {
+            HotSearchTracksGroup(
+                shelf = hotCatalog.musicMainstream,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+            )
+        }
+        item(key = "cat_hot_radio") {
+            HotSearchTracksGroup(
+                shelf = hotCatalog.musicRadio,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BooksTypingSuggestionsPane(
+    trimmedQuery: String,
+    filter: DostoyCatalogFilter,
+    suggestions: List<SearchQuerySuggestion>,
+    hasRecentHistory: Boolean,
+    listState: LazyListState,
+    onSelectFilter: (DostoyCatalogFilter) -> Unit,
+    onSelectLanguage: (BookLanguageFilter) -> Unit,
+    onOpenSourcesSettings: () -> Unit,
+    onRunTopic: (String, DostoyCatalogFilter) -> Unit,
+    onPrefillQuery: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "books_typing_quick_filters") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(
+                    DostoyCatalogFilter.entries.filter { it != DostoyCatalogFilter.ALL },
+                    key = { "b_flt_${it.name}" }
+                ) { tab ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
                             .background(colors.surfaceContainerHigh)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Manage OPDS catalogs") {
-                                focusManager.clearFocus()
-                                onOpenSourcesSettings()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .clickable { onSelectFilter(tab) }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                items(
+                    BookLanguageFilter.entries.filter { it != BookLanguageFilter.ALL },
+                    key = { "b_lng_${it.name}" }
+                ) { lang ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainerHigh)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .clickable { onSelectLanguage(lang) }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = lang.label,
+                            style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                item(key = "b_opds_chip") {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainerHigh)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .clickable { onOpenSourcesSettings() }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "OPDS",
@@ -464,201 +730,131 @@ fun DostoyCatalogScreen(
                     }
                 }
             }
-        },
-        hotBrowseContent = {
-            LazyColumn(
-                state = hotListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item(key = "cat_hot_ebooks") {
-                    HotSearchBooksGroup(
-                        shelf = hotCatalog.booksEbooks,
-                        onOpenBook = onOpenBookDetail,
-                        onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
-                    )
-                }
-                item(key = "cat_hot_audiobooks") {
-                    HotSearchBooksGroup(
-                        shelf = hotCatalog.booksAudiobooks,
-                        onOpenBook = onOpenBookDetail,
-                        onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
-                    )
-                }
-                item(key = "cat_hot_songs") {
-                    HotSearchTracksGroup(
-                        shelf = hotCatalog.musicMainstream,
-                        activeTrackId = activeTrackId,
-                        resolvingHotTrackId = resolvingHotTrackId,
-                        resolveCoverResId = resolveCoverResId,
-                        onPlayTrack = onPlayHotTrack,
-                        onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
-                    )
-                }
-                item(key = "cat_hot_radio") {
-                    HotSearchTracksGroup(
-                        shelf = hotCatalog.musicRadio,
-                        activeTrackId = activeTrackId,
-                        resolvingHotTrackId = resolvingHotTrackId,
-                        resolveCoverResId = resolveCoverResId,
-                        onPlayTrack = onPlayHotTrack,
-                        onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
-                    )
-                }
-            }
-        },
-        typingSuggestionsContent = {
-            LazyColumn(
-                state = suggestionsListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item(key = "books_typing_quick_filters") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(
-                            DostoyCatalogFilter.entries.filter { it != DostoyCatalogFilter.ALL },
-                            key = { "b_flt_${it.name}" }
-                        ) { tab ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceContainerHigh)
-                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onSelectFilter(tab)
-                                        if (tab == DostoyCatalogFilter.MODERN) {
-                                            focusManager.clearFocus()
-                                        }
-                                    }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.primary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                        items(
-                            BookLanguageFilter.entries.filter { it != BookLanguageFilter.ALL },
-                            key = { "b_lng_${it.name}" }
-                        ) { lang ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceContainerHigh)
-                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                    .clickable { onSelectLanguage(lang) }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = lang.label,
-                                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                        item(key = "b_opds_chip") {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceContainerHigh)
-                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        focusManager.clearFocus()
-                                        onOpenSourcesSettings()
-                                    }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "OPDS",
-                                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.primary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
+        }
 
-                item(key = "books_typing_pills") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "SUBJECTS & AUTHORS",
-                            style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                            color = colors.onSurfaceVariant
-                        )
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(DOSTOY_TOPICS, key = { "b_topic_${it.title}" }) { topic ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.surfaceContainer)
-                                        .clickable {
-                                            onSelectTopic(topic.query, topic.filter)
-                                            focusManager.clearFocus()
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        text = topic.title,
-                                        style = typo.uiMicro.copy(fontWeight = FontWeight.Medium),
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item(key = "books_typing_header") {
+        if (trimmedQuery.isEmpty()) {
+            item(key = "books_typing_pills") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "TRY SEARCHING",
+                        text = "SUBJECTS & AUTHORS",
                         style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
+                        color = colors.onSurfaceVariant
                     )
-                }
-
-                items(
-                    items = typingSuggestions,
-                    key = { "books_sug_${it.query}" }
-                ) { suggestion ->
-                    SearchTypingSuggestionRow(
-                        suggestion = suggestion,
-                        onRunQuery = { q ->
-                            onSelectTopic(q, filter)
-                            focusManager.clearFocus()
-                        },
-                        onPrefillQuery = { q -> onQueryChange(q) }
-                    )
-                }
-
-                item(key = "books_typing_ime_pad") {
-                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(DOSTOY_TOPICS, key = { "b_topic_${it.title}" }) { topic ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainer)
+                                    .clickable { onRunTopic(topic.query, topic.filter) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = topic.title,
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        },
-        resultsContent = {
-            LazyColumn(
-                state = resultsListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        }
+
+        item(key = "books_typing_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = when {
+                        trimmedQuery.isNotEmpty() -> "MATCHING SUGGESTIONS FOR \"$trimmedQuery\""
+                        hasRecentHistory -> "RECENT & TRY SEARCHING"
+                        else -> "TRY SEARCHING"
+                    },
+                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (trimmedQuery.isEmpty() && hasRecentHistory) {
+                    Text(
+                        text = "CLEAR",
+                        style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onClearHistory() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        items(
+            items = suggestions,
+            key = { "books_sug_${it.query}_${it.isRecent}" }
+        ) { suggestion ->
+            SearchTypingSuggestionRow(
+                suggestion = suggestion,
+                onRunQuery = { q -> onRunTopic(q, filter) },
+                onPrefillQuery = onPrefillQuery,
+                onRemoveRecent = if (suggestion.isRecent) onRemoveRecent else null
+            )
+        }
+
+        item(key = "books_typing_ime_pad") {
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BooksSearchResultsPane(
+    query: String,
+    filter: DostoyCatalogFilter,
+    modernBooks: List<BookItem>,
+    results: List<BookItem>,
+    modernResults: List<BookItem>,
+    isSearching: Boolean,
+    savedBookIds: Set<String>,
+    bookProgressMap: Map<String, BookProgress>,
+    offlineBookIds: Set<String>,
+    downloadingBookIds: Set<String>,
+    onQueryChange: (String) -> Unit,
+    onSubmitSearch: () -> Unit,
+    onSelectTopic: (String, DostoyCatalogFilter) -> Unit,
+    onOpenBookDetail: (BookItem) -> Unit,
+    onToggleSaveBook: (BookItem) -> Unit,
+    onToggleOfflineBook: (BookItem) -> Unit,
+    language: BookLanguageFilter,
+    hasMore: Boolean,
+    isLoadingMore: Boolean,
+    sourceErrors: List<String>,
+    measuredWpm: Int,
+    onLoadMore: () -> Unit,
+    typingSuggestions: List<SearchQuerySuggestion>,
+    onRemoveRecentBookSearch: (String) -> Unit,
+    listState: LazyListState,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val trimmed = query.trim()
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
                         if (trimmed.isEmpty()) {
                             if (filter == DostoyCatalogFilter.MODERN && modernBooks.isNotEmpty()) {
                                 item {
@@ -692,21 +888,22 @@ fun DostoyCatalogScreen(
                                 }
                                 items(
                                     items = typingSuggestions,
-                                    key = { "books_res_sug_${it.query}" }
+                                    key = { "books_res_sug_${it.query}_${it.isRecent}" }
                                 ) { suggestion ->
                                     SearchTypingSuggestionRow(
                                         suggestion = suggestion,
-                                        onRunQuery = { q ->
-                                            onSelectTopic(q, filter)
-                                            focusManager.clearFocus()
-                                        },
-                                        onPrefillQuery = { q -> onQueryChange(q) }
+                                        onRunQuery = { q -> onSelectTopic(q, filter) },
+                                        onPrefillQuery = { q -> onQueryChange(q) },
+                                        onRemoveRecent = if (suggestion.isRecent) onRemoveRecentBookSearch else null
                                     )
                                 }
                             }
             } else if (isSearching) {
                 item {
-                    DostoyLoadingStrip("Querying Gutendex, LibriVox, Archive, OPDS & Open Library for \"$trimmed\"...")
+                    DostoyLoadingStrip(
+                        message = "Querying Gutendex, LibriVox, Archive, OPDS & Open Library for \"$trimmed\"...",
+                        horizontalPadding = 0.dp
+                    )
                 }
             } else {
                 if (sourceErrors.isNotEmpty()) {
@@ -845,6 +1042,4 @@ fun DostoyCatalogScreen(
             }
         }
     }
-    )
-}
 

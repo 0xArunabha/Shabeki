@@ -9,18 +9,20 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
@@ -42,6 +45,7 @@ import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.kissaShimmer
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -261,25 +265,57 @@ internal fun DostoyShelfHeader(
 }
 
 @Composable
-internal fun DostoyLoadingStrip(message: String) {
+internal fun DostoyLoadingStrip(
+    message: String,
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 18.dp
+) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    Row(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = horizontalPadding)
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerLow)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        CircularProgressIndicator(
-            color = colors.primary,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp)
+        Text(
+            text = message,
+            style = typo.body.copy(fontSize = 12.sp),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Text(text = message, style = typo.body, color = colors.onSurfaceVariant)
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 38.dp, height = 54.dp)
+                        .kissaShimmer(cornerRadius = 6.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.68f)
+                            .height(13.dp)
+                            .kissaShimmer(cornerRadius = 4.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.46f)
+                            .height(11.dp)
+                            .kissaShimmer(cornerRadius = 4.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

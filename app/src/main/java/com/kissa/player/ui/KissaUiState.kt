@@ -142,5 +142,7 @@ data class KissaUiState(
     val showTasteEditorSheet: Boolean = false,
     val hotSeeAllShelfKey: String? = null,
     val resolvingHotTrackId: String? = null,
-    val activeSearchScope: SearchScope = SearchScope.MUSIC
+    val activeSearchScope: SearchScope = SearchScope.MUSIC,
+    val recentMusicSearches: List<String> = emptyList(),
+    val recentBookSearches: List<String> = emptyList()
 )
