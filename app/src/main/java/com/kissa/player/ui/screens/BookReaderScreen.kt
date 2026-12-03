@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -72,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -115,6 +115,8 @@ import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.DictionaryResult
+import com.kissa.player.ui.components.AnimatedEqualizerBars
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.reader.DictionaryLookupSheet
 import com.kissa.player.ui.reader.HighlightColor
 import com.kissa.player.ui.reader.NoteEditorDialog
@@ -159,6 +161,19 @@ fun BookReaderScreen(
     fontSizeSp: Int,
     prefs: ReaderPrefs,
     bookmarks: List<BookBookmarkEntity>,
+    ambientMusicTrack: Track?,
+    isAmbientMusicPlaying: Boolean,
+    onChangePosition: (ReadingPosition) -> Unit,
+    onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit,
+    onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
+    onChangeFontSize: (Int) -> Unit,
+    onChangePrefs: (ReaderPrefs) -> Unit,
+    onRetryLoad: () -> Unit,
+    onToggleAmbientMusic: () -> Unit,
+    onSkipNextAmbientMusic: () -> Unit,
+    onOpenMusicPlatter: () -> Unit,
+    onCloseReader: () -> Unit,
+    modifier: Modifier = Modifier,
     highlights: List<BookHighlightEntity> = emptyList(),
     measuredWpm: Int = 220,
     isBookFinished: Boolean = false,
@@ -168,14 +183,10 @@ fun BookReaderScreen(
     readAloudState: ReadAloudState = ReadAloudState(),
     sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     sleepRemainingSec: Int? = null,
-    ambientMusicTrack: Track?,
-    isAmbientMusicPlaying: Boolean,
     showCoverTitlePage: Boolean = false,
     onDismissCoverTitlePage: () -> Unit = {},
     onToggleBookFinished: (Boolean) -> Unit = {},
     onRecordReadingSeconds: (Long) -> Unit = {},
-    onChangePosition: (ReadingPosition) -> Unit,
-    onToggleBookmark: (Int, Int, String, String, Boolean) -> Unit,
     onSaveHighlight: (ReaderSelection, String, String, String) -> Unit = { _, _, _, _ -> },
     onUpdateHighlight: (Long, String, String) -> Unit = { _, _, _ -> },
     onDeleteHighlight: (Long) -> Unit = {},
@@ -191,16 +202,7 @@ fun BookReaderScreen(
     onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
     onRecordReadingPace: (Int) -> Unit = {},
     onResetReadingPace: () -> Unit = {},
-    onCopyMessage: (String) -> Unit = {},
-    onSelectReaderTheme: (ReaderSurfaceTheme) -> Unit,
-    onChangeFontSize: (Int) -> Unit,
-    onChangePrefs: (ReaderPrefs) -> Unit,
-    onRetryLoad: () -> Unit,
-    onToggleAmbientMusic: () -> Unit,
-    onSkipNextAmbientMusic: () -> Unit,
-    onOpenMusicPlatter: () -> Unit,
-    onCloseReader: () -> Unit,
-    modifier: Modifier = Modifier
+    onCopyMessage: (String) -> Unit = {}
 ) {
     val typo = LocalKissaTypography.current
     val target = paletteFor(readerTheme)
@@ -567,14 +569,13 @@ fun BookReaderScreen(
                     if (activeChapter != null) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(chipBg)
-                                .border(1.dp, rule, RoundedCornerShape(99.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = "Display and Voice options"
                                 ) { showSettings = true }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -653,17 +654,27 @@ fun BookReaderScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .kissaTactilePress(pressedScale = 0.98f)
                             .background(chipBg.copy(alpha = 0.72f))
                             .clickable(onClick = onOpenMusicPlatter)
                             .padding(horizontal = 16.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (isAmbientMusicPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Album,
-                            contentDescription = "Shabeki music",
-                            tint = accent,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        if (isAmbientMusicPlaying) {
+                            AnimatedEqualizerBars(
+                                isPlaying = true,
+                                color = accent,
+                                barCount = 3,
+                                modifier = Modifier.size(width = 14.dp, height = 12.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = "Shabeki music",
+                                tint = accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1270,7 +1281,7 @@ private fun CoverTitlePage(
 ) {
     val context = LocalContext.current
     val typo = LocalKissaTypography.current
-    var dragAccum by remember { mutableStateOf(0f) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = Modifier

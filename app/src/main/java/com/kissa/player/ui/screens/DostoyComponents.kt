@@ -63,6 +63,8 @@ import coil.request.ImageRequest
 import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
+import com.kissa.player.ui.components.AnimatedEqualizerBars
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
@@ -224,28 +226,6 @@ fun DostoyBookCard(
                 book = book,
                 modifier = Modifier.fillMaxSize()
             )
-            val pillLabel = when {
-                isFinished -> "DONE"
-                isOffline -> "OFFLINE"
-                book.isPreviewOnly -> "PREVIEW"
-                book.mediaType == BookMediaType.AUDIOBOOK ->
-                    if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else "${book.chapterCount} CH"
-                else -> book.sourceFormat.ifBlank { "EPUB" }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(5.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isFinished) colors.primary else colors.inverseSurface.copy(alpha = 0.82f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = pillLabel,
-                    style = typo.monoMicro.copy(fontSize = 12.sp),
-                    color = if (isFinished) colors.onPrimary else colors.surfaceContainerLowest
-                )
-            }
             if (progress != null && progress.progressFraction > 0.01f) {
                 Box(
                     modifier = Modifier
@@ -278,21 +258,28 @@ fun DostoyBookCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (timeLeftLabel != null) {
-            val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
-            val statusLine = when {
-                isFinished -> "Finished"
-                pct > 0 -> "$pct% · $timeLeftLabel"
-                else -> timeLeftLabel
-            }
-            Text(
-                text = statusLine,
-                style = typo.body.copy(fontSize = 12.sp),
-                color = colors.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        val badgeLabel = when {
+            isFinished -> "Finished"
+            isOffline -> "Offline"
+            book.isPreviewOnly -> "Preview"
+            book.mediaType == BookMediaType.AUDIOBOOK ->
+                if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else "${book.chapterCount} ch"
+            else -> book.sourceFormat.ifBlank { "EPUB" }
         }
+        val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
+        val statusLine = when {
+            isFinished -> "Finished"
+            pct > 0 && timeLeftLabel != null -> "$pct% · $timeLeftLabel"
+            timeLeftLabel != null -> "$timeLeftLabel · $badgeLabel"
+            else -> badgeLabel
+        }
+        Text(
+            text = statusLine,
+            style = typo.body.copy(fontSize = 12.sp),
+            color = colors.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -360,6 +347,7 @@ fun DostoyBookLedgerRow(
                         if (book.totalDurationMs > 0L) append(" · ${formatHoursMinutes(book.totalDurationMs)}")
                     } else {
                         if (book.sourceFormat.isNotBlank()) append(" · ${book.sourceFormat}")
+                        if (book.editions.any { it.mediaType == BookMediaType.AUDIOBOOK }) append(" · AUDIOBOOK")
                         if (book.editions.size > 1) append(" · +${book.editions.size - 1} ED")
                         else if (book.sourceName.isNotBlank()) append(" · ${book.sourceName}")
                         if (book.yearLabel.isNotBlank() && book.yearLabel != "ARCHIVE") append(" · ${book.yearLabel}")
@@ -841,18 +829,30 @@ fun AudiobookChapterRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .kissaTactilePress(pressedScale = 0.98f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isCurrent) colors.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = (chapter.index + 1).toString().padStart(2, '0'),
-                style = typo.monoMicro,
-                color = if (isCurrent) colors.primary else colors.outline,
-                modifier = Modifier.width(28.dp)
-            )
+            if (isCurrent) {
+                AnimatedEqualizerBars(
+                    isPlaying = true,
+                    color = colors.primary,
+                    barCount = 3,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(width = 14.dp, height = 11.dp)
+                )
+            } else {
+                Text(
+                    text = (chapter.index + 1).toString().padStart(2, '0'),
+                    style = typo.monoMicro,
+                    color = colors.outline,
+                    modifier = Modifier.width(28.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stylizeScriptText(chapter.title),

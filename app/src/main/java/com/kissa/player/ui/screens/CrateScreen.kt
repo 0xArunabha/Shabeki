@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.KissaHeaderIconButton
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -89,7 +91,6 @@ fun CrateScreen(
     allTracks: List<Track>,
     localTrackCount: Int,
     ytmTrackCount: Int,
-    hiResTrackCount: Int = 0,
     logs: List<ListeningLogEntry>,
     selectedCrateId: String,
     crateFilter: CrateFilter,
@@ -103,7 +104,6 @@ fun CrateScreen(
     onToggleSurface: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onSelectFilter: (CrateFilter) -> Unit,
-    onSelectSort: (CrateSort) -> Unit = {},
     onCycleSort: () -> Unit,
     onSelectViewMode: (CrateViewMode) -> Unit,
     onUpdateLibraryQuery: (String) -> Unit,
@@ -111,9 +111,12 @@ fun CrateScreen(
     onLoadCrateOnPlatter: (AlbumCrate) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onRemoveSavedYtmTrack: (String) -> Unit,
-    onRemoveSavedHiResTrack: (String) -> Unit = {},
     onRescanLocal: () -> Unit,
     onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    hiResTrackCount: Int = 0,
+    onSelectSort: (CrateSort) -> Unit = {},
+    onRemoveSavedHiResTrack: (String) -> Unit = {},
     favoriteIds: Set<String> = emptySet(),
     playlists: List<KissaPlaylist> = emptyList(),
     cachedVideoIds: Set<String> = emptySet(),
@@ -133,8 +136,7 @@ fun CrateScreen(
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
     onSharePlaylist: (KissaPlaylist) -> Unit = {},
-    onImportPlaylist: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onImportPlaylist: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -144,7 +146,12 @@ fun CrateScreen(
     var selectedPlaylistDrill by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamePlaylistTarget by remember { mutableStateOf<KissaPlaylist?>(null) }
-    var showLibrarySearch by remember(librarySearchQuery) { mutableStateOf(librarySearchQuery.isNotBlank()) }
+    var showLibrarySearch by rememberSaveable { mutableStateOf(librarySearchQuery.isNotBlank()) }
+    LaunchedEffect(librarySearchQuery) {
+        if (librarySearchQuery.isNotBlank()) {
+            showLibrarySearch = true
+        }
+    }
 
     // Clear artist/folder/playlist drill-downs cleanly when switching filters or modes
     LaunchedEffect(crateFilter, crateViewMode) {
@@ -415,13 +422,8 @@ fun CrateScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (activeSecondarySource != null) colors.primaryContainer
+                            if (activeSecondarySource != null) colors.primary
                             else colors.surfaceContainerHigh
-                        )
-                        .border(
-                            1.dp,
-                            colors.outlineVariant.copy(alpha = 0.5f),
-                            RoundedCornerShape(8.dp)
                         )
                         .clickable(role = Role.Button, onClickLabel = "Open Sort, View, and Source menu") {
                             showSortMenu = true
@@ -433,7 +435,7 @@ fun CrateScreen(
                     Text(
                         text = sortBadgeText,
                         style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (activeSecondarySource != null) colors.primary else colors.onSurface,
+                        color = if (activeSecondarySource != null) colors.onPrimary else colors.onSurface,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -563,12 +565,19 @@ fun CrateScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(colors.primaryContainer.copy(alpha = 0.55f))
-                    .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .height(22.dp)
+                        .background(colors.primary)
+                )
+                Spacer(Modifier.width(10.dp))
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -626,29 +635,30 @@ fun CrateScreen(
                 if (activeDrill != null) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.primaryContainer.copy(alpha = 0.7f))
-                            .clickable {
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Exit $activeDrill"
+                            ) {
                                 selectedArtistDrill = null
                                 selectedFolderDrill = null
                                 selectedPlaylistDrill = null
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = stylizeScriptText(activeDrill),
-                            style = typo.uiMicro.forScript(activeDrill),
-                            color = colors.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Back",
-                            tint = colors.onPrimaryContainer,
-                            modifier = Modifier.size(13.dp)
+                            tint = colors.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stylizeScriptText(activeDrill),
+                            style = typo.uiMicro.forScript(activeDrill),
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else if (crateViewMode == CrateViewMode.PLAYLISTS) {
@@ -672,13 +682,12 @@ fun CrateScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.surfaceContainer)
-                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainerHigh)
                                 .clickable(role = Role.Button, onClickLabel = "Import shared playlist file") {
                                     onImportPlaylist()
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -697,10 +706,10 @@ fun CrateScreen(
                         }
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(colors.primary)
                                 .clickable { showCreatePlaylistDialog = true }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -721,13 +730,12 @@ fun CrateScreen(
                 } else if (visibleTracksForSummary.isNotEmpty()) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.primary.copy(alpha = 0.12f))
-                            .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainerHigh)
                             .clickable {
                                 onPlayTrack(visibleTracksForSummary.random(), visibleTracksForSummary)
                             }
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -987,6 +995,7 @@ fun CrateScreen(
             initialName = target.name,
             initialNote = target.note,
             confirmLabel = "SAVE",
+            playlistId = target.id,
             onDismiss = { renamePlaylistTarget = null },
             onConfirm = { name, note ->
                 renamePlaylistTarget = null
@@ -1008,25 +1017,22 @@ internal fun LibraryChip(
 
     val bg = when {
         selected && accent -> colors.primary
-        selected -> colors.surfaceContainerLowest
+        selected -> colors.inverseSurface
         else -> colors.surfaceContainer
     }
     val fg = when {
         selected && accent -> colors.onPrimary
-        selected -> colors.primary
+        selected -> colors.surfaceContainerLowest
         else -> colors.onSurfaceVariant
     }
 
     Box(
         modifier = Modifier
-            .clip(CircleShape)
+            .kissaTactilePress(pressedScale = 0.94f)
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .then(
-                if (selected && !accent) Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), CircleShape)
-                else Modifier
-            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

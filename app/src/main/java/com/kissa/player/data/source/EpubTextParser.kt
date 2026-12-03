@@ -77,9 +77,9 @@ object EpubTextParser {
         }
 
         val opfDoc = runCatching {
-            DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-            }.newDocumentBuilder().parse(ByteArrayInputStream(opfBytes))
+            newSecureDocumentBuilderFactory(namespaceAware = true)
+                .newDocumentBuilder()
+                .parse(ByteArrayInputStream(opfBytes))
         }.getOrNull() ?: return ParsedBookContent(fallbackTitle, null, emptyList())
 
         val title = firstTextByLocalName(opfDoc.documentElement, "title")?.takeIf { it.isNotBlank() } ?: fallbackTitle
@@ -610,10 +610,15 @@ object EpubTextParser {
         return images.entries.firstOrNull { (k, _) -> k.substringAfterLast('/') == fileName }?.value
     }
 
+    private fun newSecureDocumentBuilderFactory(namespaceAware: Boolean): DocumentBuilderFactory =
+        newSecureXmlDocumentBuilderFactory(namespaceAware = namespaceAware, disallowDoctype = false)
+
     private fun findOpfPath(entries: Map<String, ByteArray>): String? {
         val container = entries["meta-inf/container.xml"] ?: return null
         val doc = runCatching {
-            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(ByteArrayInputStream(container))
+            newSecureXmlDocumentBuilderFactory(namespaceAware = false, disallowDoctype = true)
+                .newDocumentBuilder()
+                .parse(ByteArrayInputStream(container))
         }.getOrNull() ?: return null
         val rootfiles = doc.getElementsByTagName("rootfile")
         if (rootfiles.length > 0) {
@@ -625,9 +630,9 @@ object EpubTextParser {
 
     private fun parseNcxTitles(ncxBytes: ByteArray, opfDir: String): Map<String, String> {
         val doc = runCatching {
-            DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-            }.newDocumentBuilder().parse(ByteArrayInputStream(ncxBytes))
+            newSecureDocumentBuilderFactory(namespaceAware = true)
+                .newDocumentBuilder()
+                .parse(ByteArrayInputStream(ncxBytes))
         }.getOrNull() ?: return emptyMap()
 
         val result = HashMap<String, String>()
@@ -947,4 +952,20 @@ object EpubTextParser {
     private fun decodeHref(raw: String): String = runCatching {
         URLDecoder.decode(raw, "UTF-8")
     }.getOrDefault(raw)
+}
+
+internal fun newSecureXmlDocumentBuilderFactory(
+    namespaceAware: Boolean = true,
+    disallowDoctype: Boolean = false
+): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
+    isNamespaceAware = namespaceAware
+    isXIncludeAware = false
+    isExpandEntityReferences = false
+    runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+    runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+    runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+    if (disallowDoctype) {
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+    }
 }

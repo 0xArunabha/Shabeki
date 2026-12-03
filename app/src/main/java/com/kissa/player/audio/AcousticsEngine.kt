@@ -48,15 +48,17 @@ class AcousticsEngine(private val context: Context) {
     fun refreshOutputDevice() {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val priority = listOf(
-            AudioDeviceInfo.TYPE_USB_DEVICE to "USB DAC",
-            AudioDeviceInfo.TYPE_USB_HEADSET to "USB AUDIO",
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "WIRED",
-            AudioDeviceInfo.TYPE_WIRED_HEADSET to "WIRED",
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP to "BLUETOOTH",
-            AudioDeviceInfo.TYPE_BLE_HEADSET to "BLE AUDIO",
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "INTERNAL"
-        )
+        val priority = buildList {
+            add(AudioDeviceInfo.TYPE_USB_DEVICE to "USB DAC")
+            add(AudioDeviceInfo.TYPE_USB_HEADSET to "USB AUDIO")
+            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "WIRED")
+            add(AudioDeviceInfo.TYPE_WIRED_HEADSET to "WIRED")
+            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP to "BLUETOOTH")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(AudioDeviceInfo.TYPE_BLE_HEADSET to "BLE AUDIO")
+            }
+            add(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "INTERNAL")
+        }
         var pickedDevice: AudioDeviceInfo? = null
         var pickedName = "Built-in Speaker"
         var pickedType = "INTERNAL"

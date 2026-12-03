@@ -47,6 +47,7 @@ import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.BookShelfSort
 import com.kissa.player.data.model.LibraryOrganization
 import com.kissa.player.data.model.ShelfFilter
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
@@ -56,13 +57,13 @@ internal fun DostoyShelfScreen(
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
-    measuredWpm: Int = 220,
     onImportLocalBook: () -> Unit,
     onBrowseCatalog: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    measuredWpm: Int = 220
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -106,6 +107,7 @@ internal fun DostoyShelfScreen(
             }
             Row(
                 modifier = Modifier
+                    .kissaTactilePress(pressedScale = 0.95f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.primary)
                     .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") { onImportLocalBook() }

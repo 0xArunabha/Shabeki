@@ -49,9 +49,11 @@ import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.KissaHeaderIconButton
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -74,9 +76,6 @@ fun LoungeScreen(
     crates: List<AlbumCrate>,
     allTracks: List<Track>,
     logs: List<ListeningLogEntry>,
-    radioStations: List<Track> = emptyList(),
-    featuredHiResTracks: List<Track> = emptyList(),
-    isLoadingFeaturedHiRes: Boolean = false,
     hasAudioPermission: Boolean,
     isDarkSurface: Boolean,
     resolveCoverResId: (String?) -> Int,
@@ -89,10 +88,13 @@ fun LoungeScreen(
     onOpenCrateSection: (CrateFilter, CrateViewMode) -> Unit,
     onOpenLogbook: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
-    onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
-    onPlayRadioStation: (Track) -> Unit = {},
     onPlayCrate: (AlbumCrate) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    radioStations: List<Track> = emptyList(),
+    featuredHiResTracks: List<Track> = emptyList(),
+    isLoadingFeaturedHiRes: Boolean = false,
+    onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
+    onPlayRadioStation: (Track) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -163,12 +165,19 @@ fun LoungeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.primaryContainer.copy(alpha = 0.55f))
-                        .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .height(28.dp)
+                            .background(colors.primary)
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
@@ -218,6 +227,7 @@ fun LoungeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
+                        .kissaTactilePress(pressedScale = 0.97f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surfaceContainerLow)
                         .clickable {
@@ -307,8 +317,10 @@ fun LoungeScreen(
                             SquareTrackCard(
                                 track = track,
                                 isActive = track.id == playback.currentTrack?.id,
+                                isPlaying = playback.isPlaying,
                                 resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, recentTracks) }
+                                onClick = { onPlayTrack(track, recentTracks) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -334,7 +346,8 @@ fun LoungeScreen(
                             SquareCrateCard(
                                 crate = crate,
                                 resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayCrate(crate) }
+                                onClick = { onPlayCrate(crate) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -362,7 +375,9 @@ fun LoungeScreen(
                                 station = station,
                                 tint = RADIO_STATION_WASHES[idx % RADIO_STATION_WASHES.size],
                                 isActive = station.id == playback.currentTrack?.id,
-                                onClick = { onPlayRadioStation(station) }
+                                isPlaying = playback.isPlaying,
+                                onClick = { onPlayRadioStation(station) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -412,8 +427,10 @@ fun LoungeScreen(
                                     track = leadTrack.copy(title = leadTrack.album),
                                     badgeOverride = if (releaseTracks.size > 1) "${releaseTracks.size} CUTS" else leadTrack.codecLabel,
                                     isActive = releaseTracks.any { it.id == playback.currentTrack?.id },
+                                    isPlaying = playback.isPlaying,
                                     resolveCoverResId = resolveCoverResId,
-                                    onClick = { onPlayHiResTrack(leadTrack, releaseTracks) }
+                                    onClick = { onPlayHiResTrack(leadTrack, releaseTracks) },
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -441,8 +458,10 @@ fun LoungeScreen(
                             SquareTrackCard(
                                 track = track,
                                 isActive = track.id == playback.currentTrack?.id,
+                                isPlaying = playback.isPlaying,
                                 resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, savedHiResTracks) }
+                                onClick = { onPlayTrack(track, savedHiResTracks) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -469,8 +488,10 @@ fun LoungeScreen(
                             SquareTrackCard(
                                 track = track,
                                 isActive = track.id == playback.currentTrack?.id,
+                                isPlaying = playback.isPlaying,
                                 resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, savedYtmTracks) }
+                                onClick = { onPlayTrack(track, savedYtmTracks) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -486,7 +507,9 @@ private fun RadioStationSleeveCard(
     station: Track,
     tint: Color,
     isActive: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -494,8 +517,9 @@ private fun RadioStationSleeveCard(
     val networkLabel = station.title.substringBefore("·", "").trim().uppercase().ifBlank { "RADIO" }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(132.dp)
+            .kissaTactilePress(pressedScale = 0.96f)
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -517,18 +541,27 @@ private fun RadioStationSleeveCard(
             ) {
                 Text(
                     text = networkLabel,
-                    style = typo.uiMicro,
+                    style = typo.uiMicro.copy(letterSpacing = 0.25.sp),
                     color = Color.White.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isActive) colors.primaryContainer else Color(0xFFD9E6D6))
-                )
+                if (isActive && isPlaying) {
+                    AnimatedEqualizerBars(
+                        isPlaying = true,
+                        color = colors.primaryContainer,
+                        barCount = 3,
+                        modifier = Modifier.size(width = 12.dp, height = 10.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isActive) colors.primaryContainer else Color(0xFFD9E6D6))
+                    )
+                }
             }
             Column {
                 Text(
@@ -623,14 +656,17 @@ private fun SquareTrackCard(
     isActive: Boolean,
     resolveCoverResId: (String?) -> Int,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
     badgeOverride: String? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(132.dp)
+            .kissaTactilePress(pressedScale = 0.96f)
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -650,19 +686,23 @@ private fun SquareTrackCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.inverseSurface.copy(alpha = 0.78f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = badgeOverride ?: if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs),
-                    style = typo.monoMicro,
-                    color = colors.surfaceContainerLowest
-                )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.inverseSurface.copy(alpha = 0.84f))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedEqualizerBars(
+                        isPlaying = isPlaying,
+                        color = colors.primaryContainer,
+                        barCount = 3,
+                        modifier = Modifier.size(width = 13.dp, height = 10.dp)
+                    )
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -673,9 +713,11 @@ private fun SquareTrackCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val badgeText = badgeOverride ?: if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs)
+        val metaSub = "${track.artist} · $badgeText"
         Text(
-            text = stylizeScriptText(track.artist),
-            style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
+            text = stylizeScriptText(metaSub),
+            style = typo.body.copy(fontSize = 12.sp).forScript(metaSub),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -687,14 +729,16 @@ private fun SquareTrackCard(
 private fun SquareCrateCard(
     crate: AlbumCrate,
     resolveCoverResId: (String?) -> Int,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(132.dp)
+            .kissaTactilePress(pressedScale = 0.96f)
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -710,20 +754,6 @@ private fun SquareCrateCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.inverseSurface.copy(alpha = 0.78f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "${crate.tracks.size} TRK",
-                    style = typo.monoMicro,
-                    color = colors.surfaceContainerLowest
-                )
-            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -733,9 +763,10 @@ private fun SquareCrateCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val crateSub = "${crate.artist} · ${crate.tracks.size} trk"
         Text(
-            text = stylizeScriptText(crate.artist),
-            style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
+            text = stylizeScriptText(crateSub),
+            style = typo.body.copy(fontSize = 12.sp).forScript(crateSub),
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

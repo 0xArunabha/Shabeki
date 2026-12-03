@@ -21,7 +21,6 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Open Publication Distribution System (OPDS 1.2 Atom XML & OPDS 2.0 JSON) provider.
@@ -49,6 +48,44 @@ class OpdsBooksProvider(
     )
 
     private val searchTemplateCache = ConcurrentHashMap<String, String>()
+    private val searchCache = ConcurrentHashMap<String, CachedOpdsSearch>()
+
+    private data class CachedOpdsSearch(
+        val page: BookSearchPage,
+        val cachedAtMs: Long
+    )
+
+    suspend fun warmUpFeeds() = withContext(Dispatchers.IO) {
+        val enabled = feedsProvider().filter { it.enabled && it.url.isNotBlank() }
+        if (enabled.isEmpty()) return@withContext
+        coroutineScope {
+            enabled.map { feed ->
+                async {
+                    if (searchTemplateCache.containsKey(feed.url)) return@async
+                    val feedLabel = feed.title.ifBlank { SOURCE_NAME }
+                    val rootBody = executePoliteHttpGet(httpClient, feed.url, feedLabel, callTimeoutSec = 6L).getOrNull()
+                        ?: return@async
+                    val parsed = parseFeedResponse(rootBody, feed.url, feedLabel) ?: return@async
+                    var resolvedTemplate = parsed.searchTemplateUrl
+                    val descUrl = parsed.opdsSearchDescUrl
+                    if (resolvedTemplate == null && !descUrl.isNullOrBlank()) {
+                        val osBody = executePoliteHttpGet(
+                            httpClient,
+                            descUrl,
+                            feedLabel,
+                            callTimeoutSec = 6L
+                        ).getOrNull()
+                        if (!osBody.isNullOrBlank()) {
+                            resolvedTemplate = parseOpenSearchTemplate(osBody, descUrl)
+                        }
+                    }
+                    resolvedTemplate?.takeIf { it.isNotBlank() }?.let { tmpl ->
+                        searchTemplateCache[feed.url] = tmpl
+                    }
+                }
+            }.awaitAll()
+        }
+    }
     private val pageNextUrls = ConcurrentHashMap<String, Map<String, String>>()
 
     override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
@@ -61,9 +98,16 @@ class OpdsBooksProvider(
             return@withContext BookSearchPage(sourceId, sourceName, emptyList(), hasMore = false)
         }
         val page = request.page.coerceAtLeast(1)
-        val cacheKey = "${clean.lowercase(Locale.ROOT)}|${request.language.name}|${enabledFeeds.joinToString(",") { it.url }}"
+        val cacheKey = "${clean.lowercase(Locale.ROOT)}|${request.language.name}|$page|${enabledFeeds.joinToString(",") { it.url }}"
+        val nowMs = System.currentTimeMillis()
+        searchCache[cacheKey]?.let { cached ->
+            if (nowMs - cached.cachedAtMs <= OPDS_SEARCH_CACHE_TTL_MS) {
+                return@withContext cached.page
+            }
+            searchCache.remove(cacheKey)
+        }
 
-        coroutineScope {
+        val resultPage = coroutineScope {
             val perFeed = enabledFeeds.map { feed ->
                 async {
                     querySingleFeed(
@@ -91,6 +135,14 @@ class OpdsBooksProvider(
                 errorMessage = errorMsg
             )
         }
+        if (resultPage.errorMessage == null && (resultPage.items.isNotEmpty() || clean.isNotBlank())) {
+            if (searchCache.size >= MAX_OPDS_SEARCH_CACHE_ENTRIES) {
+                val oldestKey = searchCache.entries.minByOrNull { it.value.cachedAtMs }?.key
+                if (oldestKey != null) searchCache.remove(oldestKey)
+            }
+            searchCache[cacheKey] = CachedOpdsSearch(page = resultPage, cachedAtMs = nowMs)
+        }
+        resultPage
     }
 
     /** Loads initial catalog entries from one enabled OPDS feed for quick verification or browsing. */
@@ -111,9 +163,13 @@ class OpdsBooksProvider(
         if (page > 1) {
             val nextTarget = nextMap[feed.id]
                 ?: return BookSearchPage(sourceId, feedLabel, emptyList(), hasMore = false)
-            val bodyRes = executePoliteHttpGet(httpClient, nextTarget, feedLabel)
+            val bodyRes = executePoliteHttpGet(httpClient, nextTarget, feedLabel, callTimeoutSec = 6L)
             val body = bodyRes.getOrNull()
-                ?: return BookSearchPage(sourceId, feedLabel, errorMessage = bodyRes.exceptionOrNull()?.message)
+                ?: return BookSearchPage(
+                    sourceId = sourceId,
+                    sourceName = feedLabel,
+                    errorMessage = formatFeedError(feed, feedLabel, bodyRes.exceptionOrNull(), query.isNotBlank())
+                )
             val parsed = parseFeedResponse(body, nextTarget, feedLabel)
                 ?: return BookSearchPage(sourceId, feedLabel, errorMessage = "Invalid OPDS feed format from $feedLabel")
             if (!parsed.nextUrl.isNullOrBlank()) {
@@ -137,15 +193,19 @@ class OpdsBooksProvider(
             }
         }
 
-        val rootRes = executePoliteHttpGet(httpClient, feed.url, feedLabel)
+        val rootRes = executePoliteHttpGet(httpClient, feed.url, feedLabel, callTimeoutSec = 6L)
         val rootBody = rootRes.getOrNull()
-            ?: return BookSearchPage(sourceId, feedLabel, errorMessage = rootRes.exceptionOrNull()?.message)
+            ?: return BookSearchPage(
+                sourceId = sourceId,
+                sourceName = feedLabel,
+                errorMessage = formatFeedError(feed, feedLabel, rootRes.exceptionOrNull(), query.isNotBlank())
+            )
         val rootParsed = parseFeedResponse(rootBody, feed.url, feedLabel)
             ?: return BookSearchPage(sourceId, feedLabel, errorMessage = "Unrecognized OPDS XML/JSON response from $feedLabel")
 
         var resolvedTemplate = rootParsed.searchTemplateUrl
         if (resolvedTemplate == null && !rootParsed.opdsSearchDescUrl.isNullOrBlank()) {
-            val osBody = executePoliteHttpGet(httpClient, rootParsed.opdsSearchDescUrl, feedLabel).getOrNull()
+            val osBody = executePoliteHttpGet(httpClient, rootParsed.opdsSearchDescUrl, feedLabel, callTimeoutSec = 6L).getOrNull()
             if (osBody != null) {
                 resolvedTemplate = parseOpenSearchTemplate(osBody, rootParsed.opdsSearchDescUrl)
             }
@@ -195,9 +255,13 @@ class OpdsBooksProvider(
         pageCacheKey: String,
         page: Int
     ): BookSearchPage {
-        val bodyRes = executePoliteHttpGet(httpClient, targetUrl, feedLabel)
+        val bodyRes = executePoliteHttpGet(httpClient, targetUrl, feedLabel, callTimeoutSec = 6L)
         val body = bodyRes.getOrNull()
-            ?: return BookSearchPage(sourceId, feedLabel, errorMessage = bodyRes.exceptionOrNull()?.message)
+            ?: return BookSearchPage(
+                sourceId = sourceId,
+                sourceName = feedLabel,
+                errorMessage = formatFeedError(feed, feedLabel, bodyRes.exceptionOrNull(), query.isNotBlank())
+            )
         val parsed = parseFeedResponse(body, targetUrl, feedLabel)
             ?: return BookSearchPage(sourceId, feedLabel, errorMessage = "Invalid OPDS response from $feedLabel")
         val items = if (query.isBlank() || parsed.entries.size >= 3) {
@@ -226,9 +290,24 @@ class OpdsBooksProvider(
         pageNextUrls[key] = current
     }
 
+    private fun formatFeedError(
+        feed: OpdsFeedConfig,
+        feedLabel: String,
+        err: Throwable?,
+        suppressPresetAuthNoise: Boolean
+    ): String? {
+        if (err is HttpStatusException && (err.code == 401 || err.code == 403)) {
+            if (feed.isPreset && suppressPresetAuthNoise) return null
+            return "$feedLabel OPDS now requires authentication (HTTP ${err.code})."
+        }
+        return err?.message
+    }
+
     companion object {
         const val SOURCE_ID = "opds"
         const val SOURCE_NAME = "OPDS Catalog"
+        private const val OPDS_SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val MAX_OPDS_SEARCH_CACHE_ENTRIES = 48
 
         val DEFAULT_PRESET_FEEDS: List<OpdsFeedConfig> = listOf(
             OpdsFeedConfig(
@@ -250,10 +329,7 @@ class OpdsBooksProvider(
         }
 
         fun parseAtomFeedXml(xml: String, baseUrl: String, feedLabel: String = SOURCE_NAME): ParsedOpdsFeed {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            }
+            val factory = newSecureXmlDocumentBuilderFactory(namespaceAware = true, disallowDoctype = true)
             val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
             val rootEl = doc.documentElement
             val feedTitle = directChildText(rootEl, "title")?.takeIf { it.isNotBlank() } ?: feedLabel
@@ -369,6 +445,7 @@ class OpdsBooksProvider(
             val stableHash = (rawId.ifBlank { "$title|$authors|${primary.url}" }).hashCode().toUInt()
             val id = "opds_$stableHash"
 
+            val finalDesc = description.ifBlank { "$feedLabel OPDS catalog edition (${primary.format})." }
             val editions = sortedAcq.distinctBy { it.format }.map { link ->
                 BookEdition(
                     id = "${id}_${link.format}",
@@ -378,7 +455,11 @@ class OpdsBooksProvider(
                     format = link.format,
                     downloadUrl = link.url,
                     externalUrl = alternateUrl,
-                    language = language
+                    language = language,
+                    bookId = id,
+                    description = finalDesc,
+                    coverUri = coverUri,
+                    yearLabel = year
                 )
             }
 
@@ -387,7 +468,7 @@ class OpdsBooksProvider(
                 title = title,
                 author = authors,
                 mediaType = BookMediaType.EBOOK,
-                description = description.ifBlank { "$feedLabel OPDS catalog edition (${primary.format})." },
+                description = finalDesc,
                 coverUri = coverUri,
                 yearLabel = year,
                 language = language,
@@ -461,14 +542,16 @@ class OpdsBooksProvider(
 
                     val stableHash = (meta.optString("identifier").ifBlank { "$title|$author|$bestUrl" }).hashCode().toUInt()
                     val id = "opds_$stableHash"
+                    val finalDesc = desc.ifBlank { "$feedLabel OPDS 2.0 edition ($bestFmt)." }
+                    val year = meta.optString("published").take(4).ifBlank { "OPDS" }
                     entries += BookItem(
                         id = id,
                         title = title,
                         author = author,
                         mediaType = BookMediaType.EBOOK,
-                        description = desc.ifBlank { "$feedLabel OPDS 2.0 edition ($bestFmt)." },
+                        description = finalDesc,
                         coverUri = coverUri,
-                        yearLabel = meta.optString("published").take(4).ifBlank { "OPDS" },
+                        yearLabel = year,
                         language = language,
                         sourceFormat = bestFmt,
                         downloadUrl = bestUrl,
@@ -482,7 +565,11 @@ class OpdsBooksProvider(
                                 mediaType = BookMediaType.EBOOK,
                                 format = bestFmt,
                                 downloadUrl = bestUrl,
-                                language = language
+                                language = language,
+                                bookId = id,
+                                description = finalDesc,
+                                coverUri = coverUri,
+                                yearLabel = year
                             )
                         )
                     )
@@ -498,10 +585,7 @@ class OpdsBooksProvider(
         }
 
         fun parseOpenSearchTemplate(xml: String, baseUrl: String): String? = runCatching {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            }
+            val factory = newSecureXmlDocumentBuilderFactory(namespaceAware = true, disallowDoctype = true)
             val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
             val urls = doc.getElementsByTagNameNS("*", "Url")
             val candidates = (0 until urls.length).mapNotNull { urls.item(it) as? Element } +

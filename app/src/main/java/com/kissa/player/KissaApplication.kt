@@ -30,6 +30,7 @@ import com.kissa.player.data.source.LocalAudioCoverFetcher
 import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.ModernBooksProvider
+import com.kissa.player.data.source.NavidromeCoverFetcher
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.RadioBrowserProvider
@@ -40,9 +41,7 @@ import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -66,18 +65,22 @@ class KissaApplication : Application(), ImageLoaderFactory {
             .okHttpClient(container.httpClient)
             .components {
                 add(LocalAudioCoverFetcher.Factory(this@KissaApplication))
+                add(NavidromeCoverFetcher.UriFactory(container.httpClient, container.navidromeProvider))
+                add(NavidromeCoverFetcher.StringFactory(container.httpClient, container.navidromeProvider))
             }
             .crossfade(true)
             .build()
     }
 }
 
+@OptIn(UnstableApi::class)
 class AppContainer(private val app: Application) {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(Dispatcher().apply {
             maxRequests = 32
             maxRequestsPerHost = 12
         })
+        .cache(okhttp3.Cache(File(app.cacheDir, "shabeki_http_cache"), 16L * 1024L * 1024L))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
@@ -94,7 +97,7 @@ class AppContainer(private val app: Application) {
         private set
 
     @Volatile
-    var currentStreamCacheLimitMb: Int = 512
+    var currentStreamCacheLimitMb: Int = com.kissa.player.data.source.CacheLimitPolicy.DEFAULT_LIMIT_MB
         private set
 
     @Volatile
@@ -127,6 +130,15 @@ class AppContainer(private val app: Application) {
         canDownloadNow = downloadGate,
         onCacheMutated = { protectedKey ->
             enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
+        },
+        resolveRemoteStreamUrl = { track ->
+            if (track.sourceType == com.kissa.player.data.model.SourceType.NAVIDROME ||
+                track.mediaUri.startsWith("${NavidromeProvider.SYMBOLIC_STREAM_SCHEME}://")
+            ) {
+                navidromeProvider.resolveStreamUri(track)
+            } else {
+                track.mediaUri.takeIf { it.startsWith("http", true) }
+            }
         }
     )
     val bookCacheManager: BookCacheManager = BookCacheManager(
@@ -156,20 +168,21 @@ class AppContainer(private val app: Application) {
 
     val streamCacheDir = File(app.cacheDir, "shabeki_stream_cache")
 
-    @get:OptIn(UnstableApi::class)
     val streamCache: SimpleCache by lazy {
-        val initialMb = runCatching { runBlocking { repository.streamCacheLimitMbFlow.first() } }
-            .getOrDefault(512)
-        currentStreamCacheLimitMb = initialMb
         streamCacheDir.mkdirs()
         SimpleCache(
             streamCacheDir,
-            LeastRecentlyUsedCacheEvictor(initialMb.toLong() * 1024L * 1024L),
+            // Unified eviction is managed dynamically by enforceUnifiedCacheLimit so raising
+            // the cap (or choosing Unlimited) applies immediately without an app restart.
+            LeastRecentlyUsedCacheEvictor(com.kissa.player.data.source.CacheLimitPolicy.UNLIMITED_SENTINEL_BYTES),
             StandaloneDatabaseProvider(app)
         )
     }
 
     init {
+        appScope.launch {
+            repository.migrateSensitiveCredentialsToDeviceOnlyStore()
+        }
         appScope.launch {
             repository.opdsFeedsFlow.collect { feeds -> currentOpdsFeeds = feeds }
         }
@@ -181,9 +194,10 @@ class AppContainer(private val app: Application) {
         }
         appScope.launch {
             repository.streamCacheLimitMbFlow.collect { limitMb ->
-                currentStreamCacheLimitMb = limitMb
-                ytmCacheManager.updateLimitBytes(limitMb.toLong() * 1024L * 1024L)
-                enforceUnifiedCacheLimit(limitMb)
+                val normalized = com.kissa.player.data.source.CacheLimitPolicy.normalizeLimitMb(limitMb)
+                currentStreamCacheLimitMb = normalized
+                ytmCacheManager.updateLimitBytes(com.kissa.player.data.source.CacheLimitPolicy.toLimitBytes(normalized))
+                enforceUnifiedCacheLimit(normalized)
             }
         }
         appScope.launch {
@@ -201,16 +215,17 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    fun currentStreamCacheUsedBytes(): Long =
+    suspend fun currentStreamCacheUsedBytes(): Long = withContext(Dispatchers.IO) {
         streamCacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
 
-    @OptIn(UnstableApi::class)
     suspend fun enforceUnifiedCacheLimit(
         limitMb: Int = currentStreamCacheLimitMb,
         protectedKey: String? = null
     ): Unit = withContext(Dispatchers.IO) {
         cacheTrimMutex.withLock {
-            val capBytes = limitMb.coerceIn(64, 4096).toLong() * 1024L * 1024L
+            if (com.kissa.player.data.source.CacheLimitPolicy.isUnlimited(limitMb)) return@withLock
+            val capBytes = com.kissa.player.data.source.CacheLimitPolicy.toLimitBytes(limitMb)
             val allEntries = mutableListOf<CacheEntryRecord>()
 
             runCatching {
@@ -244,13 +259,14 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    fun clearStreamCache() {
+    suspend fun clearStreamCache() = withContext(Dispatchers.IO) {
         runCatching {
             val cache = streamCache
             cache.keys.toList().forEach { key ->
                 cache.removeResource(key)
             }
         }
+        Unit
     }
 
     suspend fun clearAllCaches() = withContext(Dispatchers.IO) {

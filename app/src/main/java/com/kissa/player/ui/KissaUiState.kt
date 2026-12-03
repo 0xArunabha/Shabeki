@@ -80,7 +80,7 @@ data class KissaUiState(
     val playlistSyncProgress: Map<String, Pair<Int, Int>> = emptyMap(),
     val cacheSummary: CacheSummary = CacheSummary(),
     val streamCacheUsedBytes: Long = 0L,
-    val streamCacheLimitMb: Int = 512,
+    val streamCacheLimitMb: Int = com.kissa.player.data.source.CacheLimitPolicy.DEFAULT_LIMIT_MB,
     val crossfadeSeconds: Int = 0,
     val playlistPickerTrack: Track? = null,
     // Sources configuration

@@ -443,12 +443,32 @@ data class BookEdition(
     val language: String = "English",
     val fileSizeBytes: Long = 0L,
     val archiveId: String? = null,
-    val availabilityNote: String = ""
+    val availabilityNote: String = "",
+    val bookId: String = "",
+    val description: String = "",
+    val coverUri: String? = null,
+    val yearLabel: String = "",
+    val chapterCount: Int = 1,
+    val totalDurationMs: Long = 0L,
+    val narrator: String = "",
+    val chapters: List<AudiobookChapter> = emptyList()
 ) {
     val label: String
         get() = buildString {
             append(sourceName.ifBlank { sourceId.uppercase() })
             if (format.isNotBlank()) append(" · $format")
+            if (mediaType == BookMediaType.AUDIOBOOK && totalDurationMs > 0L) {
+                val totalMins = (totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
+                val hrs = totalMins / 60
+                val mins = totalMins % 60
+                val dur = if (hrs > 0) "${hrs}h ${mins}m" else "${mins}m"
+                append(" · $dur")
+            } else if (mediaType == BookMediaType.AUDIOBOOK && chapterCount > 1) {
+                append(" · $chapterCount ch")
+            }
+            if (narrator.isNotBlank()) {
+                append(" · ${narrator.take(16)}")
+            }
             if (language.isNotBlank()) append(" · $language")
         }
 }

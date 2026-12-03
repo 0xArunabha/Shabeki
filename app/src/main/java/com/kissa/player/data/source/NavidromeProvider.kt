@@ -39,8 +39,14 @@ class NavidromeProvider(
         if (!config.isConfigured) {
             return@withContext Result.failure(IllegalStateException("Enter server URL, username, and password first"))
         }
+        val base = normalizeServerBaseUrl(config.serverUrl)
+        if (!isSafeAuthBaseUrl(base)) {
+            return@withContext Result.failure(
+                IllegalStateException("Public Navidrome servers require https:// (plain http:// is restricted to LAN / .local hosts)")
+            )
+        }
         val url = buildEndpointUrl(config, "ping.view")
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull() ?: return@withContext Result.failure(
             bodyRes.exceptionOrNull() ?: IllegalStateException("Navidrome unreachable")
         )
@@ -62,8 +68,11 @@ class NavidromeProvider(
     suspend fun loadNewestTracks(limit: Int = 20): NavidromeSearchResult = withContext(Dispatchers.IO) {
         val cfg = configProvider()
         if (!cfg.enabled || !cfg.isConfigured) return@withContext NavidromeSearchResult()
+        if (!isSafeAuthBaseUrl(normalizeServerBaseUrl(cfg.serverUrl))) {
+            return@withContext NavidromeSearchResult(errorMessage = "Public Navidrome server must use https://")
+        }
         val url = buildEndpointUrl(cfg, "getAlbumList2.view", mapOf("type" to "newest", "size" to limit.toString()))
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull()
             ?: return@withContext NavidromeSearchResult(errorMessage = bodyRes.exceptionOrNull()?.message)
         runCatching {
@@ -92,6 +101,9 @@ class NavidromeProvider(
                 errorMessage = if (cfg.enabled) "Configure Navidrome server URL & login in Settings" else null
             )
         }
+        if (!isSafeAuthBaseUrl(normalizeServerBaseUrl(cfg.serverUrl))) {
+            return@withContext NavidromeSearchResult(errorMessage = "Public Navidrome server must use https://")
+        }
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext loadNewestTracks()
 
@@ -105,7 +117,7 @@ class NavidromeProvider(
                 "artistCount" to "6"
             )
         )
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull()
             ?: return@withContext NavidromeSearchResult(errorMessage = bodyRes.exceptionOrNull()?.message)
 
@@ -120,29 +132,122 @@ class NavidromeProvider(
     suspend fun loadAlbumTracks(albumId: String): Result<List<Track>> = withContext(Dispatchers.IO) {
         val cfg = configProvider()
         if (!cfg.isConfigured) return@withContext Result.failure(IllegalStateException("Navidrome not configured"))
+        if (!isSafeAuthBaseUrl(normalizeServerBaseUrl(cfg.serverUrl))) {
+            return@withContext Result.failure(IllegalStateException("Public Navidrome server must use https://"))
+        }
         val cleanId = albumId.removePrefix("nd_alb_").trim()
         val url = buildEndpointUrl(cfg, "getAlbum.view", mapOf("id" to cleanId))
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull()
             ?: return@withContext Result.failure(bodyRes.exceptionOrNull() ?: IllegalStateException("Navidrome unreachable"))
         runCatching { parseAlbumResponse(JSONObject(body), cfg) }
     }
 
     override suspend fun resolveStreamUri(track: Track): String? {
-        if (track.mediaUri.startsWith("http://", true) || track.mediaUri.startsWith("https://", true)) {
-            return track.mediaUri
-        }
         val cfg = configProvider()
         if (!cfg.isConfigured) return null
-        val songId = track.id.removePrefix("nd_")
+        if (!isSafeAuthBaseUrl(normalizeServerBaseUrl(cfg.serverUrl))) return null
+        val songId = parseSongIdFromSymbolicUri(track.mediaUri)
+            ?: extractLegacyQueryId(track.mediaUri, "/rest/stream.view")
+            ?: track.id.removePrefix("nd_").takeIf { track.sourceType == SourceType.NAVIDROME && track.id.startsWith("nd_") }
+            ?: return track.mediaUri.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
         return buildStreamUrl(cfg, songId)
+    }
+
+    fun resolveCoverArtUrl(rawArtUri: String?): String? {
+        if (rawArtUri.isNullOrBlank()) return null
+        val cfg = configProvider()
+        val coverId = parseCoverIdFromSymbolicUri(rawArtUri)
+            ?: extractLegacyQueryId(rawArtUri, "/rest/getCoverArt.view")
+        if (coverId != null) {
+            if (!cfg.isConfigured || !isSafeAuthBaseUrl(normalizeServerBaseUrl(cfg.serverUrl))) return null
+            return buildCoverArtUrl(cfg, coverId)
+        }
+        return rawArtUri.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
     }
 
     companion object {
         const val SOURCE_NAME = "Navidrome"
+        const val SYMBOLIC_STREAM_SCHEME = "nd"
+        const val SYMBOLIC_ART_SCHEME = "nd-art"
         private const val API_VERSION = "1.16.1"
         private const val CLIENT_NAME = "Shabeki"
         private val random = SecureRandom()
+
+        fun buildSymbolicStreamUri(songId: String): String = "$SYMBOLIC_STREAM_SCHEME://song/${songId.trim()}"
+
+        fun buildSymbolicCoverArtUri(coverArtId: String?): String? =
+            coverArtId?.trim()?.takeIf { it.isNotBlank() }?.let { "$SYMBOLIC_ART_SCHEME://$it" }
+
+        fun parseSongIdFromSymbolicUri(uri: String?): String? {
+            val raw = uri?.trim().orEmpty()
+            return when {
+                raw.startsWith("$SYMBOLIC_STREAM_SCHEME://song/") ->
+                    raw.removePrefix("$SYMBOLIC_STREAM_SCHEME://song/").trim().takeIf { it.isNotBlank() }
+                raw.startsWith("$SYMBOLIC_STREAM_SCHEME://") ->
+                    raw.removePrefix("$SYMBOLIC_STREAM_SCHEME://").trimStart('/').takeIf { it.isNotBlank() }
+                else -> null
+            }
+        }
+
+        fun parseCoverIdFromSymbolicUri(uri: String?): String? {
+            val raw = uri?.trim().orEmpty()
+            if (!raw.startsWith("$SYMBOLIC_ART_SCHEME://")) return null
+            return raw.removePrefix("$SYMBOLIC_ART_SCHEME://").trimStart('/').takeIf { it.isNotBlank() }
+        }
+
+        fun extractLegacyQueryId(url: String?, expectedPathSuffix: String): String? {
+            val raw = url?.trim().orEmpty()
+            if (!raw.contains(expectedPathSuffix, ignoreCase = true)) return null
+            val query = raw.substringAfter('?', "")
+            if (query.isBlank()) return null
+            val idParam = query.split('&')
+                .firstOrNull { it.startsWith("id=", ignoreCase = true) }
+                ?.substringAfter('=')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: return null
+            return runCatching { java.net.URLDecoder.decode(idParam, "UTF-8") }.getOrDefault(idParam)
+        }
+
+        fun sanitizeSubsonicMediaUri(raw: String): String {
+            if (parseSongIdFromSymbolicUri(raw) != null) return raw
+            val legacyId = extractLegacyQueryId(raw, "/rest/stream.view")
+            if (legacyId != null) return buildSymbolicStreamUri(legacyId)
+            return if (containsSubsonicAuthParams(raw)) "" else raw
+        }
+
+        fun sanitizeSubsonicArtUri(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            if (parseCoverIdFromSymbolicUri(raw) != null) return raw
+            val legacyId = extractLegacyQueryId(raw, "/rest/getCoverArt.view")
+            if (legacyId != null) return buildSymbolicCoverArtUri(legacyId)
+            return if (containsSubsonicAuthParams(raw)) null else raw
+        }
+
+        fun containsSubsonicAuthParams(rawUrl: String): Boolean {
+            val q = rawUrl.substringAfter('?', "")
+            if (q.isBlank()) return false
+            val keys = q.split('&').map { it.substringBefore('=').lowercase(Locale.ROOT) }.toSet()
+            return ("u" in keys && "t" in keys && "s" in keys) ||
+                rawUrl.contains("/rest/stream.view", ignoreCase = true) ||
+                rawUrl.contains("/rest/getCoverArt.view", ignoreCase = true)
+        }
+
+        fun isSafeAuthBaseUrl(baseUrl: String): Boolean {
+            if (baseUrl.startsWith("https://", true)) return true
+            if (!baseUrl.startsWith("http://", true)) return false
+            val host = baseUrl.removePrefix("http://")
+                .removePrefix("HTTP://")
+                .substringBefore('/')
+                .substringBefore(':')
+                .lowercase(Locale.ROOT)
+            return host == "localhost" ||
+                host.endsWith(".local") ||
+                host.endsWith(".lan") ||
+                host.endsWith(".home.arpa") ||
+                isPrivateOrLoopbackIp(host)
+        }
 
         fun generateSalt(length: Int = 8): String {
             val bytes = ByteArray(length)
@@ -168,9 +273,26 @@ class NavidromeProvider(
             val clean = rawUrl.trim().trimEnd('/')
             return when {
                 clean.startsWith("http://", true) || clean.startsWith("https://", true) -> clean
-                clean.isNotBlank() -> "https://$clean"
+                clean.isNotBlank() -> {
+                    val hostOnly = clean.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
+                    val isLocalHost = hostOnly == "localhost" ||
+                        hostOnly.endsWith(".local") ||
+                        hostOnly.endsWith(".lan") ||
+                        hostOnly.endsWith(".home.arpa") ||
+                        isPrivateOrLoopbackIp(hostOnly)
+                    if (isLocalHost) "http://$clean" else "https://$clean"
+                }
                 else -> ""
             }
+        }
+
+        private fun isPrivateOrLoopbackIp(host: String): Boolean {
+            val parts = host.split('.')
+            if (parts.size != 4) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            val (a, b) = octets[0] to octets[1]
+            return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
         }
 
         fun buildEndpointUrl(
@@ -238,7 +360,7 @@ class NavidromeProvider(
                 val trackNum = s.optInt("track", i + 1)
                 val year = s.optInt("year", 0)
                 val coverId = s.optString("coverArt").trim().ifBlank { albumId }
-                val coverUrl = buildCoverArtUrl(config, coverId)
+                val coverUri = buildSymbolicCoverArtUri(coverId)
 
                 val rgObj = s.optJSONObject("replayGain")
                 val replayGain = if (rgObj != null) {
@@ -268,8 +390,8 @@ class NavidromeProvider(
                     sideCode = "T${trackNum.toString().padStart(2, '0')}",
                     durationMs = durSec * 1000L,
                     sourceType = SourceType.NAVIDROME,
-                    mediaUri = buildStreamUrl(config, id),
-                    artworkUri = coverUrl,
+                    mediaUri = buildSymbolicStreamUri(id),
+                    artworkUri = coverUri,
                     folderName = albumId,
                     codecLabel = codecLabel,
                     formatShort = suffix,

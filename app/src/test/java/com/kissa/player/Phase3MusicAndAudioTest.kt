@@ -10,6 +10,7 @@ import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.RadioBrowserProvider
 import com.kissa.player.data.source.SHABEKI_USER_AGENT
+import com.kissa.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -246,10 +247,20 @@ class Phase3MusicAndAudioTest {
         assertEquals("nd_song-101", track.id)
         assertEquals(SourceType.NAVIDROME, track.sourceType)
         assertEquals("24-BIT · 96 KHZ FLAC", track.codecLabel)
-        assertTrue(track.mediaUri.contains("/rest/stream.view"))
-        assertTrue(track.mediaUri.contains("id=song-101"))
+        assertEquals("nd://song/song-101", track.mediaUri)
+        assertEquals("nd-art://cov-10", track.artworkUri)
+        assertFalse(track.mediaUri.contains("secret-password"))
+        assertFalse(track.mediaUri.contains("t="))
         assertEquals(-5.4f, track.replayGain?.trackGainDb ?: 0f, 0.01f)
         assertEquals(-4.8f, track.replayGain?.albumGainDb ?: 0f, 0.01f)
+
+        val signingProvider = NavidromeProvider(configProvider = { cfg })
+        val resolvedStream = runBlocking { signingProvider.resolveStreamUri(track) }.orEmpty()
+        assertTrue(resolvedStream.contains("/rest/stream.view"))
+        assertTrue(resolvedStream.contains("id=song-101"))
+        val resolvedArt = signingProvider.resolveCoverArtUrl(track.artworkUri).orEmpty()
+        assertTrue(resolvedArt.contains("/rest/getCoverArt.view"))
+        assertTrue(resolvedArt.contains("id=cov-10"))
 
         val badAuthProvider = NavidromeProvider(
             httpClient = mockHttpClient { req ->
@@ -362,5 +373,118 @@ class Phase3MusicAndAudioTest {
         )
         out.write(tagBody)
         return out.toByteArray()
+    }
+
+    @Test
+    fun ytmCachesSearchQueriesRadioRemembersHealthyMirrorAndArchiveRespectsMaxItems() {
+        val ytmHits = java.util.concurrent.atomic.AtomicInteger(0)
+        val ytmJson = """
+            {
+              "contents": {
+                "musicResponsiveListItemRenderer": {
+                  "playlistItemData": {"videoId": "vid123"},
+                  "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Waltz for Debby"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Bill Evans • 6:52"}]}}}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val ytmProvider = YouTubeMusicProvider(
+            httpClient = mockHttpClient { req ->
+                ytmHits.incrementAndGet()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(ytmJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+        )
+        val firstYtm = runBlocking { ytmProvider.search("bill evans") }
+        val secondYtm = runBlocking { ytmProvider.search("  BILL EVANS ") }
+        assertEquals(1, firstYtm.size)
+        assertEquals("Waltz for Debby", firstYtm.single().title)
+        assertEquals(firstYtm, secondYtm)
+        assertEquals(1, ytmHits.get())
+
+        val radioHostsCalled = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val radioJson = """
+            [
+              {
+                "stationuuid": "st-1",
+                "name": "FIP FLAC",
+                "url_resolved": "https://stream.example.org/fip.flac",
+                "codec": "FLAC",
+                "bitrate": 1411,
+                "country": "France",
+                "tags": "jazz,eclectic"
+              }
+            ]
+        """.trimIndent()
+        val radioProvider = RadioBrowserProvider(
+            httpClient = mockHttpClient { req ->
+                radioHostsCalled.add(req.url.host)
+                if (req.url.host == "de1.api.radio-browser.info") {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(503)
+                        .message("Service Unavailable")
+                        .body("[]".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(radioJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+        )
+        val radioFirst = runBlocking { radioProvider.searchWithResult("fip") }
+        assertEquals(1, radioFirst.tracks.size)
+        assertEquals(listOf("de1.api.radio-browser.info", "fr1.api.radio-browser.info"), radioHostsCalled)
+
+        radioHostsCalled.clear()
+        val radioSecond = runBlocking { radioProvider.searchWithResult("jazz") }
+        assertEquals(1, radioSecond.tracks.size)
+        // Must jump straight to healthy mirror without stalling on failed de1 mirror first
+        assertEquals(listOf("fr1.api.radio-browser.info"), radioHostsCalled)
+
+        val archiveSearchUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val archiveProvider = ArchiveOrgProvider(
+            httpClient = mockHttpClient { req ->
+                val url = req.url.toString()
+                if (url.contains("advancedsearch.php")) {
+                    archiveSearchUrls.add(url)
+                    val docsJson = """{"response":{"docs":[{"identifier":"ia_jazz_1","title":"Jazz Live","creator":"Quartet","year":"1961"}]}}"""
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(docsJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    val metaJson = """{"server":"archive.org","dir":"/download/ia_jazz_1","metadata":{"title":"Jazz Live","creator":"Quartet"},"files":[{"name":"01_track.flac","format":"24bit Flac","title":"Opening","length":"180"}]}"""
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(metaJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+        )
+        runBlocking { archiveProvider.search("miles", maxItems = 4) }
+        runBlocking { archiveProvider.search("miles", maxItems = 8) }
+        assertTrue(archiveSearchUrls.any { it.contains("rows=4") })
+        assertTrue(archiveSearchUrls.any { it.contains("rows=8") })
     }
 }

@@ -359,12 +359,13 @@ class BookCacheManager(
         File(booksDir, "${safeFileKey(bookId)}_imgs").deleteRecursively()
     }
 
-    fun totalCachedBytes(): Long {
-        return booksDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    suspend fun totalCachedBytes(): Long = withContext(Dispatchers.IO) {
+        booksDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
-    fun clearAllCachedBooks() {
+    suspend fun clearAllCachedBooks() = withContext(Dispatchers.IO) {
         booksDir.listFiles()?.forEach { it.deleteRecursively() }
+        Unit
     }
 
     private fun downloadToFile(bookId: String, url: String, dest: File): File? {

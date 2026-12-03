@@ -1,17 +1,23 @@
 package com.kissa.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,48 +73,84 @@ fun KissaBottomBar(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Row(
+        val slotSpacing = 4.dp
+        val slotCount = if (activeRoom == ShabekiRoom.MUSIC) {
+            MainDestination.entries.size
+        } else {
+            DostoyDestination.entries.size
+        }
+        val selectedIndex = if (activeRoom == ShabekiRoom.MUSIC) {
+            MainDestination.entries.indexOf(selectedTab).coerceAtLeast(0)
+        } else {
+            DostoyDestination.entries.indexOf(selectedDostoyTab).coerceAtLeast(0)
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.surfaceContainer)
                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(4.dp)
         ) {
-            if (activeRoom == ShabekiRoom.MUSIC) {
-                MainDestination.entries.forEach { dest ->
-                    val active = dest == selectedTab
-                    val icon = when (dest) {
-                        MainDestination.LOUNGE -> if (active) Icons.Rounded.Home else Icons.Outlined.Home
-                        MainDestination.SEARCH -> Icons.Rounded.Search
-                        MainDestination.CRATE -> if (active) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+            val totalSpacing = slotSpacing * (slotCount - 1)
+            val slotWidth = ((maxWidth - totalSpacing) / slotCount).coerceAtLeast(0.dp)
+            val indicatorOffset by animateDpAsState(
+                targetValue = (slotWidth + slotSpacing) * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = 460f
+                ),
+                label = "dockIndicatorOffset"
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
+                    .width(slotWidth)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.primary)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(slotSpacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (activeRoom == ShabekiRoom.MUSIC) {
+                    MainDestination.entries.forEach { dest ->
+                        val active = dest == selectedTab
+                        val icon = when (dest) {
+                            MainDestination.LOUNGE -> if (active) Icons.Rounded.Home else Icons.Outlined.Home
+                            MainDestination.SEARCH -> Icons.Rounded.Search
+                            MainDestination.CRATE -> if (active) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+                        }
+                        PocketDockSlot(
+                            label = dest.label,
+                            icon = icon,
+                            active = active,
+                            onClick = { onSelectTab(dest) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    PocketDockSlot(
-                        label = dest.label,
-                        icon = icon,
-                        active = active,
-                        onClick = { onSelectTab(dest) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            } else {
-                DostoyDestination.entries.forEach { dest ->
-                    val active = dest == selectedDostoyTab
-                    val icon = when (dest) {
-                        DostoyDestination.DESK -> if (active) Icons.Rounded.AutoStories else Icons.Outlined.AutoStories
-                        DostoyDestination.CATALOG -> Icons.Rounded.Search
-                        DostoyDestination.SHELF -> if (active) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks
+                } else {
+                    DostoyDestination.entries.forEach { dest ->
+                        val active = dest == selectedDostoyTab
+                        val icon = when (dest) {
+                            DostoyDestination.DESK -> if (active) Icons.Rounded.AutoStories else Icons.Outlined.AutoStories
+                            DostoyDestination.CATALOG -> Icons.Rounded.Search
+                            DostoyDestination.SHELF -> if (active) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks
+                        }
+                        PocketDockSlot(
+                            label = dest.label,
+                            icon = icon,
+                            active = active,
+                            onClick = { onSelectDostoyTab(dest) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    PocketDockSlot(
-                        label = dest.label,
-                        icon = icon,
-                        active = active,
-                        onClick = { onSelectDostoyTab(dest) },
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
         }
@@ -125,22 +167,25 @@ private fun PocketDockSlot(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    val bg by animateColorAsState(
-        targetValue = if (active) colors.primary else Color.Transparent,
-        animationSpec = tween(200),
-        label = "dockPillBg"
-    )
     val fg by animateColorAsState(
         targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
         animationSpec = tween(200),
         label = "dockPillFg"
     )
+    val iconScale by animateFloatAsState(
+        targetValue = if (active) 1.08f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = 500f
+        ),
+        label = "dockIconScale"
+    )
 
     Row(
         modifier = modifier
             .height(42.dp)
+            .kissaTactilePress(pressedScale = 0.94f)
             .clip(RoundedCornerShape(10.dp))
-            .background(bg)
             .semantics {
                 selected = active
                 contentDescription = "$label tab"
@@ -158,7 +203,12 @@ private fun PocketDockSlot(
             imageVector = icon,
             contentDescription = null,
             tint = fg,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(

@@ -6,6 +6,8 @@ import androidx.core.content.FileProvider
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -165,6 +167,9 @@ object PlaylistShareCodec {
         )
     }
 
+    suspend fun buildShareIntentAsync(context: Context, playlist: KissaPlaylist): Result<Intent> =
+        withContext(Dispatchers.IO) { buildShareIntent(context, playlist) }
+
     fun buildShareIntent(context: Context, playlist: KissaPlaylist): Result<Intent> = runCatching {
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
         val slug = playlist.name
@@ -196,8 +201,10 @@ object PlaylistShareCodec {
     }
 
     private fun isShareableRemoteUri(raw: String): Boolean {
-        val lower = raw.trim().lowercase(Locale.ROOT)
-        return lower.startsWith("https://") || lower.startsWith("http://")
+        val clean = raw.trim()
+        val lower = clean.lowercase(Locale.ROOT)
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return false
+        return !NavidromeProvider.containsSubsonicAuthParams(clean)
     }
 
     private fun normalizeMatchKey(title: String, artist: String): String =

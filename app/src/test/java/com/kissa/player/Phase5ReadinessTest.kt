@@ -1,15 +1,37 @@
 package com.kissa.player
 
+import com.kissa.player.data.ShabekiBackupCodec
+import com.kissa.player.data.ShabekiBackupPayload
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.CacheCategory
 import com.kissa.player.data.source.CacheEntryRecord
 import com.kissa.player.data.source.CrashReporter
+import com.kissa.player.data.source.CredentialVault
 import com.kissa.player.data.source.DownloadNetworkPolicy
+import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.PlaylistShareCodec
+import com.kissa.player.data.source.SecretCredentials
 import com.kissa.player.data.source.UnifiedCacheManager
+import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.source.CredentialCipher
+import com.kissa.player.data.source.EpubTextParser
+import com.kissa.player.data.source.LibriVoxProvider
+import com.kissa.player.data.source.OpdsBooksProvider
+import com.kissa.player.ui.KissaMusicCoordinator
 import com.kissa.player.ui.KissaUiState
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.SecureRandom
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.InetSocketAddress
 
 class Phase5ReadinessTest {
 
@@ -210,5 +233,326 @@ class Phase5ReadinessTest {
         // Reject wrong schema cleanly
         val invalid = PlaylistShareCodec.decodePlaylist("""{"schema":"other-app","tracks":[]}""")
         assertTrue(invalid.isFailure)
+    }
+
+    @Test
+    fun credentialVaultIsolatesSecretsOutOfBackupAndMigratesCleanly() {
+        val noBackupDir = tempFolder.newFolder("no_backup")
+        val vault = CredentialVault(noBackupDir)
+        assertEquals("", vault.current().navidromePassword)
+
+        vault.saveNavidromePassword("nd-secret-pass")
+        vault.saveScrobbleSecrets(
+            listenBrainzToken = "lb-tok-123",
+            lastFmApiKey = "lfm-key",
+            lastFmSecret = "lfm-sec",
+            lastFmSessionKey = "lfm-sk"
+        )
+
+        // Reloading from disk preserves credentials in noBackupFilesDir
+        val reloaded = CredentialVault(noBackupDir)
+        assertEquals("nd-secret-pass", reloaded.current().navidromePassword)
+        assertEquals("lb-tok-123", reloaded.current().listenBrainzToken)
+        assertEquals("lfm-sec", reloaded.current().lastFmSecret)
+        assertEquals("lfm-sk", reloaded.current().lastFmSessionKey)
+
+        // Legacy migration must not overwrite newer saved values
+        reloaded.migrateLegacyIfMissing(
+            SecretCredentials(
+                navidromePassword = "stale-password",
+                listenBrainzToken = "stale-lb"
+            )
+        )
+        assertEquals("nd-secret-pass", reloaded.current().navidromePassword)
+        assertEquals("lb-tok-123", reloaded.current().listenBrainzToken)
+
+        // Manual JSON backup never includes passwords or API tokens
+        val jsonBackup = ShabekiBackupCodec.encode(
+            ShabekiBackupPayload(
+                playlists = emptyList(),
+                playlistTracks = emptyList(),
+                favorites = emptyList(),
+                savedYtmTracks = emptyList(),
+                listeningLogs = emptyList()
+            )
+        )
+        assertFalse(jsonBackup.contains("nd-secret-pass"))
+        assertFalse(jsonBackup.contains("lb-tok-123"))
+        assertFalse(jsonBackup.contains("lfm-sec"))
+    }
+
+    @Test
+    fun navidromeNormalizesLanHostsAndConnectsOverPlainHttpServer() = runBlocking {
+        assertEquals("http://192.168.1.50:4533", NavidromeProvider.normalizeServerBaseUrl("192.168.1.50:4533"))
+        assertEquals("http://nas.local:4533", NavidromeProvider.normalizeServerBaseUrl("nas.local:4533"))
+        assertEquals("http://localhost:4533", NavidromeProvider.normalizeServerBaseUrl("localhost:4533/"))
+        assertEquals("https://music.example.org", NavidromeProvider.normalizeServerBaseUrl("music.example.org"))
+        assertEquals("http://music.example.org:4533", NavidromeProvider.normalizeServerBaseUrl("http://music.example.org:4533/"))
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/rest/ping.view") { ex ->
+            val body = """{"subsonic-response":{"status":"ok","version":"1.16.1","serverVersion":"0.53.3"}}"""
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+
+        try {
+            val cfg = NavidromeConfig(
+                serverUrl = "http://127.0.0.1:${server.address.port}",
+                username = "risho",
+                password = "secret",
+                enabled = true
+            )
+            val provider = NavidromeProvider(configProvider = { cfg })
+            val ping = provider.pingServer(cfg)
+            assertTrue(ping.isSuccess)
+            assertTrue(ping.getOrThrow().contains("0.53.3"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun navidromeAuthSanitizationStripsCredentialsAcrossPlaylistSharesBackupsAndPublicHttp() {
+        val legacyTrack = Track(
+            id = "nd_song-77",
+            title = "Dolphin Dance",
+            artist = "Herbie Hancock",
+            album = "Maiden Voyage",
+            catalogNumber = "ND-ALB77",
+            sideCode = "T01",
+            durationMs = 310_000L,
+            sourceType = SourceType.NAVIDROME,
+            mediaUri = "https://home.example.org:4533/rest/stream.view?u=risho&s=salt99&t=deadbeefhash&v=1.16.1&c=Shabeki&f=json&id=song-77",
+            artworkUri = "https://home.example.org:4533/rest/getCoverArt.view?u=risho&s=salt99&t=deadbeefhash&id=cov-77"
+        )
+        val sharedJson = PlaylistShareCodec.encodePlaylist(
+            KissaPlaylist(id = "pl_nd", name = "Vault Mix", tracks = listOf(legacyTrack)),
+            nowMs = 1000L
+        )
+        assertFalse(sharedJson.contains("risho"))
+        assertFalse(sharedJson.contains("salt99"))
+        assertFalse(sharedJson.contains("deadbeefhash"))
+        assertFalse(sharedJson.contains("home.example.org"))
+
+        assertEquals("nd://song/song-77", NavidromeProvider.sanitizeSubsonicMediaUri(legacyTrack.mediaUri))
+        assertEquals("nd-art://cov-77", NavidromeProvider.sanitizeSubsonicArtUri(legacyTrack.artworkUri))
+
+        val backupJson = ShabekiBackupCodec.encode(
+            ShabekiBackupPayload(
+                playlists = listOf(
+                    com.kissa.player.data.db.PlaylistEntity("pl_nd", "Vault Mix", "", 1000L, 1000L)
+                ),
+                playlistTracks = listOf(
+                    com.kissa.player.data.db.PlaylistTrackEntity(
+                        playlistId = "pl_nd",
+                        trackId = legacyTrack.id,
+                        title = legacyTrack.title,
+                        artist = legacyTrack.artist,
+                        album = legacyTrack.album,
+                        catalogNumber = legacyTrack.catalogNumber,
+                        sideCode = legacyTrack.sideCode,
+                        durationMs = legacyTrack.durationMs,
+                        sourceType = SourceType.NAVIDROME.name,
+                        mediaUri = legacyTrack.mediaUri,
+                        artworkUri = legacyTrack.artworkUri,
+                        localCoverRes = null,
+                        albumId = null,
+                        folderName = "",
+                        codecLabel = "FLAC",
+                        ytmVideoId = null,
+                        positionIndex = 0,
+                        addedAtMs = 1000L
+                    )
+                ),
+                favorites = emptyList(),
+                savedYtmTracks = emptyList(),
+                listeningLogs = emptyList()
+            ),
+            nowMs = 2000L
+        )
+        assertFalse(backupJson.contains("deadbeefhash"))
+        assertFalse(backupJson.contains("home.example.org"))
+        assertTrue(backupJson.contains("nd://song/song-77"))
+        assertTrue(backupJson.contains("nd-art://cov-77"))
+
+        assertTrue(NavidromeProvider.isSafeAuthBaseUrl("https://music.example.org"))
+        assertTrue(NavidromeProvider.isSafeAuthBaseUrl("http://192.168.1.50:4533"))
+        assertTrue(NavidromeProvider.isSafeAuthBaseUrl("http://nas.local:4533"))
+        assertFalse(NavidromeProvider.isSafeAuthBaseUrl("http://music.example.org:4533"))
+    }
+
+    @Test
+    fun credentialVaultEncryptsAtRestAndMigratesLegacyPlaintext() {
+        val keyBytes = ByteArray(32) { (it + 11).toByte() }
+        val secretKey = SecretKeySpec(keyBytes, "AES")
+        val testCipher = object : CredentialCipher {
+            private val rng = SecureRandom()
+            override fun encrypt(plainText: String): ByteArray {
+                val iv = ByteArray(12).also { rng.nextBytes(it) }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+                val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+                return ByteArray(1 + iv.size + encrypted.size).apply {
+                    this[0] = iv.size.toByte()
+                    System.arraycopy(iv, 0, this, 1, iv.size)
+                    System.arraycopy(encrypted, 0, this, 1 + iv.size, encrypted.size)
+                }
+            }
+
+            override fun decrypt(cipherBytes: ByteArray): String {
+                val ivLen = cipherBytes[0].toInt() and 0xFF
+                val iv = cipherBytes.copyOfRange(1, 1 + ivLen)
+                val payload = cipherBytes.copyOfRange(1 + ivLen, cipherBytes.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+                return String(cipher.doFinal(payload), Charsets.UTF_8)
+            }
+        }
+
+        val dir = tempFolder.newFolder("encrypted_creds")
+        val legacyFile = File(dir, CredentialVault.FILE_NAME)
+        legacyFile.writeText(
+            """{"navidromePassword":"legacy-nd-pw","listenBrainzToken":"legacy-lb-tok"}""",
+            Charsets.UTF_8
+        )
+
+        // Opening with AES cipher decodes legacy JSON AND upgrades the file on disk to ciphertext
+        val vault = CredentialVault(dir, cipher = testCipher)
+        assertEquals("legacy-nd-pw", vault.current().navidromePassword)
+        assertEquals("legacy-lb-tok", vault.current().listenBrainzToken)
+
+        val upgradedDisk = legacyFile.readText(Charsets.UTF_8)
+        assertTrue(upgradedDisk.startsWith("SHBK_ENC_V1:"))
+        assertFalse(upgradedDisk.contains("legacy-nd-pw"))
+        assertFalse(upgradedDisk.contains("legacy-lb-tok"))
+
+        // Reloading decrypts identically
+        val reloaded = CredentialVault(dir, cipher = testCipher)
+        assertEquals("legacy-nd-pw", reloaded.current().navidromePassword)
+        assertEquals("legacy-lb-tok", reloaded.current().listenBrainzToken)
+    }
+
+    @Test
+    fun xmlParsersRejectDoctypeAndExternalEntities() {
+        val maliciousOpds = """
+            <?xml version="1.0"?>
+            <!DOCTYPE feed [<!ENTITY secret SYSTEM "file:///etc/passwd">]>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title>&secret;</title>
+            </feed>
+        """.trimIndent()
+        assertNull(OpdsBooksProvider.parseFeedResponse(maliciousOpds, "https://example.org/opds", "Test"))
+
+        val maliciousRss = """
+            <?xml version="1.0"?>
+            <!DOCTYPE rss [<!ENTITY pwn SYSTEM "file:///etc/passwd">]>
+            <rss version="2.0"><channel><item><title>&pwn;</title><enclosure url="https://example.org/a.mp3" /></item></channel></rss>
+        """.trimIndent()
+        var librivoxThrew = false
+        try {
+            LibriVoxProvider.parseRssFeedXml(
+                maliciousRss,
+                com.kissa.player.data.model.BookItem(
+                    id = "lv_1",
+                    title = "Book",
+                    author = "Author",
+                    mediaType = com.kissa.player.data.model.BookMediaType.AUDIOBOOK
+                )
+            )
+        } catch (_: Exception) {
+            librivoxThrew = true
+        }
+        assertTrue(librivoxThrew)
+
+        // EPUB with DTD/ENTITY inside OPF must not expand external entities
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zos.write("""<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>""".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("content.opf"))
+            zos.write("""<?xml version="1.0"?><!DOCTYPE package [<!ENTITY ext "INJECTED">]><package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Safe Title</dc:title></metadata><manifest><item id="c1" href="ch1.html" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>""".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("ch1.html"))
+            zos.write("<html><body><p>Hello world reader text.</p></body></html>".toByteArray())
+            zos.closeEntry()
+        }
+        val parsedEpub = EpubTextParser.parseEpub(ByteArrayInputStream(baos.toByteArray()), "Fallback")
+        assertTrue(parsedEpub.chapters.isNotEmpty())
+        assertFalse(parsedEpub.chapters.first().bodyParagraphs.joinToString().contains("INJECTED"))
+        assertFalse((parsedEpub.title ?: "").contains("INJECTED"))
+    }
+
+    @Test
+    fun roomExportedSchemaMatchesVersion6Tables() {
+        val candidates = listOf(
+            File("schemas/com.kissa.player.data.db.KissaDatabase/6.json"),
+            File("app/schemas/com.kissa.player.data.db.KissaDatabase/6.json")
+        )
+        val schemaFile = candidates.firstOrNull { it.exists() }
+        assertNotNull("Expected Room exported schema 6.json", schemaFile)
+        val root = org.json.JSONObject(schemaFile!!.readText(Charsets.UTF_8))
+        val db = root.getJSONObject("database")
+        assertEquals(6, db.getInt("version"))
+        val entities = db.getJSONArray("entities")
+        val tableNames = (0 until entities.length()).map { entities.getJSONObject(it).getString("tableName") }.toSet()
+        assertTrue(tableNames.containsAll(listOf(
+            "listening_log", "playlists", "playlist_tracks", "favorite_tracks",
+            "saved_books", "book_progress", "book_bookmarks", "book_highlights", "daily_reading_stats"
+        )))
+    }
+
+    @Test
+    fun discoverShortQueryResetPreservesRadioAndNavidromeLists() {
+        val radioTrack = Track(
+            id = "rad_1",
+            title = "FIP",
+            artist = "Radio France",
+            album = "Live",
+            catalogNumber = "R1",
+            sideCode = "LIVE",
+            durationMs = 0L,
+            sourceType = SourceType.RADIO,
+            mediaUri = "https://stream.example.org/fip.flac"
+        )
+        val ndTrack = radioTrack.copy(id = "nd_1", title = "Maiden Voyage", sourceType = SourceType.NAVIDROME)
+
+        val radioState = KissaUiState(
+            searchSourceTab = SearchCatalogSource.RADIO,
+            ytmResults = listOf(radioTrack),
+            radioBrowserResults = listOf(radioTrack),
+            navidromeResults = listOf(ndTrack)
+        )
+        val clearedRadio = KissaMusicCoordinator.reduceShortDiscoverQuery(radioState)
+        assertTrue(clearedRadio.ytmResults.isEmpty())
+        assertEquals(1, clearedRadio.radioBrowserResults.size)
+        assertTrue(clearedRadio.navidromeResults.isEmpty())
+
+        val ndState = radioState.copy(searchSourceTab = SearchCatalogSource.NAVIDROME)
+        val clearedNd = KissaMusicCoordinator.reduceShortDiscoverQuery(ndState)
+        assertTrue(clearedNd.radioBrowserResults.isEmpty())
+        assertEquals(1, clearedNd.navidromeResults.size)
+    }
+
+    @Test
+    fun cacheLimitPolicySupportsUnlimitedAndLargerCaps() {
+        val policy = com.kissa.player.data.source.CacheLimitPolicy
+        assertEquals(2048, policy.DEFAULT_LIMIT_MB)
+        assertEquals(2048, KissaUiState().streamCacheLimitMb)
+        assertEquals(0, policy.normalizeLimitMb(0))
+        assertEquals(0, policy.normalizeLimitMb(-100))
+        assertEquals(16384, policy.normalizeLimitMb(16384))
+        assertEquals(policy.MAX_CAP_MB, policy.normalizeLimitMb(999_999))
+        assertTrue(policy.isUnlimited(0))
+        assertFalse(policy.isUnlimited(4096))
+        assertEquals(policy.UNLIMITED_SENTINEL_BYTES, policy.toLimitBytes(0))
+        assertEquals(2048L * 1024L * 1024L, policy.toLimitBytes(2048))
+        assertEquals("Unlimited", policy.formatCapLabel(0))
+        assertEquals("8 GB", policy.formatCapLabel(8192))
+        assertTrue(policy.PRESETS_MB.contains(policy.UNLIMITED_MB))
     }
 }

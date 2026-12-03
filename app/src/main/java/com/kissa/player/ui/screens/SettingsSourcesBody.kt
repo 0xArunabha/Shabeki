@@ -129,7 +129,7 @@ internal fun SettingsSourcesBody(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (feed.enabled) colors.primaryContainer else colors.surfaceContainer)
+                                .background(if (feed.enabled) colors.primary else colors.surfaceContainer)
                                 .clickable(
                                     role = Role.Switch,
                                     onClickLabel = if (feed.enabled) "Disable ${feed.title}" else "Enable ${feed.title}"
@@ -139,7 +139,7 @@ internal fun SettingsSourcesBody(
                             Text(
                                 text = if (feed.enabled) "ON" else "OFF",
                                 style = typo.uiMicro,
-                                color = if (feed.enabled) colors.primary else colors.onSurfaceVariant
+                                color = if (feed.enabled) colors.onPrimary else colors.onSurfaceVariant
                             )
                         }
                         if (!feed.isPreset) {
@@ -179,7 +179,7 @@ internal fun SettingsSourcesBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primaryContainer)
+                        .background(colors.primary)
                         .clickable(role = Role.Button, onClickLabel = "Add OPDS feed") {
                             onAddOpdsFeed(feedTitle, feedUrl)
                             feedTitle = ""
@@ -189,9 +189,9 @@ internal fun SettingsSourcesBody(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("ADD OPDS CATALOG", style = typo.uiMicro, color = colors.primary)
+                    Text("ADD OPDS CATALOG", style = typo.uiMicro, color = colors.onPrimary)
                 }
             }
         }
@@ -222,7 +222,7 @@ internal fun SettingsSourcesBody(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (ndEnabled) colors.primaryContainer else colors.surfaceContainer)
+                            .background(if (ndEnabled) colors.primary else colors.surfaceContainer)
                             .clickable(
                                 role = Role.Switch,
                                 onClickLabel = if (ndEnabled) "Disable Navidrome" else "Enable Navidrome"
@@ -237,7 +237,7 @@ internal fun SettingsSourcesBody(
                         Text(
                             text = if (ndEnabled) "ENABLED" else "OFF",
                             style = typo.uiMicro,
-                            color = if (ndEnabled) colors.primary else colors.onSurfaceVariant
+                            color = if (ndEnabled) colors.onPrimary else colors.onSurfaceVariant
                         )
                     }
                 }
@@ -245,7 +245,7 @@ internal fun SettingsSourcesBody(
                 SettingsFieldBox(
                     value = ndUrl,
                     onValueChange = { ndUrl = it },
-                    placeholder = "Server URL (e.g. https://music.myhost.com)"
+                    placeholder = "Server URL (e.g. http://192.168.1.50:4533 or https://music.host)"
                 )
                 SettingsFieldBox(
                     value = ndUser,
@@ -257,6 +257,11 @@ internal fun SettingsSourcesBody(
                     onValueChange = { ndPass = it },
                     placeholder = "Password",
                     isPassword = true
+                )
+                Text(
+                    text = "Server password stays on this device only (excluded from cloud backup).",
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
                 )
 
                 if (!navidromeStatusMessage.isNullOrBlank()) {
@@ -369,6 +374,11 @@ internal fun SettingsSourcesBody(
                     placeholder = "Last.fm Session Key (optional)",
                     isPassword = true
                 )
+                Text(
+                    text = "Tokens and API secrets stay on this device only (excluded from cloud backup).",
+                    style = typo.body.copy(fontSize = 12.sp),
+                    color = colors.onSurfaceVariant
+                )
 
                 if (!scrobbleStatusMessage.isNullOrBlank()) {
                     val isErr = scrobbleStatusMessage.startsWith("Failed")
@@ -411,14 +421,14 @@ internal fun SettingsSourcesBody(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(colors.primaryContainer)
+                                .background(colors.primary)
                                 .clickable(role = Role.Button, onClickLabel = "Send $pendingScrobbleCount pending scrobbles") {
                                     onFlushScrobbles()
                                 }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Text("SEND ($pendingScrobbleCount)", style = typo.uiMicro, color = colors.primary)
+                            Text("SEND ($pendingScrobbleCount)", style = typo.uiMicro, color = colors.onPrimary)
                         }
                     }
                 }

@@ -1,5 +1,10 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,7 +49,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.AcousticsState
 import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -178,6 +189,7 @@ fun AcousticsScreen(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
+                        .kissaTactilePress(pressedScale = 0.90f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainer)
                         .clickable(onClick = onRefreshDevices),
@@ -469,10 +481,22 @@ fun AcousticsScreen(
 
             HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
 
-            // 5-Channel Vertical Studio Mixer Fader Bank
+            // 5-Channel Live Response Curve + Vertical Studio Mixer Fader Bank
             val minMb = acoustics.minBandLevelMb.toFloat()
             val maxMb = acoustics.maxBandLevelMb.toFloat()
             val spanMb = (maxMb - minMb).coerceAtLeast(1f)
+            val normalizedBands = acoustics.bandFrequenciesHz.indices.map { idx ->
+                val raw = acoustics.bandLevelsMb.getOrElse(idx) { 0 }
+                ((raw - minMb) / spanMb).coerceIn(0f, 1f)
+            }
+
+            EqResponseCurveBar(
+                normalizedBands = normalizedBands,
+                enabled = acoustics.eqEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+            )
 
             Row(
                 modifier = Modifier
@@ -543,6 +567,92 @@ fun AcousticsScreen(
     }
 }
 
+@Composable
+private fun EqResponseCurveBar(
+    normalizedBands: List<Float>,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val animatedPoints = normalizedBands.mapIndexed { idx, value ->
+        val animated by animateFloatAsState(
+            targetValue = value.coerceIn(0f, 1f),
+            animationSpec = spring(
+                dampingRatio = 0.84f,
+                stiffness = 440f
+            ),
+            label = "eqCurvePt$idx"
+        )
+        animated
+    }
+    val strokeColor by animateColorAsState(
+        targetValue = if (enabled) colors.primary else colors.outline,
+        animationSpec = tween(220),
+        label = "eqCurveStroke"
+    )
+
+    Canvas(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.surfaceContainer.copy(alpha = 0.6f))
+    ) {
+        if (animatedPoints.size < 2) return@Canvas
+        val padX = 24.dp.toPx()
+        val padY = 7.dp.toPx()
+        val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+        val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+        val midY = padY + usableH * 0.5f
+
+        drawLine(
+            color = colors.outlineVariant.copy(alpha = 0.7f),
+            start = Offset(padX, midY),
+            end = Offset(size.width - padX, midY),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+        )
+
+        val coords = animatedPoints.mapIndexed { i, v ->
+            val x = padX + (i / (animatedPoints.size - 1).toFloat()) * usableW
+            val y = (padY + usableH) - v * usableH
+            Offset(x, y)
+        }
+
+        val linePath = Path().apply {
+            moveTo(coords.first().x, coords.first().y)
+            for (i in 0 until coords.lastIndex) {
+                val p0 = coords[i]
+                val p1 = coords[i + 1]
+                val midX = (p0.x + p1.x) / 2f
+                cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+            }
+        }
+        val fillPath = Path().apply {
+            addPath(linePath)
+            lineTo(coords.last().x, size.height)
+            lineTo(coords.first().x, size.height)
+            close()
+        }
+
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(strokeColor.copy(alpha = 0.20f), Color.Transparent),
+                startY = 0f,
+                endY = size.height
+            )
+        )
+        drawPath(
+            path = linePath,
+            color = strokeColor,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        )
+        coords.forEach { pt ->
+            drawCircle(color = colors.surfaceContainerLowest, radius = 3.5.dp.toPx(), center = pt)
+            drawCircle(color = strokeColor, radius = 2.2.dp.toPx(), center = pt)
+        }
+    }
+}
+
 /**
  * Tactile vertical studio hardware fader with calibrated tick marks, recessed slot,
  * center 0 dB hairline, and milled ceramic fader cap with terracotta notch.
@@ -557,7 +667,16 @@ private fun VerticalChannelFader(
     val colors = LocalKissaColors.current
     val haptic = LocalHapticFeedback.current
     var lastDetent by remember { mutableFloatStateOf(fraction) }
-
+    var isDragging by remember { mutableStateOf(false) }
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = 460f
+        ),
+        label = "eqVertFader"
+    )
+    val displayFraction = if (isDragging) fraction.coerceIn(0f, 1f) else animatedFraction
     val activeColor = if (enabled) colors.primary else colors.outline
 
     Canvas(
@@ -572,15 +691,20 @@ private fun VerticalChannelFader(
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                detectVerticalDragGestures { change, _ ->
-                    change.consume()
-                    val frac = 1f - (change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
-                    if (kotlin.math.abs(frac - lastDetent) >= 0.08f) {
-                        lastDetent = frac
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                detectVerticalDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        val frac = 1f - (change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+                        if (kotlin.math.abs(frac - lastDetent) >= 0.08f) {
+                            lastDetent = frac
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onFractionChange(frac)
                     }
-                    onFractionChange(frac)
-                }
+                )
             }
     ) {
         val w = size.width
@@ -613,7 +737,7 @@ private fun VerticalChannelFader(
 
         // Active fill from center 0 dB mark to knob
         val midY = trackTop + trackLen * 0.5f
-        val knobY = trackBottom - (fraction.coerceIn(0f, 1f) * trackLen)
+        val knobY = trackBottom - (displayFraction * trackLen)
         val fillTop = minOf(midY, knobY)
         val fillH = kotlin.math.abs(knobY - midY)
         if (fillH > 0.5f) {
@@ -674,6 +798,16 @@ private fun HorizontalStudioFader(
     val colors = LocalKissaColors.current
     val haptic = LocalHapticFeedback.current
     var lastDetent by remember { mutableFloatStateOf(fraction) }
+    var isDragging by remember { mutableStateOf(false) }
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = 460f
+        ),
+        label = "eqHorizFader"
+    )
+    val displayFraction = if (isDragging) fraction.coerceIn(0f, 1f) else animatedFraction
     val activeColor = if (enabled) accentColor else colors.outline
 
     Canvas(
@@ -690,15 +824,20 @@ private fun HorizontalStudioFader(
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                    if (kotlin.math.abs(frac - lastDetent) >= 0.08f) {
-                        lastDetent = frac
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                detectHorizontalDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        if (kotlin.math.abs(frac - lastDetent) >= 0.08f) {
+                            lastDetent = frac
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onFractionChange(frac)
                     }
-                    onFractionChange(frac)
-                }
+                )
             }
     ) {
         val w = size.width
@@ -727,7 +866,7 @@ private fun HorizontalStudioFader(
             cornerRadius = CornerRadius(railH / 2f, railH / 2f)
         )
 
-        val knobX = padX + fraction.coerceIn(0f, 1f) * trackW
+        val knobX = padX + displayFraction * trackW
         drawRoundRect(
             color = activeColor,
             topLeft = Offset(padX, cy - railH / 2f),
@@ -776,21 +915,28 @@ private fun StudioStampToggle(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val bg by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.surfaceContainer,
+        animationSpec = tween(180),
+        label = "studioStampBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "studioStampFg"
+    )
     Box(
         modifier = Modifier
+            .kissaTactilePress(pressedScale = 0.94f)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (active) colors.primaryContainer else colors.surfaceContainer)
-            .then(
-                if (active) Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                else Modifier
-            )
+            .background(bg)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
             style = typo.uiMicro,
-            color = if (active) colors.primary else colors.onSurfaceVariant
+            color = fg
         )
     }
 }

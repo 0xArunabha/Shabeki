@@ -20,6 +20,7 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.BookCacheManager
+import com.kissa.player.data.source.BookDetailsResult
 import com.kissa.player.data.source.BookMergeEngine
 import com.kissa.player.data.source.BookSearchPage
 import com.kissa.player.data.source.BookSearchRequest
@@ -36,16 +37,18 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class KissaBooksCoordinator(
     private val appContext: Context,
@@ -79,12 +82,16 @@ internal class KissaBooksCoordinator(
     private var bookSearchJob: Job? = null
     private var bookDetailJob: Job? = null
     private var openReaderJob: Job? = null
+    private var audiobookLoadJob: Job? = null
     private var dictionaryJob: Job? = null
     private var lastSavedAudioProgressMs: Long = 0L
     private var lastSavedAudioChapterIdx: Int = -1
 
     private var rawSearchItems: MutableList<BookItem> = mutableListOf()
     private var nextPageBySource: MutableMap<String, Int?> = mutableMapOf()
+    private var errorsBySource: MutableMap<String, String?> = mutableMapOf()
+    private var lastRecoveryAttemptKey: String? = null
+    private val searchStateLock = Any()
 
     fun handleReadAloudPosition(bookId: String, pos: ReadingPosition) {
         uiState.update { state ->
@@ -129,14 +136,19 @@ internal class KissaBooksCoordinator(
         }
     }
 
-    fun refreshOfflineBookSet(books: List<BookItem> = savedBooks.value) {
-        val offIds = books.filter { bookCacheManager.isBookDownloadedOffline(it) }.mapTo(HashSet()) { it.id }
+    suspend fun refreshOfflineBookSet(books: List<BookItem> = savedBooks.value) {
+        val (offIds, cachedBytes) = withContext(Dispatchers.IO) {
+            val ids = books.filter { bookCacheManager.isBookDownloadedOffline(it) }.mapTo(HashSet()) { it.id }
+            val bytes = bookCacheManager.totalCachedBytes()
+            ids to bytes
+        }
         offlineBookIds.value = offIds
-        uiState.update { it.copy(cachedBooksBytes = bookCacheManager.totalCachedBytes()) }
+        uiState.update { it.copy(cachedBooksBytes = cachedBytes) }
     }
 
     fun refreshFeaturedBooks() {
         scope.launch {
+            launch { opdsProvider.warmUpFeeds() }
             uiState.update { it.copy(isLoadingFeaturedBooks = true) }
             coroutineScope {
                 val modernJob = async { modernBooksProvider.loadModernEssentials() }
@@ -162,12 +174,15 @@ internal class KissaBooksCoordinator(
         bookSearchJob?.cancel()
         if (query.trim().length >= 2) {
             bookSearchJob = scope.launch {
-                delay(480L)
+                delay(260L)
                 searchBooks()
             }
         } else {
-            rawSearchItems.clear()
-            nextPageBySource.clear()
+            synchronized(searchStateLock) {
+                rawSearchItems.clear()
+                nextPageBySource.clear()
+                errorsBySource.clear()
+            }
             uiState.update {
                 it.copy(
                     bookSearchResults = emptyList(),
@@ -199,39 +214,56 @@ internal class KissaBooksCoordinator(
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         bookSearchJob?.cancel()
-        rawSearchItems.clear()
-        nextPageBySource.clear()
 
         val activeFilter = uiState.value.bookSearchFilter
         val activeLanguage = uiState.value.bookSearchLanguage
+        val instantRequest = BookSearchRequest(
+            query = trimmed,
+            filter = activeFilter,
+            language = activeLanguage,
+            page = 1,
+            pageSize = 24
+        )
+        val savedMatches = savedBooks.value.filter { book ->
+            book.title.contains(trimmed, ignoreCase = true) ||
+                book.author.contains(trimmed, ignoreCase = true)
+        }
+        val instantCurated = modernBooksProvider.searchInstantMatches(instantRequest)
+        val instantSeed = (savedMatches + instantCurated.map(::hydrateWithSavedBook)).distinctBy { it.id }
+        val instantMerged = BookMergeEngine.mergeAndFilter(
+            items = instantSeed,
+            filter = activeFilter,
+            languageFilter = activeLanguage
+        )
+
+        synchronized(searchStateLock) {
+            rawSearchItems.clear()
+            rawSearchItems.addAll(instantSeed)
+            nextPageBySource.clear()
+            errorsBySource.clear()
+        }
+
+        val providers = selectProvidersForFilter(activeFilter)
         uiState.update {
             it.copy(
                 bookSearchQuery = query,
-                isSearchingBooks = true,
+                bookSearchResults = instantMerged,
+                isSearchingBooks = providers.isNotEmpty(),
                 isLoadingMoreBooks = false,
                 bookSearchHasMore = false,
                 bookSearchErrors = emptyList()
             )
         }
 
-        val providers = selectProvidersForFilter(activeFilter)
+        if (providers.isEmpty()) return
         bookSearchJob = scope.launch {
-            coroutineScope {
-                val pages = providers.map { provider ->
-                    async {
-                        provider.search(
-                            BookSearchRequest(
-                                query = trimmed,
-                                filter = activeFilter,
-                                language = activeLanguage,
-                                page = 1,
-                                pageSize = 24
-                            )
-                        )
-                    }
-                }.awaitAll()
-                applyFetchedPages(pages, append = false, filter = activeFilter, language = activeLanguage)
-            }
+            streamProviderSearchPages(
+                providerPages = providers.map { it to 1 },
+                query = trimmed,
+                filter = activeFilter,
+                language = activeLanguage,
+                isLoadMore = false
+            )
         }
     }
 
@@ -240,8 +272,11 @@ internal class KissaBooksCoordinator(
         if (trimmed.isEmpty() || uiState.value.isSearchingBooks || uiState.value.isLoadingMoreBooks) return
         val activeFilter = uiState.value.bookSearchFilter
         val activeLanguage = uiState.value.bookSearchLanguage
-        val providersWithMore = selectProvidersForFilter(activeFilter).filter { provider ->
-            (nextPageBySource[provider.sourceId] ?: 0) > 1
+        val providersWithMore = synchronized(searchStateLock) {
+            selectProvidersForFilter(activeFilter).mapNotNull { provider ->
+                val nextPage = nextPageBySource[provider.sourceId]?.takeIf { it > 1 }
+                nextPage?.let { provider to it }
+            }
         }
         if (providersWithMore.isEmpty()) {
             uiState.update { it.copy(bookSearchHasMore = false) }
@@ -250,63 +285,99 @@ internal class KissaBooksCoordinator(
 
         uiState.update { it.copy(isLoadingMoreBooks = true) }
         bookSearchJob = scope.launch {
-            coroutineScope {
-                val pages = providersWithMore.map { provider ->
-                    val nextPage = nextPageBySource[provider.sourceId] ?: 2
-                    async {
+            streamProviderSearchPages(
+                providerPages = providersWithMore,
+                query = trimmed,
+                filter = activeFilter,
+                language = activeLanguage,
+                isLoadMore = true
+            )
+        }
+    }
+
+    private suspend fun streamProviderSearchPages(
+        providerPages: List<Pair<BookSourceProvider, Int>>,
+        query: String,
+        filter: DostoyCatalogFilter,
+        language: BookLanguageFilter,
+        isLoadMore: Boolean
+    ) {
+        var remaining = providerPages.size
+        coroutineScope {
+            providerPages.forEach { (provider, pageNum) ->
+                launch {
+                    val page = try {
                         provider.search(
                             BookSearchRequest(
-                                query = trimmed,
-                                filter = activeFilter,
-                                language = activeLanguage,
-                                page = nextPage,
+                                query = query,
+                                filter = filter,
+                                language = language,
+                                page = pageNum,
                                 pageSize = 24
                             )
                         )
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (err: Throwable) {
+                        BookSearchPage(
+                            sourceId = provider.sourceId,
+                            sourceName = provider.sourceName,
+                            errorMessage = err.message
+                        )
                     }
-                }.awaitAll()
-                applyFetchedPages(pages, append = true, filter = activeFilter, language = activeLanguage)
+                    synchronized(searchStateLock) {
+                        remaining--
+                        applyFetchedPageLocked(
+                            page = page,
+                            isLoadMore = isLoadMore,
+                            filter = filter,
+                            language = language,
+                            allFinished = remaining <= 0
+                        )
+                    }
+                }
             }
         }
     }
 
-    private fun applyFetchedPages(
-        pages: List<BookSearchPage>,
-        append: Boolean,
+    private fun applyFetchedPageLocked(
+        page: BookSearchPage,
+        isLoadMore: Boolean,
         filter: DostoyCatalogFilter,
-        language: BookLanguageFilter
+        language: BookLanguageFilter,
+        allFinished: Boolean
     ) {
-        val freshItems = pages.flatMap { it.items }.map(::hydrateWithSavedBook)
-        if (append) {
-            val seenIds = rawSearchItems.mapTo(HashSet()) { it.id }
-            freshItems.forEach { item ->
-                if (seenIds.add(item.id)) rawSearchItems.add(item)
-            }
-        } else {
-            rawSearchItems = freshItems.toMutableList()
+        val freshItems = page.items.map(::hydrateWithSavedBook)
+        val seenIds = rawSearchItems.mapTo(HashSet()) { it.id }
+        freshItems.forEach { item ->
+            if (seenIds.add(item.id)) rawSearchItems.add(item)
         }
 
-        pages.forEach { p ->
-            nextPageBySource[p.sourceId] = if (p.hasMore) p.nextPage else null
-        }
+        nextPageBySource[page.sourceId] = if (page.hasMore) page.nextPage else null
+        errorsBySource[page.sourceId] = page.errorMessage?.takeIf(String::isNotBlank)
 
         val merged = BookMergeEngine.mergeAndFilter(
-            items = rawSearchItems,
+            items = rawSearchItems.toList(),
             filter = filter,
             languageFilter = language
         ).map(::hydrateWithSavedBook)
 
         val playable = merged.filter { it.hasInAppContent }
         val previews = merged.filter { !it.hasInAppContent }
-        val errors = pages.mapNotNull { it.errorMessage?.takeIf(String::isNotBlank) }.distinct()
+        val hasAnyResults = playable.isNotEmpty() || previews.isNotEmpty()
+        val errors = if (allFinished) {
+            errorsBySource.values.filterNotNull().distinct()
+        } else {
+            emptyList()
+        }
         val hasMore = nextPageBySource.values.any { it != null }
 
         uiState.update {
             it.copy(
                 bookSearchResults = playable,
                 modernSearchResults = previews,
-                isSearchingBooks = false,
-                isLoadingMoreBooks = false,
+                isSearchingBooks = if (allFinished || hasAnyResults) false else it.isSearchingBooks,
+                isLoadingMoreBooks = if (isLoadMore) !allFinished else false,
                 bookSearchHasMore = hasMore,
                 bookSearchErrors = errors
             )
@@ -337,30 +408,43 @@ internal class KissaBooksCoordinator(
 
     private fun hydrateWithSavedBook(book: BookItem): BookItem {
         val saved = savedBooks.value.firstOrNull { it.id == book.id } ?: return book
-        val withSaved = if (!saved.localFilePath.isNullOrBlank() || saved.chapters.isNotEmpty()) {
+        if (saved.mediaType != book.mediaType) return book
+        val sameArchive = book.archiveId == null || saved.archiveId == null || book.archiveId == saved.archiveId
+        if (!sameArchive) return book
+        val sameSource = book.sourceId.isBlank() || saved.sourceId.isBlank() || book.sourceId == saved.sourceId
+        if (!sameSource) return book
+
+        val mergedEditions = when {
+            book.editions.size >= saved.editions.size && book.editions.isNotEmpty() -> book.editions
+            saved.editions.isNotEmpty() -> saved.editions
+            else -> book.editions
+        }
+        return if (!saved.localFilePath.isNullOrBlank() || saved.chapters.isNotEmpty()) {
             saved.copy(
-                editions = if (saved.editions.isNotEmpty()) saved.editions else book.editions,
+                editions = mergedEditions,
                 sourceId = saved.sourceId.ifBlank { book.sourceId },
                 sourceName = saved.sourceName.ifBlank { book.sourceName }
             )
         } else {
-            book
+            book.copy(editions = mergedEditions)
         }
-        return withSaved
     }
 
     fun openBookDetail(book: BookItem) {
         bookDetailJob?.cancel()
         val hydrated = hydrateWithSavedBook(book)
         val provider = resolveProviderForBook(hydrated)
-        val needsArchiveDetails = hydrated.archiveId != null && (
+        val hasArchiveRef = hydrated.archiveId != null ||
+            hydrated.id.startsWith("ab_") ||
+            hydrated.id.startsWith("eb_")
+        val needsArchiveDetails = hasArchiveRef && (
             (hydrated.mediaType == BookMediaType.AUDIOBOOK && hydrated.chapters.isEmpty()) ||
                 (hydrated.mediaType == BookMediaType.EBOOK && hydrated.downloadUrl.isNullOrBlank() && hydrated.localFilePath.isNullOrBlank())
             )
-        val needsLibriVoxDetails = hydrated.sourceId == LibriVoxProvider.SOURCE_ID &&
+        val needsLibriVoxDetails = (hydrated.sourceId == LibriVoxProvider.SOURCE_ID || (hydrated.sourceId.isBlank() && hydrated.id.startsWith("lv_"))) &&
             hydrated.mediaType == BookMediaType.AUDIOBOOK &&
             hydrated.chapters.isEmpty()
-        val needsModernDetails = hydrated.archiveId == null &&
+        val needsModernDetails = !hasArchiveRef &&
             ModernBooksProvider.extractWorkKey(hydrated.externalUrl) != null &&
             hydrated.description.length < 180
         val needsDetails = needsArchiveDetails || needsLibriVoxDetails || needsModernDetails
@@ -373,17 +457,19 @@ internal class KissaBooksCoordinator(
         }
         if (needsDetails && provider != null) {
             bookDetailJob = scope.launch {
-                val res = provider.loadDetails(hydrated)
+                val res = resolveBookDetailsWithFallback(hydrated)
+                val updatedEditions = syncLoadedBookIntoEditions(hydrated.editions, res.book)
                 val mergedBack = res.book.copy(
-                    editions = if (hydrated.editions.isNotEmpty() && res.book.editions.size <= hydrated.editions.size) {
-                        hydrated.editions
-                    } else {
-                        res.book.editions
-                    }
+                    editions = if (updatedEditions.isNotEmpty()) updatedEditions else res.book.editions
                 )
                 uiState.update { state ->
                     val errBanner = if (res.errorMessage != null && state.statusBanner == null) res.errorMessage else state.statusBanner
-                    if (state.selectedBookForDetail?.id == book.id) {
+                    val curDetail = state.selectedBookForDetail
+                    val sameDetail = curDetail != null &&
+                        curDetail.id == hydrated.id &&
+                        curDetail.mediaType == hydrated.mediaType &&
+                        curDetail.sourceId == hydrated.sourceId
+                    if (sameDetail) {
                         state.copy(
                             selectedBookForDetail = mergedBack,
                             isLoadingBookForDetail = false,
@@ -402,13 +488,46 @@ internal class KissaBooksCoordinator(
         openBookDetail(updated)
     }
 
-    private fun resolveProviderForBook(book: BookItem): BookSourceProvider? = when {
-        book.sourceId == LibriVoxProvider.SOURCE_ID || book.id.startsWith("lv_") -> librivoxProvider
-        book.archiveId != null -> archiveBooksProvider
-        book.sourceId == GutendexProvider.SOURCE_ID || book.id.startsWith("gut_") -> gutendexProvider
-        book.sourceId == OpdsBooksProvider.SOURCE_ID || book.id.startsWith("opds_") -> opdsProvider
-        book.sourceId == ModernBooksProvider.SOURCE_ID || book.id.startsWith("ol_") -> modernBooksProvider
-        else -> null
+    private fun resolveProviderForBook(book: BookItem): BookSourceProvider? = when (book.sourceId) {
+        LibriVoxProvider.SOURCE_ID -> librivoxProvider
+        ArchiveBooksProvider.SOURCE_ID -> archiveBooksProvider
+        GutendexProvider.SOURCE_ID -> gutendexProvider
+        OpdsBooksProvider.SOURCE_ID -> opdsProvider
+        ModernBooksProvider.SOURCE_ID -> modernBooksProvider
+        else -> when {
+            book.id.startsWith("lv_") -> librivoxProvider
+            book.archiveId != null || book.id.startsWith("ab_") || book.id.startsWith("eb_") -> archiveBooksProvider
+            book.id.startsWith("gut_") -> gutendexProvider
+            book.id.startsWith("opds_") -> opdsProvider
+            book.id.startsWith("ol_") -> modernBooksProvider
+            else -> null
+        }
+    }
+
+    private fun syncLoadedBookIntoEditions(
+        existingEditions: List<BookEdition>,
+        loaded: BookItem
+    ): List<BookEdition> {
+        if (existingEditions.isEmpty()) return loaded.editions
+        return existingEditions.map { ed ->
+            val matches = (ed.bookId.isNotBlank() && ed.bookId == loaded.id) ||
+                (ed.mediaType == loaded.mediaType &&
+                    ed.sourceId == loaded.sourceId &&
+                    (ed.archiveId == null || ed.archiveId == loaded.archiveId))
+            if (matches) {
+                ed.copy(
+                    downloadUrl = loaded.downloadUrl ?: ed.downloadUrl,
+                    description = loaded.description.ifBlank { ed.description },
+                    coverUri = loaded.coverUri ?: ed.coverUri,
+                    chapterCount = loaded.chapterCount.coerceAtLeast(loaded.chapters.size).coerceAtLeast(ed.chapterCount),
+                    totalDurationMs = if (loaded.totalDurationMs > 0L) loaded.totalDurationMs else ed.totalDurationMs,
+                    narrator = loaded.narrator.ifBlank { ed.narrator },
+                    chapters = if (loaded.chapters.isNotEmpty()) loaded.chapters else ed.chapters
+                )
+            } else {
+                ed
+            }
+        }
     }
 
     fun dismissBookDetail() {
@@ -495,21 +614,54 @@ internal class KissaBooksCoordinator(
         }
     }
 
+    private suspend fun resolveBookDetailsWithFallback(book: BookItem): BookDetailsResult {
+        val primary = resolveProviderForBook(book) ?: return BookDetailsResult(book)
+        val first = primary.loadDetails(book)
+        if (book.mediaType == BookMediaType.AUDIOBOOK && first.book.chapters.isEmpty()) {
+            val hasArchive = book.archiveId != null || book.id.startsWith("ab_")
+            if (primary !== archiveBooksProvider && hasArchive) {
+                val fallback = archiveBooksProvider.loadDetails(first.book.copy(sourceId = ArchiveBooksProvider.SOURCE_ID))
+                if (fallback.book.chapters.isNotEmpty()) {
+                    return fallback.copy(
+                        book = fallback.book.copy(
+                            id = book.id,
+                            sourceId = book.sourceId.ifBlank { ArchiveBooksProvider.SOURCE_ID },
+                            sourceName = book.sourceName.ifBlank { ArchiveBooksProvider.SOURCE_NAME },
+                            editions = book.editions.ifEmpty { fallback.book.editions }
+                        )
+                    )
+                }
+            }
+            if (primary !== librivoxProvider &&
+                first.book.externalUrl?.contains("librivox.org/rss/", ignoreCase = true) == true
+            ) {
+                val fallback = librivoxProvider.loadDetails(first.book)
+                if (fallback.book.chapters.isNotEmpty()) {
+                    return fallback.copy(
+                        book = fallback.book.copy(editions = book.editions.ifEmpty { fallback.book.editions })
+                    )
+                }
+            }
+        }
+        return first
+    }
+
     private suspend fun resolveBookIfNeeded(book: BookItem): BookItem {
-        val provider = resolveProviderForBook(book) ?: return book
         val needs = (book.mediaType == BookMediaType.AUDIOBOOK && book.chapters.isEmpty()) ||
             (book.mediaType == BookMediaType.EBOOK && book.downloadUrl.isNullOrBlank() && book.localFilePath.isNullOrBlank())
-        return if (needs) provider.loadDetails(book).book else book
+        return if (needs) resolveBookDetailsWithFallback(book).book else book
     }
 
     fun clearBookCache() {
-        bookCacheManager.clearAllCachedBooks()
-        offlineBookIds.value = emptySet()
-        uiState.update {
-            it.copy(
-                cachedBooksBytes = 0L,
-                statusBanner = "Cleared all offline books and audiobook chapters"
-            )
+        scope.launch {
+            bookCacheManager.clearAllCachedBooks()
+            offlineBookIds.value = emptySet()
+            uiState.update {
+                it.copy(
+                    cachedBooksBytes = 0L,
+                    statusBanner = "Cleared all offline books and audiobook chapters"
+                )
+            }
         }
     }
 
@@ -945,12 +1097,19 @@ internal class KissaBooksCoordinator(
             )
         }
 
-        scope.launch {
-            val resolved = resolveBookIfNeeded(book)
+        audiobookLoadJob?.cancel()
+        audiobookLoadJob = scope.launch {
+            val detailResult = if (book.chapters.isEmpty()) {
+                resolveBookDetailsWithFallback(book)
+            } else {
+                BookDetailsResult(book)
+            }
+            val resolved = detailResult.book
 
             if (resolved.chapters.isEmpty()) {
+                val detailMsg = detailResult.errorMessage?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                 uiState.update {
-                    it.copy(statusBanner = "No playable audio chapters found for '${resolved.title}'")
+                    it.copy(statusBanner = "No playable audio chapters found for '${resolved.title}'$detailMsg")
                 }
                 return@launch
             }
@@ -1023,6 +1182,50 @@ internal class KissaBooksCoordinator(
     fun selectAudiobookChapter(chapterIndex: Int) {
         val book = uiState.value.activeAudiobook ?: return
         listenToAudiobook(book = book, chapterIndex = chapterIndex, positionMs = 0L, openDeckAfter = true)
+    }
+
+    fun tryRecoverAudiobookPlayback(failedTrack: Track, originalError: String): Boolean {
+        if (failedTrack.sourceType != SourceType.AUDIOBOOK) return false
+        val book = uiState.value.activeAudiobook ?: return false
+        if (failedTrack.catalogNumber != book.id) return false
+        val hasArchiveRef = book.archiveId != null || book.id.startsWith("ab_") || book.id.startsWith("lv_")
+        if (!hasArchiveRef) return false
+        val chIdx = extractChapterIndex(failedTrack, book)
+        val attemptKey = "${book.id}:$chIdx"
+        if (lastRecoveryAttemptKey == attemptKey) return false
+        lastRecoveryAttemptKey = attemptKey
+
+        scope.launch {
+            val refreshed = resolveBookDetailsWithFallback(book.copy(chapters = emptyList())).book
+            val repaired = if (refreshed.chapters.isNotEmpty() &&
+                refreshed.chapters.getOrNull(chIdx)?.streamUrl != book.chapters.getOrNull(chIdx)?.streamUrl
+            ) {
+                refreshed
+            } else {
+                val archiveId = book.archiveId ?: book.id.removePrefix("ab_").takeIf { book.id.startsWith("ab_") }
+                if (archiveId != null) {
+                    val rewritten = book.chapters.map { ch ->
+                        val fallbackUrl = ArchiveBooksProvider.canonicalPermalinkUrl(archiveId, ch.streamUrl)
+                        if (fallbackUrl != null) ch.copy(streamUrl = fallbackUrl) else ch
+                    }
+                    book.copy(chapters = rewritten, downloadUrl = rewritten.firstOrNull()?.streamUrl ?: book.downloadUrl)
+                } else {
+                    book
+                }
+            }
+            if (repaired.chapters != book.chapters && repaired.chapters.isNotEmpty()) {
+                controller.clearPlaybackError()
+                listenToAudiobook(
+                    book = repaired,
+                    chapterIndex = chIdx,
+                    positionMs = playbackPositionMs.value,
+                    openDeckAfter = uiState.value.isAudiobookDeckExpanded
+                )
+            } else {
+                uiState.update { it.copy(statusBanner = originalError) }
+            }
+        }
+        return true
     }
 
     private fun extractChapterIndex(track: Track, book: BookItem): Int {

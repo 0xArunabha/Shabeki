@@ -118,8 +118,8 @@ fun LogbookScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(colors.primaryContainer.copy(alpha = 0.7f))
-                            .border(1.dp, colors.primary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainerLow)
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                             .clickable { onOpenMonthlyLedger() }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -127,7 +127,7 @@ fun LogbookScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Outlined.Insights, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
-                            Text("Open Monthly Ledger & Share Card", style = typo.bodyMedium, color = colors.onPrimaryContainer)
+                            Text("Open Monthly Ledger & Share Card", style = typo.bodyMedium, color = colors.onSurface)
                         }
                         Text("VIEW", style = typo.uiMicro, color = colors.primary)
                     }

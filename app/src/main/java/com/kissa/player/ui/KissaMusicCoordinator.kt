@@ -53,6 +53,11 @@ internal class KissaMusicCoordinator(
     private var lastLoggedTrackId: String? = null
     private var lastScrobbledTrackId: String? = null
     private var ytmSearchJob: Job? = null
+    private var activeTrackJob: Job? = null
+    private var lastYtmQuery: String? = null
+    private var lastArchiveQueryKey: String? = null
+    private var lastRadioQuery: String? = null
+    private var lastNavidromeQuery: String? = null
 
     @Volatile
     var hasCustomSessionLoaded: Boolean = false
@@ -165,26 +170,35 @@ internal class KissaMusicCoordinator(
     fun updateDiscoverQuery(query: String) {
         uiState.update { it.copy(discoverQuery = query) }
         ytmSearchJob?.cancel()
-        if (query.trim().length >= 2) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
             ytmSearchJob = scope.launch {
-                delay(420L)
+                delay(240L)
                 searchYouTubeMusic(query)
             }
         } else {
-            uiState.update {
-                it.copy(
-                    ytmResults = emptyList(),
-                    archiveOrgResults = emptyList(),
-                    radioBrowserResults = emptyList(),
-                    navidromeResults = emptyList(),
-                    isSearchingYtm = false,
-                    isSearchingArchiveOrg = false,
-                    isSearchingRadio = false,
-                    isSearchingNavidrome = false,
-                    radioSearchError = null,
-                    navidromeError = null
-                )
+            val activeTab = uiState.value.searchSourceTab
+            uiState.update { reduceShortDiscoverQuery(it) }
+            if (trimmed.isEmpty()) {
+                when (activeTab) {
+                    SearchCatalogSource.RADIO -> if (uiState.value.radioBrowserResults.isEmpty()) loadTopRadioBrowser()
+                    SearchCatalogSource.NAVIDROME -> if (uiState.value.navidromeResults.isEmpty()) searchYouTubeMusic("")
+                    else -> Unit
+                }
             }
+        }
+    }
+
+    fun setSearchSourceTab(source: SearchCatalogSource) {
+        uiState.update { it.copy(searchSourceTab = source) }
+        val query = uiState.value.discoverQuery
+        val trimmed = query.trim()
+        if (source == SearchCatalogSource.RADIO && trimmed.isEmpty() && uiState.value.radioBrowserResults.isEmpty()) {
+            loadTopRadioBrowser()
+        } else if (source == SearchCatalogSource.NAVIDROME && trimmed.isEmpty() && uiState.value.navidromeResults.isEmpty()) {
+            searchYouTubeMusic("")
+        } else if (trimmed.length >= 2) {
+            searchYouTubeMusic(query)
         }
     }
 
@@ -210,49 +224,88 @@ internal class KissaMusicCoordinator(
             return
         }
         ytmSearchJob?.cancel()
-        val runYtm = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.YTM
-        val runArchive = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.ARCHIVE_ORG
-        val runRadio = tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.RADIO
-        val ndCfg = uiState.value.navidromeConfig
-        val runNavidrome = (tab == SearchCatalogSource.NAVIDROME) ||
-            (tab == SearchCatalogSource.ALL && ndCfg.enabled && ndCfg.isConfigured)
+        val queryKey = trimmed.lowercase(java.util.Locale.ROOT)
+        val archiveMaxItems = if (tab == SearchCatalogSource.ARCHIVE_ORG) 8 else 4
+        val archiveKey = "$queryKey:$archiveMaxItems"
+        val deepArchiveKey = "$queryKey:8"
+
+        val stateSnapshot = uiState.value
+        val needYtm = (tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.YTM) &&
+            !(lastYtmQuery == queryKey && stateSnapshot.ytmResults.isNotEmpty())
+        val needArchive = (tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.ARCHIVE_ORG) &&
+            !((lastArchiveQueryKey == archiveKey || (archiveMaxItems == 4 && lastArchiveQueryKey == deepArchiveKey)) &&
+                stateSnapshot.archiveOrgResults.isNotEmpty())
+        val needRadio = (tab == SearchCatalogSource.ALL || tab == SearchCatalogSource.RADIO) &&
+            !(lastRadioQuery == queryKey && (stateSnapshot.radioBrowserResults.isNotEmpty() || stateSnapshot.radioSearchError == null))
+        val ndCfg = stateSnapshot.navidromeConfig
+        val needNavidrome = ((tab == SearchCatalogSource.NAVIDROME) ||
+            (tab == SearchCatalogSource.ALL && ndCfg.enabled && ndCfg.isConfigured)) &&
+            !(lastNavidromeQuery == queryKey && (stateSnapshot.navidromeResults.isNotEmpty() || stateSnapshot.navidromeError == null))
 
         uiState.update {
             it.copy(
                 discoverQuery = query,
-                isSearchingYtm = runYtm,
-                isSearchingArchiveOrg = runArchive,
-                isSearchingRadio = runRadio,
-                isSearchingNavidrome = runNavidrome,
-                radioSearchError = if (runRadio) null else it.radioSearchError,
-                navidromeError = if (runNavidrome) null else it.navidromeError
+                isSearchingYtm = needYtm,
+                isSearchingArchiveOrg = needArchive,
+                isSearchingRadio = needRadio,
+                isSearchingNavidrome = needNavidrome,
+                radioSearchError = if (needRadio) null else it.radioSearchError,
+                navidromeError = if (needNavidrome) null else it.navidromeError
             )
         }
+        if (!needYtm && !needArchive && !needRadio && !needNavidrome) return
+
+        // Launch each source independently so YTM renders immediately (~250-500ms)
+        // without blocking on slower Archive.org, Radio Browser, or Navidrome lookups.
         ytmSearchJob = scope.launch {
-            coroutineScope {
-                val ytmJob = if (runYtm) async { repository.ytmProvider.search(trimmed) } else null
-                val iaJob = if (runArchive) async { repository.archiveOrgProvider.search(trimmed) } else null
-                val rbJob = if (runRadio) async { radioBrowserProvider.searchWithResult(trimmed) } else null
-                val ndJob = if (runNavidrome) async { navidromeProvider.searchWithResult(trimmed) } else null
-
-                val ytmList = ytmJob?.await() ?: uiState.value.ytmResults
-                val iaList = iaJob?.await() ?: uiState.value.archiveOrgResults
-                val rbRes: RadioSearchResult? = rbJob?.await()
-                val ndRes: NavidromeSearchResult? = ndJob?.await()
-
-                uiState.update {
-                    it.copy(
-                        ytmResults = ytmList,
-                        archiveOrgResults = iaList,
-                        radioBrowserResults = rbRes?.tracks ?: it.radioBrowserResults,
-                        navidromeResults = ndRes?.tracks ?: it.navidromeResults,
-                        isSearchingYtm = false,
-                        isSearchingArchiveOrg = false,
-                        isSearchingRadio = false,
-                        isSearchingNavidrome = false,
-                        radioSearchError = if (runRadio) rbRes?.errorMessage else it.radioSearchError,
-                        navidromeError = if (runNavidrome) ndRes?.errorMessage else it.navidromeError
-                    )
+            if (needYtm) {
+                launch {
+                    val ytmList = repository.ytmProvider.search(trimmed)
+                    if (ytmList.isNotEmpty()) lastYtmQuery = queryKey
+                    uiState.update {
+                        it.copy(
+                            ytmResults = ytmList,
+                            isSearchingYtm = false
+                        )
+                    }
+                }
+            }
+            if (needArchive) {
+                launch {
+                    val iaList = repository.archiveOrgProvider.search(trimmed, maxItems = archiveMaxItems)
+                    if (iaList.isNotEmpty()) lastArchiveQueryKey = archiveKey
+                    uiState.update {
+                        it.copy(
+                            archiveOrgResults = iaList,
+                            isSearchingArchiveOrg = false
+                        )
+                    }
+                }
+            }
+            if (needRadio) {
+                launch {
+                    val rbRes = radioBrowserProvider.searchWithResult(trimmed)
+                    if (rbRes.errorMessage == null) lastRadioQuery = queryKey
+                    uiState.update {
+                        it.copy(
+                            radioBrowserResults = rbRes.tracks,
+                            isSearchingRadio = false,
+                            radioSearchError = rbRes.errorMessage
+                        )
+                    }
+                }
+            }
+            if (needNavidrome) {
+                launch {
+                    val ndRes = navidromeProvider.searchWithResult(trimmed)
+                    if (ndRes.errorMessage == null) lastNavidromeQuery = queryKey
+                    uiState.update {
+                        it.copy(
+                            navidromeResults = ndRes.tracks,
+                            isSearchingNavidrome = false,
+                            navidromeError = ndRes.errorMessage
+                        )
+                    }
                 }
             }
         }
@@ -619,8 +672,10 @@ internal class KissaMusicCoordinator(
             }
         }
 
-        scope.launch {
+        activeTrackJob?.cancel()
+        activeTrackJob = scope.launch {
             val seed = repository.extractAlbumSeedColor(track)
+            if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
                 it.copy(
                     albumSeedColor = seed,
@@ -630,6 +685,7 @@ internal class KissaMusicCoordinator(
             }
 
             repository.readTechnicalTelemetry(track)?.let { tech ->
+                if (playback.value.currentTrack?.id != track.id) return@launch
                 controller.updateCurrentTrackCodec(tech)
                 val parsedSr = Regex("""(\d+(?:\.\d+)?)\s*KHZ""", RegexOption.IGNORE_CASE)
                     .find(tech)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { (it * 1000).toInt() }
@@ -640,6 +696,7 @@ internal class KissaMusicCoordinator(
             }
 
             val loadedLyrics = lyricsRepository.getLyricsResultForTrack(track)
+            if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
                 it.copy(
                     lyrics = loadedLyrics.lines,
@@ -649,8 +706,10 @@ internal class KissaMusicCoordinator(
                 )
             }
         }
+    }
 
-        if (playback.value.isPlaying && lastLoggedTrackId != track.id) {
+    fun logTrackPlayIfNeeded(track: Track) {
+        if (lastLoggedTrackId != track.id) {
             lastLoggedTrackId = track.id
             scope.launch {
                 repository.logListeningSession(track, track.durationMs)
@@ -689,6 +748,24 @@ internal class KissaMusicCoordinator(
                     }
                 )
             }
+        }
+    }
+
+    companion object {
+        internal fun reduceShortDiscoverQuery(state: KissaUiState): KissaUiState {
+            val activeTab = state.searchSourceTab
+            return state.copy(
+                ytmResults = emptyList(),
+                archiveOrgResults = emptyList(),
+                radioBrowserResults = if (activeTab == SearchCatalogSource.RADIO) state.radioBrowserResults else emptyList(),
+                navidromeResults = if (activeTab == SearchCatalogSource.NAVIDROME) state.navidromeResults else emptyList(),
+                isSearchingYtm = false,
+                isSearchingArchiveOrg = false,
+                isSearchingRadio = false,
+                isSearchingNavidrome = false,
+                radioSearchError = if (activeTab == SearchCatalogSource.RADIO) state.radioSearchError else null,
+                navidromeError = if (activeTab == SearchCatalogSource.NAVIDROME) state.navidromeError else null
+            )
         }
     }
 }

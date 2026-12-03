@@ -132,6 +132,7 @@ fun KissaLedgerDivider(modifier: Modifier = Modifier) {
 @Composable
 fun KissaTrackOverflowMenu(
     isFavorite: Boolean,
+    modifier: Modifier = Modifier,
     onToggleFavorite: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
@@ -142,8 +143,7 @@ fun KissaTrackOverflowMenu(
     removeLabel: String? = null,
     onRemove: (() -> Unit)? = null,
     offlineActionLabel: String? = null,
-    onToggleOffline: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onToggleOffline: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current

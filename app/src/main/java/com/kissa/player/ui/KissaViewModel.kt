@@ -43,6 +43,7 @@ import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReporter
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.PlaylistShareCodec
@@ -233,9 +234,6 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         controller.connect()
         acousticsEngine.refreshOutputDevice()
 
-        controller.onTrackStarted = { track ->
-            musicCoordinator.onActiveTrackChanged(track)
-        }
         readAloudEngine.onPositionUpdated = { bookId, pos ->
             booksCoordinator.handleReadAloudPosition(bookId, pos)
         }
@@ -244,10 +242,19 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 radioStations = LosslessRadioProvider.BUILTIN_STATIONS,
                 isLoadingFeaturedHiRes = true,
-                streamCacheUsedBytes = container.currentStreamCacheUsedBytes(),
-                streamCacheLimitMb = container.currentStreamCacheLimitMb,
-                crashReportSummary = CrashReporter.readLastCrashReport(application)
+                streamCacheLimitMb = container.currentStreamCacheLimitMb
             )
+        }
+
+        viewModelScope.launch {
+            val usedBytes = container.currentStreamCacheUsedBytes()
+            val summary = CrashReporter.readLastCrashReportAsync(application)
+            _uiState.update {
+                it.copy(
+                    streamCacheUsedBytes = usedBytes,
+                    crashReportSummary = summary
+                )
+            }
         }
 
         viewModelScope.launch {
@@ -283,10 +290,28 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             playback
+                .map { snap -> snap.currentTrack?.takeIf { snap.isPlaying } }
+                .distinctUntilChangedBy { it?.id }
+                .collect { playingTrack ->
+                    if (playingTrack != null) {
+                        musicCoordinator.logTrackPlayIfNeeded(playingTrack)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            playback
                 .distinctUntilChangedBy { it.playbackError }
                 .collect { snap ->
-                    if (!snap.playbackError.isNullOrBlank()) {
-                        _uiState.update { it.copy(statusBanner = snap.playbackError) }
+                    val err = snap.playbackError
+                    if (!err.isNullOrBlank()) {
+                        val failedTrack = snap.currentTrack
+                        val recovering = failedTrack?.let {
+                            booksCoordinator.tryRecoverAudiobookPlayback(it, err)
+                        } == true
+                        if (!recovering) {
+                            _uiState.update { it.copy(statusBanner = err) }
+                        }
                     }
                 }
         }
@@ -540,14 +565,19 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun openPlatter() = settingsCoordinator.openPlatter()
     fun closePlatter() = settingsCoordinator.closePlatter()
     fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
-        _uiState.update {
-            it.copy(
-                crashReportSummary = CrashReporter.readLastCrashReport(getApplication()),
-                streamCacheUsedBytes = container.currentStreamCacheUsedBytes(),
-                cachedBooksBytes = container.bookCacheManager.totalCachedBytes()
-            )
-        }
         settingsCoordinator.openSettings(section)
+        viewModelScope.launch {
+            val summary = CrashReporter.readLastCrashReportAsync(getApplication())
+            val streamBytes = container.currentStreamCacheUsedBytes()
+            val bookBytes = container.bookCacheManager.totalCachedBytes()
+            _uiState.update {
+                it.copy(
+                    crashReportSummary = summary,
+                    streamCacheUsedBytes = streamBytes,
+                    cachedBooksBytes = bookBytes
+                )
+            }
+        }
     }
     fun closeSettings() = settingsCoordinator.closeSettings()
     fun setSettingsSection(section: SettingsSection) = settingsCoordinator.setSettingsSection(section)
@@ -581,14 +611,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSearchSourceTab(source: SearchCatalogSource) {
-        _uiState.update { it.copy(searchSourceTab = source) }
-        if (source == SearchCatalogSource.RADIO && _uiState.value.discoverQuery.isBlank() && _uiState.value.radioBrowserResults.isEmpty()) {
-            musicCoordinator.loadTopRadioBrowser()
-        } else if (source == SearchCatalogSource.NAVIDROME && _uiState.value.discoverQuery.isBlank() && _uiState.value.navidromeResults.isEmpty()) {
-            musicCoordinator.searchYouTubeMusic("")
-        } else if (_uiState.value.discoverQuery.trim().length >= 2) {
-            musicCoordinator.searchYouTubeMusic(_uiState.value.discoverQuery)
-        }
+        musicCoordinator.setSearchSourceTab(source)
     }
 
     // ── Music Playback, Search, Playlists & Caching ─────────────
@@ -690,10 +713,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { showStatusMessage("No app available to share image") }
     }
     fun setStreamCacheLimitMb(limitMb: Int) {
-        val clamped = limitMb.coerceIn(64, 4096)
-        settingsCoordinator.setStreamCacheLimitMb(clamped)
+        val normalized = CacheLimitPolicy.normalizeLimitMb(limitMb)
+        settingsCoordinator.setStreamCacheLimitMb(normalized)
         viewModelScope.launch {
-            container.enforceUnifiedCacheLimit(clamped)
+            container.enforceUnifiedCacheLimit(normalized)
             val booksList = repository.savedBooksFlow.first()
             booksCoordinator.refreshOfflineBookSet(booksList)
             _uiState.update {
@@ -723,50 +746,60 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearStreamCache() {
-        container.clearStreamCache()
-        _uiState.update {
-            it.copy(
-                streamCacheUsedBytes = 0L,
-                statusBanner = "Cleared stream buffer cache"
-            )
+        viewModelScope.launch {
+            container.clearStreamCache()
+            _uiState.update {
+                it.copy(
+                    streamCacheUsedBytes = 0L,
+                    statusBanner = "Cleared stream buffer cache"
+                )
+            }
         }
     }
 
     fun refreshCrashReportSummary() {
-        val summary = CrashReporter.readLastCrashReport(getApplication())
-        _uiState.update { it.copy(crashReportSummary = summary) }
+        viewModelScope.launch {
+            val summary = CrashReporter.readLastCrashReportAsync(getApplication())
+            _uiState.update { it.copy(crashReportSummary = summary) }
+        }
     }
 
     fun shareLastCrashReport(context: Context) {
-        CrashReporter.buildShareIntent(context)
-            .onSuccess { intent ->
-                runCatching { context.startActivity(intent) }
-                    .onFailure { showStatusMessage("No app available to share crash report") }
-            }
-            .onFailure { err ->
-                showStatusMessage(err.message ?: "No crash report recorded")
-            }
+        viewModelScope.launch {
+            CrashReporter.buildShareIntentAsync(context)
+                .onSuccess { intent ->
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { showStatusMessage("No app available to share crash report") }
+                }
+                .onFailure { err ->
+                    showStatusMessage(err.message ?: "No crash report recorded")
+                }
+        }
     }
 
     fun clearLastCrashReport(context: Context) {
-        CrashReporter.clearLastCrashReport(context)
-        _uiState.update {
-            it.copy(
-                crashReportSummary = null,
-                statusBanner = "Cleared saved crash report"
-            )
+        viewModelScope.launch {
+            CrashReporter.clearLastCrashReportAsync(context)
+            _uiState.update {
+                it.copy(
+                    crashReportSummary = null,
+                    statusBanner = "Cleared saved crash report"
+                )
+            }
         }
     }
 
     fun sharePlaylist(context: Context, playlist: KissaPlaylist) {
-        PlaylistShareCodec.buildShareIntent(context, playlist)
-            .onSuccess { intent ->
-                runCatching { context.startActivity(intent) }
-                    .onFailure { showStatusMessage("No app available to share playlist file") }
-            }
-            .onFailure { err ->
-                showStatusMessage("Share failed: ${err.message ?: "error"}")
-            }
+        viewModelScope.launch {
+            PlaylistShareCodec.buildShareIntentAsync(context, playlist)
+                .onSuccess { intent ->
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { showStatusMessage("No app available to share playlist file") }
+                }
+                .onFailure { err ->
+                    showStatusMessage("Share failed: ${err.message ?: "error"}")
+                }
+        }
     }
 
     fun importPlaylistJson(rawJson: String) {

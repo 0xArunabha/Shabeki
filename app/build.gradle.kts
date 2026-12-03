@@ -71,6 +71,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 base {
     archivesName.set("shabeki-v${android.defaultConfig.versionName}")
 }

@@ -46,7 +46,7 @@ class GutendexProvider(
         val langParam = gutendexLanguageParam(request.language)
         val url = "https://gutendex.com/books?search=$encoded$langParam&page=$page"
 
-        val res = executePoliteHttpGet(httpClient, url, sourceName)
+        val res = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L)
         val body = res.getOrNull()
         if (body == null) {
             return@withContext BookSearchPage(
@@ -141,6 +141,27 @@ class GutendexProvider(
                 )
                 if (epubUrl == null && txtUrl == null) continue
 
+                val summaryArr = obj.optJSONArray("summaries")
+                val rawSummary = summaryArr?.optString(0)?.takeIf { it.isNotBlank() }
+                val subjects = buildList {
+                    val subjArr = obj.optJSONArray("subjects")
+                    if (subjArr != null) {
+                        for (s in 0 until minOf(subjArr.length(), 4)) {
+                            val sub = subjArr.optString(s).trim()
+                            if (sub.isNotBlank()) add(sub)
+                        }
+                    }
+                }
+                val fallbackFmt = if (epubUrl != null) "EPUB" else "TXT"
+                val rawDesc = rawSummary ?: if (subjects.isNotEmpty()) {
+                    "Project Gutenberg edition ($fallbackFmt). Subjects: ${subjects.joinToString(" · ")}."
+                } else {
+                    "Free public-domain Project Gutenberg edition ($fallbackFmt)."
+                }
+                val cleanDesc = ArchiveBooksProvider.cleanDescription(rawDesc)
+                val bookId = "gut_$idNum"
+                val extUrl = "https://www.gutenberg.org/ebooks/$idNum"
+
                 val editions = buildList {
                     if (epubUrl != null) {
                         add(
@@ -151,8 +172,12 @@ class GutendexProvider(
                                 mediaType = BookMediaType.EBOOK,
                                 format = "EPUB",
                                 downloadUrl = epubUrl,
-                                externalUrl = "https://www.gutenberg.org/ebooks/$idNum",
-                                language = language
+                                externalUrl = extUrl,
+                                language = language,
+                                bookId = bookId,
+                                description = cleanDesc,
+                                coverUri = coverUrl,
+                                yearLabel = yearLabel
                             )
                         )
                     }
@@ -165,43 +190,30 @@ class GutendexProvider(
                                 mediaType = BookMediaType.EBOOK,
                                 format = "TXT",
                                 downloadUrl = txtUrl,
-                                externalUrl = "https://www.gutenberg.org/ebooks/$idNum",
-                                language = language
+                                externalUrl = extUrl,
+                                language = language,
+                                bookId = bookId,
+                                description = cleanDesc,
+                                coverUri = coverUrl,
+                                yearLabel = yearLabel
                             )
                         )
                     }
                 }
                 val primaryEdition = editions.first()
 
-                val summaryArr = obj.optJSONArray("summaries")
-                val rawSummary = summaryArr?.optString(0)?.takeIf { it.isNotBlank() }
-                val subjects = buildList {
-                    val subjArr = obj.optJSONArray("subjects")
-                    if (subjArr != null) {
-                        for (s in 0 until minOf(subjArr.length(), 4)) {
-                            val sub = subjArr.optString(s).trim()
-                            if (sub.isNotBlank()) add(sub)
-                        }
-                    }
-                }
-                val description = rawSummary ?: if (subjects.isNotEmpty()) {
-                    "Project Gutenberg edition (${primaryEdition.format}). Subjects: ${subjects.joinToString(" · ")}."
-                } else {
-                    "Free public-domain Project Gutenberg edition (${primaryEdition.format})."
-                }
-
                 items += BookItem(
-                    id = "gut_$idNum",
+                    id = bookId,
                     title = title,
                     author = authors,
                     mediaType = BookMediaType.EBOOK,
-                    description = ArchiveBooksProvider.cleanDescription(description),
+                    description = cleanDesc,
                     coverUri = coverUrl,
                     yearLabel = yearLabel,
                     language = language,
                     sourceFormat = primaryEdition.format,
                     downloadUrl = primaryEdition.downloadUrl,
-                    externalUrl = "https://www.gutenberg.org/ebooks/$idNum",
+                    externalUrl = extUrl,
                     chapterCount = 1,
                     sourceId = SOURCE_ID,
                     sourceName = SOURCE_NAME,

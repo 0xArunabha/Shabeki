@@ -1,8 +1,16 @@
 package com.kissa.player.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,9 +57,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -74,11 +85,19 @@ fun TurntableDeck(
     resolveCoverResId: (String?) -> Int,
     onTogglePlayPause: () -> Unit,
     onScrubDeltaFraction: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    positionMsFlow: StateFlow<Long>? = null,
+    durationMs: Long = 1L,
+    albumSeedColor: Color? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val haptic = LocalHapticFeedback.current
+    val adaptiveHalo by animateColorAsState(
+        targetValue = albumSeedColor ?: colors.primary,
+        animationSpec = tween(480),
+        label = "turntableAdaptiveHalo"
+    )
 
     var platterAngle by remember { mutableFloatStateOf(0f) }
     var angularVelocityDegPerSec by remember { mutableFloatStateOf(0f) }
@@ -110,19 +129,14 @@ fun TurntableDeck(
         }
     }
 
-    // Tonearm sweeps smoothly from -24 deg (parked outside groove) onto the groove (+3 deg -> +18 deg across track)
-    val targetArmAngle = if (isPlaying) {
-        3f + (progressFraction.coerceIn(0f, 1f) * 15f)
-    } else {
-        -24f
-    }
-    val animatedArmAngle by animateFloatAsState(
-        targetValue = targetArmAngle,
+    // Vertical cueing: needle lifts cleanly when parked or while finger is scratching vinyl
+    val cueDropProgress by animateFloatAsState(
+        targetValue = if (isPlaying && !isDraggingVinyl) 1f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow
+            stiffness = Spring.StiffnessMediumLow
         ),
-        label = "tonearmAngle"
+        label = "cueDropProgress"
     )
 
     Box(
@@ -151,10 +165,23 @@ fun TurntableDeck(
                     .graphicsLayer { rotationZ = platterAngle * 0.5f }
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
+                val wellRadius = size.minDimension * 0.49f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            adaptiveHalo.copy(alpha = if (isPlaying) 0.22f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = wellRadius
+                    ),
+                    radius = wellRadius,
+                    center = center
+                )
                 val dotRingRadius = size.minDimension * 0.482f
                 val dotCount = 60
                 val dotColor = if (isPlaying) {
-                    colors.primary.copy(alpha = 0.48f)
+                    adaptiveHalo.copy(alpha = 0.56f)
                 } else {
                     colors.outline.copy(alpha = 0.35f)
                 }
@@ -275,7 +302,7 @@ fun TurntableDeck(
                     )
                 }
 
-                // Rotating circular paper center label + cover art
+                // Rotating circular paper center label + cover art (animated swap on track change)
                 Box(
                     modifier = Modifier
                         .fillMaxSize(0.48f)
@@ -285,42 +312,60 @@ fun TurntableDeck(
                         .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    TrackCoverImage(
-                        track = track,
-                        resolveCoverResId = resolveCoverResId,
-                        contentDescription = track?.album ?: "Record label",
-                        targetSizePx = 420
-                    )
+                    AnimatedContent(
+                        targetState = track,
+                        contentKey = { it?.id ?: "" },
+                        transitionSpec = {
+                            (scaleIn(
+                                initialScale = 0.88f,
+                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+                            ) + fadeIn(tween(240))) togetherWith
+                                (scaleOut(targetScale = 0.92f, animationSpec = tween(180)) + fadeOut(tween(160)))
+                        },
+                        label = "turntableLabelSwap"
+                    ) { renderedTrack ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TrackCoverImage(
+                                track = renderedTrack,
+                                resolveCoverResId = resolveCoverResId,
+                                contentDescription = renderedTrack?.album ?: "Record label",
+                                targetSizePx = 420
+                            )
 
-                    // Soft warm glaze + printed label ring
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.22f))
-                            .padding(6.dp)
-                            .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                    )
+                            // Soft warm glaze + printed label ring
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.22f))
+                                    .padding(6.dp)
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            )
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(vertical = 5.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "SHABEKI",
-                            style = typo.monoMicro.copy(letterSpacing = 0.6.sp),
-                            color = Color(0xFFFEF9F0).copy(alpha = 0.92f),
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = track?.sideCode?.let { "$it · 33⅓" } ?: "33⅓",
-                            style = typo.monoMicro.copy(letterSpacing = 0.4.sp),
-                            color = Color(0xFFFEF9F0).copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(vertical = 5.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "SHABEKI",
+                                    style = typo.monoMicro.copy(letterSpacing = 0.6.sp),
+                                    color = Color(0xFFFEF9F0).copy(alpha = 0.92f),
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                Text(
+                                    text = renderedTrack?.sideCode?.let { "$it · 33⅓" } ?: "33⅓",
+                                    style = typo.monoMicro.copy(letterSpacing = 0.4.sp),
+                                    color = Color(0xFFFEF9F0).copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip
+                                )
+                            }
+                        }
                     }
 
                     // Machined brushed-brass center spindle pin
@@ -345,9 +390,13 @@ fun TurntableDeck(
         }
 
         // Precision Milled Tonearm (tap top-right gimbal or headshell to cue/lift needle)
-        TonearmOverlay(
-            armAngleDeg = animatedArmAngle,
+        LiveTonearmLayer(
+            positionMsFlow = positionMsFlow,
+            fallbackFraction = progressFraction,
+            durationMs = durationMs,
             isPlaying = isPlaying,
+            isDraggingVinyl = isDraggingVinyl,
+            cueDropProgress = cueDropProgress,
             primaryColor = colors.primary,
             gimbalColor = colors.surfaceContainerHighest,
             ringColor = colors.outlineVariant,
@@ -361,8 +410,55 @@ fun TurntableDeck(
 }
 
 @Composable
+private fun LiveTonearmLayer(
+    positionMsFlow: StateFlow<Long>?,
+    fallbackFraction: Float,
+    durationMs: Long,
+    isPlaying: Boolean,
+    isDraggingVinyl: Boolean,
+    cueDropProgress: Float,
+    primaryColor: Color,
+    gimbalColor: Color,
+    ringColor: Color,
+    onToggleTonearm: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val liveFraction = if (positionMsFlow != null) {
+        val posMs by positionMsFlow.collectAsStateWithLifecycle()
+        val safeDur = durationMs.coerceAtLeast(1L)
+        (posMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+    } else {
+        fallbackFraction.coerceIn(0f, 1f)
+    }
+    val targetArmAngle = if (isPlaying || isDraggingVinyl) {
+        3f + (liveFraction * 15f)
+    } else {
+        -24f
+    }
+    val animatedArmAngle by animateFloatAsState(
+        targetValue = targetArmAngle,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "tonearmAngle"
+    )
+    TonearmOverlay(
+        armAngleDeg = animatedArmAngle,
+        cueDropProgress = cueDropProgress,
+        isPlaying = isPlaying,
+        primaryColor = primaryColor,
+        gimbalColor = gimbalColor,
+        ringColor = ringColor,
+        onToggleTonearm = onToggleTonearm,
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun TonearmOverlay(
     armAngleDeg: Float,
+    cueDropProgress: Float,
     isPlaying: Boolean,
     primaryColor: Color,
     gimbalColor: Color,
@@ -431,11 +527,22 @@ private fun TonearmOverlay(
                     lineTo(wrist.x, wrist.y)
                 }
 
-                // Soft shadow on platter
+                // Z-height needle-lift shadow separates softly from platter when lifted
+                val lift = (1f - cueDropProgress).coerceIn(0f, 1f)
+                val shadowOffset = Offset(2.5f + lift * 8.5f, 4f + lift * 10f)
+                val shadowPath = Path().apply {
+                    moveTo(pivot.x, pivot.y)
+                    lineTo(elbow.x + shadowOffset.x * 0.55f, elbow.y + shadowOffset.y * 0.55f)
+                    lineTo(wrist.x + shadowOffset.x, wrist.y + shadowOffset.y)
+                }
                 drawPath(
-                    path = armPath,
-                    color = Color.Black.copy(alpha = 0.22f),
-                    style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    path = shadowPath,
+                    color = Color.Black.copy(alpha = 0.24f - lift * 0.08f),
+                    style = Stroke(
+                        width = 7f + lift * 3f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
                 )
                 // Machined aluminum tube
                 drawPath(
@@ -449,30 +556,45 @@ private fun TonearmOverlay(
                     style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
 
-                // Headshell cartridge block angled at end of wand
+                // Headshell cartridge block angled at end of wand (subtly magnifies on cue lift)
                 val dx = tip.x - wrist.x
                 val dy = tip.y - wrist.y
                 val headAngle = atan2(dy, dx) * (180f / PI.toFloat())
+                val headScale = 1f + lift * 0.045f
                 rotate(degrees = headAngle - 90f, pivot = wrist) {
-                    drawRoundRect(
-                        color = Color(0xFF211E1A),
-                        topLeft = Offset(wrist.x - 7f, wrist.y - 4f),
-                        size = Size(14f, 24f)
-                    )
-                    // Finger lift wire
-                    drawLine(
-                        color = Color(0xFFD1CAC0),
-                        start = Offset(wrist.x + 7f, wrist.y + 8f),
-                        end = Offset(wrist.x + 15f, wrist.y + 4f),
-                        strokeWidth = 2f,
-                        cap = StrokeCap.Round
-                    )
-                    // Signature Terracotta cue indicator dot on cartridge
-                    drawCircle(
-                        color = if (isPlaying) primaryColor else primaryColor.copy(alpha = 0.55f),
-                        radius = 3.5f,
-                        center = Offset(wrist.x, wrist.y + 11f)
-                    )
+                    scale(scaleX = headScale, scaleY = headScale, pivot = wrist) {
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = 0.24f),
+                            topLeft = Offset(wrist.x - 7f + lift * 5f, wrist.y - 4f + lift * 6f),
+                            size = Size(14f, 24f)
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF211E1A),
+                            topLeft = Offset(wrist.x - 7f, wrist.y - 4f),
+                            size = Size(14f, 24f)
+                        )
+                        // Finger lift wire
+                        drawLine(
+                            color = Color(0xFFD1CAC0),
+                            start = Offset(wrist.x + 7f, wrist.y + 8f),
+                            end = Offset(wrist.x + 15f, wrist.y + 4f),
+                            strokeWidth = 2f,
+                            cap = StrokeCap.Round
+                        )
+                        // Signature Terracotta cue indicator dot + active needle-drop glow on cartridge
+                        if (cueDropProgress > 0.2f) {
+                            drawCircle(
+                                color = primaryColor.copy(alpha = 0.26f * cueDropProgress),
+                                radius = 7.5f + cueDropProgress * 2f,
+                                center = Offset(wrist.x, wrist.y + 11f)
+                            )
+                        }
+                        drawCircle(
+                            color = if (isPlaying) primaryColor else primaryColor.copy(alpha = 0.55f),
+                            radius = 3.5f,
+                            center = Offset(wrist.x, wrist.y + 11f)
+                        )
+                    }
                 }
             }
         }

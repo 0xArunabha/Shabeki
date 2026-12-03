@@ -1,5 +1,13 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +38,7 @@ import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -64,100 +73,114 @@ fun DostoyRoomShell(
     isLoadingFeaturedBooks: Boolean,
     bookSearchQuery: String,
     bookSearchFilter: DostoyCatalogFilter,
-    bookSearchLanguage: BookLanguageFilter = BookLanguageFilter.ALL,
     bookSearchResults: List<BookItem>,
     modernSearchResults: List<BookItem>,
     isSearchingBooks: Boolean,
-    bookSearchHasMore: Boolean = false,
-    isLoadingMoreBooks: Boolean = false,
-    bookSearchErrors: List<String> = emptyList(),
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
-    measuredWpm: Int = 220,
     onSelectDestination: (DostoyDestination) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectCatalogFilter: (DostoyCatalogFilter) -> Unit,
-    onSelectCatalogLanguage: (BookLanguageFilter) -> Unit = {},
     onSubmitBookSearch: () -> Unit,
-    onLoadMoreBooks: () -> Unit = {},
     onSelectQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
-    onOpenSourcesSettings: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bookSearchLanguage: BookLanguageFilter = BookLanguageFilter.ALL,
+    bookSearchHasMore: Boolean = false,
+    isLoadingMoreBooks: Boolean = false,
+    bookSearchErrors: List<String> = emptyList(),
+    measuredWpm: Int = 220,
+    onSelectCatalogLanguage: (BookLanguageFilter) -> Unit = {},
+    onLoadMoreBooks: () -> Unit = {},
+    onOpenSourcesSettings: () -> Unit = {}
 ) {
     val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
-    when (destination) {
-        DostoyDestination.DESK -> DostoyDeskScreen(
-            modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
-            featuredAudiobooks = remember(featuredAudiobooks, savedById) { featuredAudiobooks.hydrateWith(savedById) },
-            featuredEbooks = remember(featuredEbooks, savedById) { featuredEbooks.hydrateWith(savedById) },
-            isLoadingFeatured = isLoadingFeaturedBooks,
-            savedBooks = savedBooks,
-            bookProgressMap = bookProgressMap,
-            offlineBookIds = offlineBookIds,
-            measuredWpm = measuredWpm,
-            onOpenCatalog = { filter ->
-                onSelectCatalogFilter(filter)
-                onSelectDestination(DostoyDestination.CATALOG)
-            },
-            onOpenQuickTopic = { q, filter ->
-                onSelectQuickTopic(q, filter)
-                onSelectDestination(DostoyDestination.CATALOG)
-            },
-            onImportLocalBook = onImportLocalBook,
-            onOpenBookDetail = onOpenBookDetail,
-            onResumeBook = onResumeBook,
-            modifier = modifier
-        )
+    AnimatedContent(
+        targetState = destination,
+        transitionSpec = {
+            val forward = targetState.ordinal > initialState.ordinal
+            val enter = slideInHorizontally(tween(240)) { if (forward) it / 10 else -it / 10 } +
+                scaleIn(initialScale = 0.98f, animationSpec = tween(240)) +
+                fadeIn(tween(220))
+            val exit = slideOutHorizontally(tween(180)) { if (forward) -it / 12 else it / 12 } +
+                fadeOut(tween(160))
+            enter togetherWith exit
+        },
+        label = "dostoyTabTransition"
+    ) { activeDest ->
+        when (activeDest) {
+            DostoyDestination.DESK -> DostoyDeskScreen(
+                modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
+                featuredAudiobooks = remember(featuredAudiobooks, savedById) { featuredAudiobooks.hydrateWith(savedById) },
+                featuredEbooks = remember(featuredEbooks, savedById) { featuredEbooks.hydrateWith(savedById) },
+                isLoadingFeatured = isLoadingFeaturedBooks,
+                savedBooks = savedBooks,
+                bookProgressMap = bookProgressMap,
+                offlineBookIds = offlineBookIds,
+                measuredWpm = measuredWpm,
+                onOpenCatalog = { filter ->
+                    onSelectCatalogFilter(filter)
+                    onSelectDestination(DostoyDestination.CATALOG)
+                },
+                onOpenQuickTopic = { q, filter ->
+                    onSelectQuickTopic(q, filter)
+                    onSelectDestination(DostoyDestination.CATALOG)
+                },
+                onImportLocalBook = onImportLocalBook,
+                onOpenBookDetail = onOpenBookDetail,
+                onResumeBook = onResumeBook,
+                modifier = modifier
+            )
 
-        DostoyDestination.CATALOG -> DostoyCatalogScreen(
-            query = bookSearchQuery,
-            filter = bookSearchFilter,
-            language = bookSearchLanguage,
-            modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
-            results = remember(bookSearchResults, savedById) { bookSearchResults.hydrateWith(savedById) },
-            modernResults = remember(modernSearchResults, savedById) { modernSearchResults.hydrateWith(savedById) },
-            isSearching = isSearchingBooks,
-            hasMore = bookSearchHasMore,
-            isLoadingMore = isLoadingMoreBooks,
-            sourceErrors = bookSearchErrors,
-            savedBookIds = savedBooks.mapTo(HashSet()) { it.id },
-            bookProgressMap = bookProgressMap,
-            offlineBookIds = offlineBookIds,
-            downloadingBookIds = downloadingBookIds,
-            measuredWpm = measuredWpm,
-            onQueryChange = onQueryChange,
-            onSelectFilter = onSelectCatalogFilter,
-            onSelectLanguage = onSelectCatalogLanguage,
-            onSubmitSearch = onSubmitBookSearch,
-            onLoadMore = onLoadMoreBooks,
-            onSelectTopic = onSelectQuickTopic,
-            onOpenBookDetail = onOpenBookDetail,
-            onToggleSaveBook = onToggleSaveBook,
-            onToggleOfflineBook = onToggleOfflineBook,
-            onOpenSourcesSettings = onOpenSourcesSettings,
-            modifier = modifier
-        )
+            DostoyDestination.CATALOG -> DostoyCatalogScreen(
+                query = bookSearchQuery,
+                filter = bookSearchFilter,
+                language = bookSearchLanguage,
+                modernBooks = remember(modernBooks, savedById) { modernBooks.hydrateWith(savedById) },
+                results = remember(bookSearchResults, savedById) { bookSearchResults.hydrateWith(savedById) },
+                modernResults = remember(modernSearchResults, savedById) { modernSearchResults.hydrateWith(savedById) },
+                isSearching = isSearchingBooks,
+                hasMore = bookSearchHasMore,
+                isLoadingMore = isLoadingMoreBooks,
+                sourceErrors = bookSearchErrors,
+                savedBookIds = savedBooks.mapTo(HashSet()) { it.id },
+                bookProgressMap = bookProgressMap,
+                offlineBookIds = offlineBookIds,
+                downloadingBookIds = downloadingBookIds,
+                measuredWpm = measuredWpm,
+                onQueryChange = onQueryChange,
+                onSelectFilter = onSelectCatalogFilter,
+                onSelectLanguage = onSelectCatalogLanguage,
+                onSubmitSearch = onSubmitBookSearch,
+                onLoadMore = onLoadMoreBooks,
+                onSelectTopic = onSelectQuickTopic,
+                onOpenBookDetail = onOpenBookDetail,
+                onToggleSaveBook = onToggleSaveBook,
+                onToggleOfflineBook = onToggleOfflineBook,
+                onOpenSourcesSettings = onOpenSourcesSettings,
+                modifier = modifier
+            )
 
-        DostoyDestination.SHELF -> DostoyShelfScreen(
-            savedBooks = savedBooks,
-            bookProgressMap = bookProgressMap,
-            offlineBookIds = offlineBookIds,
-            downloadingBookIds = downloadingBookIds,
-            measuredWpm = measuredWpm,
-            onImportLocalBook = onImportLocalBook,
-            onBrowseCatalog = { onSelectDestination(DostoyDestination.CATALOG) },
-            onOpenBookDetail = onOpenBookDetail,
-            onToggleSaveBook = onToggleSaveBook,
-            onToggleOfflineBook = onToggleOfflineBook,
-            modifier = modifier
-        )
+            DostoyDestination.SHELF -> DostoyShelfScreen(
+                savedBooks = savedBooks,
+                bookProgressMap = bookProgressMap,
+                offlineBookIds = offlineBookIds,
+                downloadingBookIds = downloadingBookIds,
+                measuredWpm = measuredWpm,
+                onImportLocalBook = onImportLocalBook,
+                onBrowseCatalog = { onSelectDestination(DostoyDestination.CATALOG) },
+                onOpenBookDetail = onOpenBookDetail,
+                onToggleSaveBook = onToggleSaveBook,
+                onToggleOfflineBook = onToggleOfflineBook,
+                modifier = modifier
+            )
+        }
     }
 }
 
@@ -191,6 +214,7 @@ internal fun DostoyShelfHeader(
         }
         Row(
             modifier = Modifier
+                .kissaTactilePress(pressedScale = 0.94f)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onActionClick)
                 .padding(horizontal = 6.dp, vertical = 4.dp),

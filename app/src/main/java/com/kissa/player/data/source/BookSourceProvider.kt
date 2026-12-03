@@ -11,6 +11,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 
 internal const val SHABEKI_USER_AGENT =
     "ShabekiPlayer/1.0.0 (Android; offline-reader-audio; +https://github.com/0xArunabha/Shabeki)"
@@ -55,7 +56,8 @@ internal suspend fun executePoliteHttpGet(
     httpClient: OkHttpClient,
     url: String,
     sourceName: String,
-    extraHeaders: Map<String, String> = emptyMap()
+    extraHeaders: Map<String, String> = emptyMap(),
+    callTimeoutSec: Long? = null
 ): Result<String> = withContext(Dispatchers.IO) {
     try {
         val builder = Request.Builder()
@@ -63,10 +65,17 @@ internal suspend fun executePoliteHttpGet(
             .header("User-Agent", SHABEKI_USER_AGENT)
             .header("Accept", "application/json, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
-        httpClient.newCall(builder.build()).execute().use { resp ->
+        val client = if (callTimeoutSec != null && callTimeoutSec > 0L) {
+            httpClient.newBuilder()
+                .callTimeout(callTimeoutSec, TimeUnit.SECONDS)
+                .build()
+        } else {
+            httpClient
+        }
+        client.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) {
                 return@withContext Result.failure(
-                    IOException("$sourceName returned HTTP ${resp.code}")
+                    HttpStatusException(resp.code, "$sourceName returned HTTP ${resp.code}")
                 )
             }
             val body = resp.body?.string()
@@ -85,3 +94,9 @@ internal suspend fun executePoliteHttpGet(
         Result.failure(IOException("$sourceName failed: ${t.message ?: t.javaClass.simpleName}", t))
     }
 }
+
+internal class HttpStatusException(val code: Int, message: String) : IOException(message)
+
+/** True when the server said "404 not found", which some catalogues use for "no results". */
+internal fun Result<String>.isHttpNotFound(): Boolean =
+    (exceptionOrNull() as? HttpStatusException)?.code == 404

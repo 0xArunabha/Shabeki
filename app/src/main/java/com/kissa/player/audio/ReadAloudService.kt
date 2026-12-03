@@ -26,6 +26,7 @@ class ReadAloudService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collectorJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var isInForeground = false
     private lateinit var engine: ReadAloudEngine
 
     override fun onCreate() {
@@ -36,7 +37,7 @@ class ReadAloudService : Service() {
             engine.state.collect { state ->
                 syncWakeLock(state.isSpeaking)
                 if (!state.isActive) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopForegroundSafely()
                     stopSelf()
                 } else {
                     postForegroundNotification(state)
@@ -52,7 +53,10 @@ class ReadAloudService : Service() {
             ACTION_NEXT -> engine.nextSentence()
             ACTION_STOP, ACTION_STOP_SERVICE -> {
                 engine.stop()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (!isInForeground) {
+                    postForegroundNotification(engine.state.value)
+                }
+                stopForegroundSafely()
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -61,22 +65,38 @@ class ReadAloudService : Service() {
         if (state.isActive) {
             postForegroundNotification(state)
         } else {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            if (!isInForeground) {
+                postForegroundNotification(state)
+            }
+            stopForegroundSafely()
             stopSelf()
         }
         return START_NOT_STICKY
     }
 
+    private fun stopForegroundSafely() {
+        if (isInForeground) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            isInForeground = false
+        }
+    }
+
     private fun postForegroundNotification(state: ReadAloudState) {
         val notification = buildNotification(state)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.getOrDefault(false)
+        if (started) {
+            isInForeground = true
         }
     }
 
@@ -154,18 +174,16 @@ class ReadAloudService : Service() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Read Aloud",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Controls for reading books aloud"
-                setShowBadge(false)
-            }
-            nm.createNotificationChannel(channel)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Read Aloud",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Controls for reading books aloud"
+            setShowBadge(false)
         }
+        nm.createNotificationChannel(channel)
     }
 
     private fun syncWakeLock(active: Boolean) {

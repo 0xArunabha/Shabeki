@@ -78,9 +78,6 @@ fun BookDetailPage(
     isOffline: Boolean,
     isDownloading: Boolean,
     isLoadingBook: Boolean,
-    measuredWpm: Int = 220,
-    playlists: List<KissaPlaylist> = emptyList(),
-    pairedPlaylistId: String? = null,
     onSelectEdition: (BookEdition) -> Unit,
     onReadEbook: (BookItem) -> Unit,
     onListenAudiobook: (BookItem, Int, Long) -> Unit,
@@ -90,10 +87,13 @@ fun BookDetailPage(
     onToggleSave: (BookItem) -> Unit,
     onToggleOffline: (BookItem) -> Unit,
     onToggleFinished: (BookItem, Boolean) -> Unit,
-    onPairPlaylist: (String?) -> Unit = {},
-    onShareBookCard: () -> Unit = {},
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    measuredWpm: Int = 220,
+    playlists: List<KissaPlaylist> = emptyList(),
+    pairedPlaylistId: String? = null,
+    onPairPlaylist: (String?) -> Unit = {},
+    onShareBookCard: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -352,23 +352,24 @@ fun BookDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             book.editions.forEach { edition ->
-                                val selected = edition.sourceId == book.sourceId &&
-                                    edition.format.equals(book.sourceFormat, ignoreCase = true) &&
-                                    edition.downloadUrl == book.downloadUrl
+                                val selected = if (edition.bookId.isNotBlank()) {
+                                    edition.bookId == book.id &&
+                                        edition.mediaType == book.mediaType &&
+                                        edition.format.equals(book.sourceFormat, ignoreCase = true)
+                                } else {
+                                    edition.sourceId == book.sourceId &&
+                                        edition.format.equals(book.sourceFormat, ignoreCase = true) &&
+                                        edition.downloadUrl == book.downloadUrl
+                                }
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-                                        .border(
-                                            1.dp,
-                                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                                            RoundedCornerShape(8.dp)
-                                        )
+                                        .background(if (selected) colors.primary else colors.surfaceContainer)
                                         .clickable(
                                             role = Role.RadioButton,
                                             onClickLabel = "Switch to ${edition.label}"
                                         ) { onSelectEdition(edition) }
-                                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Text(
                                         text = edition.label,
@@ -376,7 +377,7 @@ fun BookDetailPage(
                                             fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         ),
-                                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                 }
@@ -453,7 +454,7 @@ fun BookDetailPage(
                                 modifier = Modifier
                                     .height(46.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSaved) colors.primaryContainer else colors.surfaceContainer)
+                                    .background(if (isSaved) colors.inverseSurface else colors.surfaceContainer)
                                     .clickable(
                                         role = Role.Button,
                                         onClickLabel = if (isSaved) "Remove from shelf" else "Add to shelf"
@@ -465,14 +466,14 @@ fun BookDetailPage(
                                 Icon(
                                     imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
                                     contentDescription = null,
-                                    tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
+                                    tint = if (isSaved) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = if (isSaved) "ON SHELF" else "ADD TO SHELF",
                                     style = typo.uiMicro,
-                                    color = if (isSaved) colors.primary else colors.onSurface
+                                    color = if (isSaved) colors.surfaceContainerLowest else colors.onSurface
                                 )
                             }
                         }
@@ -571,7 +572,7 @@ fun BookDetailPage(
                                     .weight(1f)
                                     .height(42.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isOffline || isDownloading) colors.primaryContainer else colors.surfaceContainer)
+                                    .background(if (isOffline || isDownloading) colors.inverseSurface else colors.surfaceContainer)
                                     .clickable(
                                         role = Role.Button,
                                         onClickLabel = if (isOffline) "Remove offline copy" else "Download offline"
@@ -582,24 +583,24 @@ fun BookDetailPage(
                             ) {
                                 if (isDownloading) {
                                     CircularProgressIndicator(
-                                        color = colors.primary,
+                                        color = colors.surfaceContainerLowest,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("SAVING...", style = typo.uiMicro, color = colors.primary)
+                                    Text("SAVING...", style = typo.uiMicro, color = colors.surfaceContainerLowest)
                                 } else {
                                     Icon(
                                         imageVector = if (isOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
                                         contentDescription = null,
-                                        tint = if (isOffline) colors.primary else colors.onSurfaceVariant,
+                                        tint = if (isOffline) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = if (isOffline) "OFFLINE" else "DOWNLOAD",
                                         style = typo.uiMicro,
-                                        color = if (isOffline) colors.primary else colors.onSurface
+                                        color = if (isOffline) colors.surfaceContainerLowest else colors.onSurface
                                     )
                                 }
                             }
@@ -610,7 +611,7 @@ fun BookDetailPage(
                                     .weight(1f)
                                     .height(42.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSaved) colors.primaryContainer else colors.surfaceContainer)
+                                    .background(if (isSaved) colors.inverseSurface else colors.surfaceContainer)
                                     .clickable(
                                         role = Role.Button,
                                         onClickLabel = if (isSaved) "Remove from shelf" else "Add to shelf"
@@ -622,14 +623,14 @@ fun BookDetailPage(
                                 Icon(
                                     imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
                                     contentDescription = null,
-                                    tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
+                                    tint = if (isSaved) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = if (isSaved) "ON SHELF" else "ADD SHELF",
                                     style = typo.uiMicro,
-                                    color = if (isSaved) colors.primary else colors.onSurface
+                                    color = if (isSaved) colors.surfaceContainerLowest else colors.onSurface
                                 )
                             }
 

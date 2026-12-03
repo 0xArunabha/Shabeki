@@ -27,8 +27,10 @@ class ModernBooksProvider(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    baseUrl: String = OPEN_LIBRARY_BASE_URL
 ) : BookSourceProvider {
+    private val apiBaseUrl: String = baseUrl.trimEnd('/')
     override val sourceId: String = SOURCE_ID
     override val sourceName: String = SOURCE_NAME
     override val supportedMediaTypes: Set<BookMediaType> = setOf(BookMediaType.EBOOK)
@@ -54,6 +56,20 @@ class ModernBooksProvider(
             cachedEssentials = combined
         }
         combined
+    }
+
+    fun searchInstantMatches(request: BookSearchRequest): List<BookItem> {
+        if (request.filter == DostoyCatalogFilter.AUDIOBOOK) return emptyList()
+        val clean = request.query.trim()
+        if (clean.isEmpty()) return emptyList()
+        val rawMatches = findCuratedMatches(clean).map(::tagAsOpenLibrary)
+        val langFiltered = rawMatches.filter { book -> BookMergeEngine.matchesLanguageFilter(book, request.language) }
+        return when (request.filter) {
+            DostoyCatalogFilter.ALL,
+            DostoyCatalogFilter.MODERN -> langFiltered
+            DostoyCatalogFilter.EBOOK -> langFiltered.filter { it.hasInAppContent }
+            DostoyCatalogFilter.AUDIOBOOK -> emptyList()
+        }
     }
 
     override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
@@ -133,8 +149,8 @@ class ModernBooksProvider(
     suspend fun loadModernBookDetails(book: BookItem): BookItem = loadDetails(book).book
 
     private suspend fun fetchTrendingModernBooks(limit: Int): List<BookItem> {
-        val url = "https://openlibrary.org/trending/now.json?limit=$limit"
-        val body = executePoliteHttpGet(httpClient, url, sourceName).getOrNull() ?: return emptyList()
+        val url = "$apiBaseUrl/trending/now.json?limit=$limit"
+        val body = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).getOrNull() ?: return emptyList()
         return runCatching {
             parseOpenLibraryWorksArray(
                 root = JSONObject(body),
@@ -154,8 +170,8 @@ class ModernBooksProvider(
         val offset = (page - 1) * pageSize
         val langQuery = openLibraryLanguageParam(language)
         val fields = "key,title,author_name,first_publish_year,cover_i,ebook_access,language,first_sentence"
-        val url = "https://openlibrary.org/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
-        return executePoliteHttpGet(httpClient, url, sourceName).mapCatching { body ->
+        val url = "$apiBaseUrl/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
+        return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).mapCatching { body ->
             parseOpenLibraryWorksArray(
                 root = JSONObject(body),
                 arrayKey = "docs",
@@ -168,13 +184,14 @@ class ModernBooksProvider(
 
     private suspend fun fetchWorkDescription(workKey: String): Result<String?> {
         val normalized = if (workKey.startsWith("/")) workKey else "/works/$workKey"
-        return executePoliteHttpGet(httpClient, "https://openlibrary.org$normalized.json", sourceName)
+        return executePoliteHttpGet(httpClient, "$apiBaseUrl$normalized.json", sourceName)
             .mapCatching { body -> parseWorkDescriptionJson(JSONObject(body)) }
     }
 
     companion object {
         const val SOURCE_ID = "openlibrary"
         const val SOURCE_NAME = "Open Library"
+        const val OPEN_LIBRARY_BASE_URL = "https://openlibrary.org"
 
         private val EXCLUDED_TRENDING_TERMS = setOf(
             "workbook", "study guide", "summary of", "exam", "test prep", "textbook",
@@ -366,15 +383,17 @@ class ModernBooksProvider(
                 val externalUrl = "https://openlibrary.org/works/$workId"
                 val avail = buildAvailabilityNote(ebookAccess)
                 val cover = openLibraryCoverUrl(coverId)
+                val yearStr = if (year > 0) year.toString() else "MODERN"
+                val bookId = "ol_$workId"
 
                 out += BookItem(
-                    id = "ol_$workId",
+                    id = bookId,
                     title = title,
                     author = authors,
                     mediaType = BookMediaType.EBOOK,
                     description = sentence,
                     coverUri = cover,
-                    yearLabel = if (year > 0) year.toString() else "MODERN",
+                    yearLabel = yearStr,
                     language = languageLabel,
                     sourceFormat = "PREVIEW",
                     externalUrl = externalUrl,
@@ -383,14 +402,18 @@ class ModernBooksProvider(
                     sourceName = SOURCE_NAME,
                     editions = listOf(
                         BookEdition(
-                            id = "ol_$workId",
+                            id = bookId,
                             sourceId = SOURCE_ID,
                             sourceName = SOURCE_NAME,
                             mediaType = BookMediaType.EBOOK,
                             format = "PREVIEW",
                             externalUrl = externalUrl,
                             language = languageLabel,
-                            availabilityNote = avail
+                            availabilityNote = avail,
+                            bookId = bookId,
+                            description = sentence,
+                            coverUri = cover,
+                            yearLabel = yearStr
                         )
                     )
                 )

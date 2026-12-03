@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,11 +55,13 @@ import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.components.KissaTrackOverflowMenu
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -85,14 +86,14 @@ internal fun SongsLibraryList(
     onAddToPlaylist: (Track) -> Unit,
     onToggleOffline: (Track) -> Unit,
     onRemoveYtm: (String) -> Unit,
-    onRemoveHiRes: (String) -> Unit = {},
     onClearFilter: () -> Unit,
     onRescanLocal: () -> Unit,
     onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRemoveHiRes: (String) -> Unit = {},
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
-    onShareCard: ((Track) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onShareCard: ((Track) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -229,7 +230,8 @@ internal fun SongsLibraryList(
                             }
                             else -> null
                         },
-                        onClick = { onPlayTrack(track) }
+                        onClick = { onPlayTrack(track) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -337,6 +339,8 @@ internal fun LibraryTrackRow(
     track: Track,
     isActive: Boolean,
     resolveCoverResId: (String?) -> Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     indexLabel: String? = null,
     isFavorite: Boolean = false,
     isCachedOffline: Boolean = false,
@@ -347,8 +351,7 @@ internal fun LibraryTrackRow(
     onAddToQueue: (() -> Unit)? = null,
     onShareCard: (() -> Unit)? = null,
     onToggleOffline: (() -> Unit)? = null,
-    trailingDelete: (() -> Unit)? = null,
-    onClick: () -> Unit
+    trailingDelete: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -358,10 +361,11 @@ internal fun LibraryTrackRow(
         else -> compactLibraryBadge(track)
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .kissaTactilePress(pressedScale = 0.98f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isActive) colors.primaryContainer.copy(alpha = 0.36f) else Color.Transparent)
                 .clickable(onClick = onClick)
@@ -396,11 +400,11 @@ internal fun LibraryTrackRow(
                             .background(colors.inverseSurface.copy(alpha = 0.48f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Rounded.GraphicEq,
-                            contentDescription = "Now playing",
-                            tint = colors.primaryContainer,
-                            modifier = Modifier.size(18.dp)
+                        AnimatedEqualizerBars(
+                            isPlaying = true,
+                            color = colors.primaryContainer,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 16.dp, height = 14.dp)
                         )
                     }
                 }

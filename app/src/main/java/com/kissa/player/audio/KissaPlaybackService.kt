@@ -36,6 +36,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -138,6 +139,36 @@ class KissaPlaybackService : MediaLibraryService() {
                         throw IOException("Lossless radio block unavailable (chan $channelId)")
                     }
                 }
+                "nd" -> {
+                    val songId = com.kissa.player.data.source.NavidromeProvider.parseSongIdFromSymbolicUri(uri.toString())
+                        ?: throw IOException("Invalid Navidrome stream URI")
+                    val offlineKey = offlineKeyByMediaUri[uri.toString()] ?: "nd_$songId"
+                    val cachedFile = runBlocking { appContainer.ytmCacheManager.getCachedFile(offlineKey) }
+                    if (cachedFile != null) {
+                        return@Factory dataSpec.buildUpon()
+                            .setUri(Uri.fromFile(cachedFile))
+                            .build()
+                    }
+                    val stub = Track(
+                        id = "nd_$songId",
+                        title = "Navidrome",
+                        artist = "",
+                        album = "",
+                        catalogNumber = "",
+                        sideCode = "",
+                        durationMs = 0L,
+                        sourceType = SourceType.NAVIDROME,
+                        mediaUri = uri.toString()
+                    )
+                    val resolvedUrl = runBlocking { appContainer.navidromeProvider.resolveStreamUri(stub) }
+                    if (resolvedUrl != null) {
+                        dataSpec.buildUpon()
+                            .setUri(Uri.parse(resolvedUrl))
+                            .build()
+                    } else {
+                        throw IOException("Navidrome stream unavailable ($songId)")
+                    }
+                }
                 else -> {
                     val offlineKey = offlineKeyByMediaUri[uri.toString()]
                     if (offlineKey != null) {
@@ -146,6 +177,27 @@ class KissaPlaybackService : MediaLibraryService() {
                             return@Factory dataSpec.buildUpon()
                                 .setUri(Uri.fromFile(cachedFile))
                                 .build()
+                        }
+                    }
+                    val legacySongId = com.kissa.player.data.source.NavidromeProvider.extractLegacyQueryId(
+                        uri.toString(),
+                        "/rest/stream.view"
+                    )
+                    if (legacySongId != null) {
+                        val stub = Track(
+                            id = "nd_$legacySongId",
+                            title = "Navidrome",
+                            artist = "",
+                            album = "",
+                            catalogNumber = "",
+                            sideCode = "",
+                            durationMs = 0L,
+                            sourceType = SourceType.NAVIDROME,
+                            mediaUri = com.kissa.player.data.source.NavidromeProvider.buildSymbolicStreamUri(legacySongId)
+                        )
+                        val resigned = runBlocking { appContainer.navidromeProvider.resolveStreamUri(stub) }
+                        if (resigned != null) {
+                            return@Factory dataSpec.buildUpon().setUri(Uri.parse(resigned)).build()
                         }
                     }
                     dataSpec
@@ -385,7 +437,7 @@ class KissaPlaybackService : MediaLibraryService() {
                 if (track != null) {
                     LibraryResult.ofItem(MediaBrowseTree.playableMediaItem(track, mediaId), null)
                 } else {
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                    LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                 }
             }
 

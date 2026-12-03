@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,11 +47,13 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.SideSplitEngine
+import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
 import com.kissa.player.ui.components.KissaTrackOverflowMenu
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -134,6 +135,7 @@ internal fun SearchLibraryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .kissaTactilePress(pressedScale = 0.98f)
                 .then(
                     if (isActive) Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -163,11 +165,11 @@ internal fun SearchLibraryRow(
                             .background(colors.inverseSurface.copy(alpha = 0.48f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            tint = colors.primaryContainer,
-                            modifier = Modifier.size(18.dp)
+                        AnimatedEqualizerBars(
+                            isPlaying = true,
+                            color = colors.primaryContainer,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 16.dp, height = 14.dp)
                         )
                     }
                 }
@@ -378,15 +380,18 @@ internal fun SearchCatalogResultRow(
     onSaveToggle: () -> Unit,
     onOfflineToggle: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onSpin: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onPlayNext: () -> Unit = {},
     onAddToQueue: () -> Unit = {},
-    onShareCard: (() -> Unit)? = null,
-    onSpin: () -> Unit
+    onShareCard: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    Column {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,6 +401,7 @@ internal fun SearchCatalogResultRow(
                         .background(colors.primaryContainer.copy(alpha = 0.32f))
                     else Modifier
                 )
+                .kissaTactilePress(pressedScale = 0.98f)
                 .clickable(onClick = onSpin)
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -419,11 +425,11 @@ internal fun SearchCatalogResultRow(
                             .background(colors.inverseSurface.copy(alpha = 0.48f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Now playing",
-                            tint = colors.primaryContainer,
-                            modifier = Modifier.size(18.dp)
+                        AnimatedEqualizerBars(
+                            isPlaying = true,
+                            color = colors.primaryContainer,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 16.dp, height = 14.dp)
                         )
                     }
                 }
@@ -483,7 +489,8 @@ internal fun SearchCatalogResultRow(
             }
 
             KissaTrackOverflowMenu(
-                isFavorite = false,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 isSavedToCrate = isSaved,
                 onToggleSaveToCrate = onSaveToggle,
@@ -521,6 +528,9 @@ internal fun SearchArchiveAlbumCard(
     onRemoveSavedTrack: (String) -> Unit,
     onToggleOfflineTrack: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    modifier: Modifier = Modifier,
+    favoriteIds: Set<String> = emptySet(),
+    onToggleFavorite: ((String) -> Unit)? = null,
     onPlayWithVinylSides: (() -> Unit)? = null,
     onPlayNext: (Track) -> Unit = {},
     onAddToQueue: (Track) -> Unit = {},
@@ -537,7 +547,7 @@ internal fun SearchArchiveAlbumCard(
     val anyDownloading = tracks.any { it.offlineCacheKey != null && it.offlineCacheKey in downloadingKeys }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainerLow)
@@ -639,6 +649,7 @@ internal fun SearchArchiveAlbumCard(
 
             Row(
                 modifier = Modifier
+                    .kissaTactilePress(pressedScale = 0.95f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (allOffline) colors.primaryContainer else colors.surfaceContainer)
                     .border(
@@ -679,6 +690,7 @@ internal fun SearchArchiveAlbumCard(
             if (onPlayWithVinylSides != null && SideSplitEngine.shouldOfferSplit(tracks)) {
                 Row(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainer)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
@@ -732,6 +744,8 @@ internal fun SearchArchiveAlbumCard(
                         },
                         onOfflineToggle = { onToggleOfflineTrack(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        isFavorite = track.id in favoriteIds,
+                        onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track.id) } },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onShareCard = onShareTrackCard?.let { cb -> { cb(track) } },

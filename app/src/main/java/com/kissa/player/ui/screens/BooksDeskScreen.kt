@@ -42,6 +42,7 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -57,13 +58,13 @@ internal fun DostoyDeskScreen(
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
-    measuredWpm: Int = 220,
     onOpenCatalog: (DostoyCatalogFilter) -> Unit,
     onOpenQuickTopic: (String, DostoyCatalogFilter) -> Unit,
     onImportLocalBook: () -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    measuredWpm: Int = 220
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -91,6 +92,11 @@ internal fun DostoyDeskScreen(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
+                        text = "DOSTOY READING ROOM",
+                        style = typo.monoMicro,
+                        color = colors.primary
+                    )
+                    Text(
                         text = "Desk",
                         style = typo.crateDisplay,
                         color = colors.onSurface
@@ -103,6 +109,7 @@ internal fun DostoyDeskScreen(
                 }
                 Row(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainerHigh)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
@@ -214,18 +221,17 @@ internal fun DostoyDeskScreen(
                 items(DOSTOY_TOPICS, key = { it.title }) { topic ->
                     Row(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainer)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), CircleShape)
                             .clickable { onOpenQuickTopic(topic.query, topic.filter) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
+                                .width(3.dp)
+                                .height(12.dp)
                                 .background(topic.tint)
                         )
                         Text(

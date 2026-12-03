@@ -783,6 +783,7 @@ class KissaController(
     }
 
     companion object {
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
         fun trackToMediaItem(track: Track): MediaItem {
             val extras = Bundle().apply {
                 putString("source_type", track.sourceType.name)

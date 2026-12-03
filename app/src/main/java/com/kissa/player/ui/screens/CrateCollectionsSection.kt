@@ -140,20 +140,6 @@ internal fun AlbumsLibraryGrid(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(colors.inverseSurface.copy(alpha = 0.78f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "${crate.tracks.size} TRK",
-                                        style = typo.monoMicro.copy(fontSize = 12.sp),
-                                        color = colors.surfaceContainerLowest
-                                    )
-                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -163,9 +149,10 @@ internal fun AlbumsLibraryGrid(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val subtitleLine = "${crate.artist} · ${crate.tracks.size} trk"
                             Text(
-                                text = stylizeScriptText(crate.artist),
-                                style = typo.body.copy(fontSize = 12.sp).forScript(crate.artist),
+                                text = stylizeScriptText(subtitleLine),
+                                style = typo.body.copy(fontSize = 12.sp).forScript(subtitleLine),
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

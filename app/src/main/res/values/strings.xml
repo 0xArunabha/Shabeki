@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">Shabeki</string>
+    <string name="widget_cover_desc">Current cover art</string>
+    <string name="widget_title_default">Shabeki</string>
+    <string name="widget_artist_default">Tap Play to resume</string>
+    <string name="widget_prev_desc">Previous track</string>
+    <string name="widget_play_pause_desc">Play or pause</string>
+    <string name="widget_next_desc">Next track</string>
+    <string name="widget_book_default">Dostoy Reading Desk</string>
 </resources>

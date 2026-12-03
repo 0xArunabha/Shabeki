@@ -1,10 +1,12 @@
 package com.kissa.player
 
+import com.kissa.player.data.model.AudiobookChapter
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.OpdsFeedConfig
+import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.BookMergeEngine
 import com.kissa.player.data.source.BookSearchRequest
 import com.kissa.player.data.source.GutendexProvider
@@ -387,5 +389,379 @@ class Phase3BooksAndMergeTest {
         assertTrue(errPage.items.isEmpty())
         assertTrue(errPage.errorMessage?.contains("503") == true)
         assertNull(errPage.nextPage)
+    }
+
+    @Test
+    fun draculaMergedEditionsSwitchCleanlyBetweenEbookAndDistinctAudiobooks() {
+        val archiveEpub = BookItem(
+            id = "eb_dracula-bram-stoker",
+            archiveId = "dracula-bram-stoker",
+            title = "Dracula",
+            author = "Bram Stoker",
+            mediaType = BookMediaType.EBOOK,
+            sourceFormat = "EPUB",
+            downloadUrl = "https://archive.org/download/dracula-bram-stoker/Dracula.epub",
+            localFilePath = "/cache/eb_dracula-bram-stoker.epub",
+            language = "English",
+            sourceId = "archive",
+            sourceName = "Archive.org"
+        )
+        val librivoxPrimary = BookItem(
+            id = "lv_271",
+            archiveId = "dracula_librivox",
+            title = "Dracula",
+            author = "Bram Stoker",
+            mediaType = BookMediaType.AUDIOBOOK,
+            sourceFormat = "MP3",
+            downloadUrl = "https://www.archive.org/download/dracula_librivox/dracula_01_stoker_64kb.mp3",
+            externalUrl = "https://librivox.org/rss/271",
+            language = "English",
+            chapterCount = 27,
+            totalDurationMs = 59_469_000L,
+            narrator = "LibriVox Volunteers",
+            chapters = listOf(
+                AudiobookChapter(0, "Chapter 01", "https://www.archive.org/download/dracula_librivox/dracula_01_stoker_64kb.mp3", 2_218_000L)
+            ),
+            sourceId = "librivox",
+            sourceName = "LibriVox"
+        )
+        val archiveV1 = BookItem(
+            id = "ab_dracula_librivox",
+            archiveId = "dracula_librivox",
+            title = "Dracula",
+            author = "Bram Stoker",
+            mediaType = BookMediaType.AUDIOBOOK,
+            sourceFormat = "MP3",
+            downloadUrl = "https://dn801306.us.archive.org/0/items/dracula_librivox/dracula_01_stoker.mp3",
+            language = "English",
+            chapterCount = 27,
+            totalDurationMs = 59_460_000L,
+            narrator = "Full Cast",
+            chapters = listOf(
+                AudiobookChapter(0, "Chapter 1", "https://dn801306.us.archive.org/0/items/dracula_librivox/dracula_01_stoker.mp3", 2_218_000L)
+            ),
+            sourceId = "archive",
+            sourceName = "Archive.org"
+        )
+        val archiveV2 = BookItem(
+            id = "ab_dracula_1006_librivox",
+            archiveId = "dracula_1006_librivox",
+            title = "Dracula (version 2)",
+            author = "Bram Stoker",
+            mediaType = BookMediaType.AUDIOBOOK,
+            sourceFormat = "MP3",
+            downloadUrl = "https://dn801306.us.archive.org/0/items/dracula_1006_librivox/dracula_01_v2.mp3",
+            language = "English",
+            chapterCount = 27,
+            totalDurationMs = 64_200_000L,
+            narrator = "Mark Nelson",
+            chapters = listOf(
+                AudiobookChapter(0, "Chapter 01 (v2)", "https://dn801306.us.archive.org/0/items/dracula_1006_librivox/dracula_01_v2.mp3", 2_400_000L)
+            ),
+            sourceId = "archive",
+            sourceName = "Archive.org"
+        )
+
+        val merged = BookMergeEngine.mergeAndFilter(
+            items = listOf(archiveEpub, librivoxPrimary, archiveV1, archiveV2),
+            filter = DostoyCatalogFilter.ALL
+        )
+        assertEquals(1, merged.size)
+        val card = merged.single()
+        assertEquals("eb_dracula-bram-stoker", card.id)
+        assertEquals(BookMediaType.EBOOK, card.mediaType)
+        assertEquals(4, card.editions.size)
+
+        val v1Ed = card.editions.first { it.bookId == "ab_dracula_librivox" }
+        val v2Ed = card.editions.first { it.bookId == "ab_dracula_1006_librivox" }
+        assertTrue(v1Ed.label.contains("16h 31m"))
+        assertTrue(v2Ed.label.contains("17h 50m"))
+
+        val selectedV1 = BookMergeEngine.selectEdition(card, v1Ed)
+        assertEquals("ab_dracula_librivox", selectedV1.id)
+        assertEquals(BookMediaType.AUDIOBOOK, selectedV1.mediaType)
+        assertNull(selectedV1.localFilePath)
+        assertEquals("Full Cast", selectedV1.narrator)
+        assertEquals("Chapter 1", selectedV1.chapters.single().title)
+
+        val selectedV2 = BookMergeEngine.selectEdition(selectedV1, v2Ed)
+        assertEquals("ab_dracula_1006_librivox", selectedV2.id)
+        assertEquals("Mark Nelson", selectedV2.narrator)
+        assertEquals("Chapter 01 (v2)", selectedV2.chapters.single().title)
+        assertEquals(64_200_000L, selectedV2.totalDurationMs)
+
+        val backToEpub = BookMergeEngine.selectEdition(selectedV2, card.editions.first { it.mediaType == BookMediaType.EBOOK })
+        assertEquals("eb_dracula-bram-stoker", backToEpub.id)
+        assertEquals(BookMediaType.EBOOK, backToEpub.mediaType)
+        assertTrue(backToEpub.chapters.isEmpty())
+        assertEquals(0L, backToEpub.totalDurationMs)
+    }
+
+    @Test
+    fun archiveProviderKeepsPlayableDraculaStubWhenBatchMetadataFailsAndLoadDetailsRecoversIt() {
+        val searchJson = """
+            {
+              "response": {
+                "docs": [
+                  {
+                    "identifier": "dracula_librivox",
+                    "title": "Dracula",
+                    "creator": "Bram Stoker",
+                    "year": "2007",
+                    "language": "English"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val metadataJson = """
+            {
+              "server": "dn801306.us.archive.org",
+              "dir": "/0/items/dracula_librivox",
+              "metadata": {
+                "title": "Dracula",
+                "creator": "Bram Stoker",
+                "description": "Read in English by LibriVox volunteers."
+              },
+              "files": [
+                {
+                  "name": "dracula_01_stoker.mp3",
+                  "format": "VBR MP3",
+                  "length": "2218",
+                  "track": "1/27",
+                  "title": "Chapter 01",
+                  "size": "18000000"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        var failMetadata = true
+        val provider = ArchiveBooksProvider(
+            httpClient = mockHttpClient { req ->
+                val url = req.url.toString()
+                when {
+                    url.contains("advancedsearch.php") -> Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(searchJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                    url.contains("/metadata/dracula_librivox") && failMetadata -> Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(503)
+                        .message("Busy")
+                        .body("busy".toResponseBody("text/plain".toMediaType()))
+                        .build()
+                    url.contains("/metadata/dracula_librivox") -> Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(metadataJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                    else -> Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(404)
+                        .message("Not Found")
+                        .body("{}".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+        )
+
+        val searchPage = runBlocking {
+            provider.search(BookSearchRequest(query = "dracula", filter = DostoyCatalogFilter.AUDIOBOOK))
+        }
+        assertEquals(1, searchPage.items.size)
+        val stub = searchPage.items.single()
+        assertEquals("ab_dracula_librivox", stub.id)
+        assertEquals("dracula_librivox", stub.archiveId)
+        assertTrue(stub.hasInAppContent)
+        assertTrue(stub.chapters.isEmpty())
+
+        failMetadata = false
+        val loaded = runBlocking { provider.loadDetails(stub) }
+        assertNull(loaded.errorMessage)
+        assertEquals(1, loaded.book.chapters.size)
+        assertEquals(
+            "https://archive.org/download/dracula_librivox/dracula_01_stoker.mp3",
+            ArchiveBooksProvider.canonicalPermalinkUrl("dracula_librivox", loaded.book.chapters.single().streamUrl)
+        )
+    }
+
+    @Test
+    fun opdsPreset401SuppressedDuringSearchButVisibleOnDirectCatalogTest() {
+        val presetFeed = OpdsFeedConfig(
+            id = "opds_standard_ebooks",
+            title = "Standard Ebooks",
+            url = "https://standardebooks.org/feeds/opds",
+            enabled = true,
+            isPreset = true
+        )
+        val provider401 = OpdsBooksProvider(
+            httpClient = mockHttpClient { req ->
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(401)
+                    .message("Unauthorized")
+                    .body("Unauthorized".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            },
+            feedsProvider = { listOf(presetFeed) }
+        )
+
+        val searchPage = runBlocking {
+            provider401.search(BookSearchRequest(query = "dracula", filter = DostoyCatalogFilter.ALL))
+        }
+        assertTrue(searchPage.items.isEmpty())
+        assertNull(searchPage.errorMessage)
+
+        val directCatalog = runBlocking { provider401.loadFeedCatalog(presetFeed) }
+        assertTrue(directCatalog.items.isEmpty())
+        assertTrue(directCatalog.errorMessage?.contains("401") == true)
+    }
+
+    @Test
+    fun archiveBooksSkipsBroadFallbackWhenFocusedSearchHasItemAndLibriVoxQueriesAuthorConcurrently() {
+        val archiveRequests = java.util.concurrent.atomic.AtomicInteger(0)
+        val archiveProvider = ArchiveBooksProvider(
+            httpClient = mockHttpClient { req ->
+                val url = req.url.toString()
+                if (url.contains("advancedsearch.php")) {
+                    archiveRequests.incrementAndGet()
+                    val json = """
+                        {
+                          "response": {
+                            "docs": [
+                              {
+                                "identifier": "single_focused_hit",
+                                "title": "White Nights",
+                                "creator": "Fyodor Dostoevsky",
+                                "year": "2020",
+                                "language": "eng"
+                              }
+                            ]
+                          }
+                        }
+                    """.trimIndent()
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(json.toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(404)
+                        .message("Not Found")
+                        .body("{}".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+        )
+        val abPage = runBlocking {
+            archiveProvider.search(BookSearchRequest(query = "white nights", filter = DostoyCatalogFilter.AUDIOBOOK))
+        }
+        assertEquals(1, abPage.items.size)
+        // Focused search already returned 1 item -> must NOT fire a redundant broad fallback search!
+        assertEquals(1, archiveRequests.get())
+
+        val seenLibriVoxUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val libriVoxProvider = LibriVoxProvider(
+            httpClient = mockHttpClient { req ->
+                val url = req.url.toString()
+                seenLibriVoxUrls.add(url)
+                val body = if (url.contains("author=")) {
+                    """{"books":[{"id":"902","title":"Notes from Underground","authors":[{"first_name":"Fyodor","last_name":"Dostoevsky"}],"language":"English","totaltime":"04:00:00","url_rss":"https://librivox.org/rss/902"}]}"""
+                } else {
+                    """{"books":[{"id":"901","title":"Crime and Punishment","authors":[{"first_name":"Fyodor","last_name":"Dostoevsky"}],"language":"English","totaltime":"12:00:00","url_rss":"https://librivox.org/rss/901"}]}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+        )
+        val lvPage = runBlocking {
+            libriVoxProvider.search(BookSearchRequest(query = "dostoevsky", filter = DostoyCatalogFilter.AUDIOBOOK))
+        }
+        assertEquals(2, lvPage.items.size)
+        assertTrue(seenLibriVoxUrls.any { it.contains("title=") })
+        assertTrue(seenLibriVoxUrls.any { it.contains("author=") })
+    }
+
+    @Test
+    fun opdsWarmUpCachesSearchTemplateAndRepeatSearchUsesCache() {
+        val opdsHits = java.util.concurrent.atomic.AtomicInteger(0)
+        val feed = OpdsFeedConfig(
+            id = "opds_warm",
+            title = "Warm OPDS",
+            url = "https://opds.example.org/catalog",
+            enabled = true,
+            isPreset = false
+        )
+        val atomRoot = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" />
+              <entry>
+                <title>Notes from Underground</title>
+                <author><name>Fyodor Dostoevsky</name></author>
+                <id>warm-1</id>
+                <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/books/1.epub" />
+              </entry>
+            </feed>
+        """.trimIndent()
+        val openSearchXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+              <Url type="application/atom+xml;profile=opds-catalog" template="/search?q={searchTerms}" />
+            </OpenSearchDescription>
+        """.trimIndent()
+        val provider = OpdsBooksProvider(
+            httpClient = mockHttpClient { req ->
+                opdsHits.incrementAndGet()
+                val url = req.url.toString()
+                val body = if (url.contains("opensearch.xml")) openSearchXml else atomRoot
+                val ctype = if (url.contains("opensearch")) "application/opensearchdescription+xml" else "application/atom+xml"
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody(ctype.toMediaType()))
+                    .build()
+            },
+            feedsProvider = { listOf(feed) }
+        )
+
+        runBlocking { provider.warmUpFeeds() }
+        val callsAfterWarmup = opdsHits.get()
+        assertEquals(2, callsAfterWarmup)
+
+        // Searching must hit /search?q=notes directly (skipping root + opensearch discovery)
+        val firstSearch = runBlocking {
+            provider.search(BookSearchRequest(query = "notes", filter = DostoyCatalogFilter.EBOOK))
+        }
+        assertEquals(1, firstSearch.items.size)
+        assertEquals(callsAfterWarmup + 1, opdsHits.get())
+
+        // Repeat search within TTL hits in-memory OPDS searchCache with zero extra HTTP calls
+        val cachedSearch = runBlocking {
+            provider.search(BookSearchRequest(query = "notes", filter = DostoyCatalogFilter.EBOOK))
+        }
+        assertEquals(firstSearch.items, cachedSearch.items)
+        assertEquals(callsAfterWarmup + 1, opdsHits.get())
     }
 }

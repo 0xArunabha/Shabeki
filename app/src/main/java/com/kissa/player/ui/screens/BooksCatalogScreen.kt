@@ -1,5 +1,7 @@
 package com.kissa.player.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,9 +34,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +51,7 @@ import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
@@ -54,30 +59,30 @@ import com.kissa.player.ui.theme.LocalKissaTypography
 internal fun DostoyCatalogScreen(
     query: String,
     filter: DostoyCatalogFilter,
-    language: BookLanguageFilter = BookLanguageFilter.ALL,
     modernBooks: List<BookItem>,
     results: List<BookItem>,
     modernResults: List<BookItem>,
     isSearching: Boolean,
-    hasMore: Boolean = false,
-    isLoadingMore: Boolean = false,
-    sourceErrors: List<String> = emptyList(),
     savedBookIds: Set<String>,
     bookProgressMap: Map<String, BookProgress>,
     offlineBookIds: Set<String>,
     downloadingBookIds: Set<String>,
-    measuredWpm: Int = 220,
     onQueryChange: (String) -> Unit,
     onSelectFilter: (DostoyCatalogFilter) -> Unit,
-    onSelectLanguage: (BookLanguageFilter) -> Unit = {},
     onSubmitSearch: () -> Unit,
-    onLoadMore: () -> Unit = {},
     onSelectTopic: (String, DostoyCatalogFilter) -> Unit,
     onOpenBookDetail: (BookItem) -> Unit,
     onToggleSaveBook: (BookItem) -> Unit,
     onToggleOfflineBook: (BookItem) -> Unit,
-    onOpenSourcesSettings: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    language: BookLanguageFilter = BookLanguageFilter.ALL,
+    hasMore: Boolean = false,
+    isLoadingMore: Boolean = false,
+    sourceErrors: List<String> = emptyList(),
+    measuredWpm: Int = 220,
+    onSelectLanguage: (BookLanguageFilter) -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    onOpenSourcesSettings: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -106,6 +111,7 @@ internal fun DostoyCatalogScreen(
                 )
                 Box(
                     modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainerHigh)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
@@ -204,36 +210,50 @@ internal fun DostoyCatalogScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             DostoyCatalogFilter.entries.forEach { tab ->
                 val selected = tab == filter
-                Box(
+                val tabFg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "dostoyFilterFg"
+                )
+                Column(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-                        .border(
-                            1.dp,
-                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                            CircleShape
-                        )
+                        .kissaTactilePress(pressedScale = 0.95f)
                         .clickable { onSelectFilter(tab) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
                     Text(
                         text = tab.label.uppercase(),
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        color = tabFg,
                         maxLines = 1,
                         softWrap = false
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(20.dp)
+                            .height(2.dp)
+                            .background(if (selected) colors.primary else Color.Transparent)
                     )
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .height(1.dp)
+                .background(colors.outlineVariant.copy(alpha = 0.45f))
+        )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         // Language Filter Row
         Row(
@@ -241,24 +261,30 @@ internal fun DostoyCatalogScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             BookLanguageFilter.entries.forEach { lang ->
                 val selected = lang == language
+                val langBg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.surfaceContainer,
+                    animationSpec = tween(180),
+                    label = "dostoyLangBg"
+                )
+                val langFg by animateColorAsState(
+                    targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "dostoyLangFg"
+                )
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) colors.primary else colors.surfaceContainerLow)
-                        .border(
-                            1.dp,
-                            if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
-                            CircleShape
-                        )
+                        .kissaTactilePress(pressedScale = 0.94f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(langBg)
                         .clickable(
                             role = Role.RadioButton,
                             onClickLabel = "Filter language ${lang.label}"
                         ) { onSelectLanguage(lang) }
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = lang.label,
@@ -266,7 +292,7 @@ internal fun DostoyCatalogScreen(
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                        color = langFg,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -466,8 +492,7 @@ internal fun DostoyCatalogScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 8.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.primaryContainer)
-                                    .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerHigh)
                                     .clickable(
                                         enabled = !isLoadingMore,
                                         role = Role.Button,

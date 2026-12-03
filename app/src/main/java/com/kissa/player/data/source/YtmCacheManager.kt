@@ -40,7 +40,10 @@ class YtmCacheManager(
     private val httpClient: OkHttpClient,
     private val dao: CachedYtmAudioDao,
     private val canDownloadNow: () -> String? = { null },
-    private val onCacheMutated: suspend (String?) -> Unit = {}
+    private val onCacheMutated: suspend (String?) -> Unit = {},
+    private val resolveRemoteStreamUrl: suspend (Track) -> String? = { track ->
+        track.mediaUri.takeIf { it.startsWith("http", true) }
+    }
 ) {
     sealed interface DownloadResult {
         data object Success : DownloadResult
@@ -68,7 +71,11 @@ class YtmCacheManager(
     private var dynamicLimitBytes: Long = CACHE_LIMIT_BYTES
 
     fun updateLimitBytes(maxBytes: Long) {
-        dynamicLimitBytes = maxBytes.coerceAtLeast(32L * 1024L * 1024L)
+        dynamicLimitBytes = if (maxBytes <= 0L || maxBytes >= CacheLimitPolicy.UNLIMITED_SENTINEL_BYTES) {
+            CacheLimitPolicy.UNLIMITED_SENTINEL_BYTES
+        } else {
+            maxBytes.coerceAtLeast(32L * 1024L * 1024L)
+        }
     }
 
     private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
@@ -167,7 +174,8 @@ class YtmCacheManager(
         val partFile = File(cacheDir, "$safeKey.part")
         try {
             if (!isYtm) {
-                val url = track.mediaUri.takeIf { it.startsWith("http", true) }
+                val url = resolveRemoteStreamUrl(track)
+                    ?.takeIf { it.startsWith("http", true) }
                     ?: return@withContext DownloadResult.Failed("Unsupported offline URI")
                 val ext = url.substringAfterLast('.').substringBefore('?').lowercase()
                     .takeIf { it in setOf("flac", "mp3", "m4a", "ogg", "opus", "wav", "aac") }
@@ -345,6 +353,7 @@ class YtmCacheManager(
     }
 
     private suspend fun evictIfOverLimit(excludeVideoId: String) {
+        if (dynamicLimitBytes >= CacheLimitPolicy.UNLIMITED_SENTINEL_BYTES) return
         val entries = dao.getAllOldestFirstOnce().toMutableList()
         var total = entries.sumOf { it.fileSizeBytes }
         for (entry in entries) {
@@ -361,7 +370,7 @@ class YtmCacheManager(
     private class HttpExpiredStreamException(val code: Int) : IOException("HTTP $code")
 
     companion object {
-        const val CACHE_LIMIT_BYTES = 500L * 1024L * 1024L
+        const val CACHE_LIMIT_BYTES = CacheLimitPolicy.DEFAULT_LIMIT_MB.toLong() * 1024L * 1024L
         private const val MIN_VALID_BYTES = 16_384L
         private const val CHUNK_SIZE_BYTES = 512L * 1024L
         private val CLEN_PARAM_REGEX = Regex("""[?&]clen=(\d+)""")

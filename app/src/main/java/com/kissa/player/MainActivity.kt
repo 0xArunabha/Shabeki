@@ -95,17 +95,21 @@ class MainActivity : ComponentActivity() {
         }
     }.getOrNull()
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val handler = onVolumeKeyPageTurn
-        if (handler != null && (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                val step = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) 1 else -1
-                if (handler(step)) return true
-            } else if (event.action == KeyEvent.ACTION_UP) {
-                if (handler(0)) return true
-            }
+        if (handler != null && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            val step = if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) 1 else -1
+            if (handler(step)) return true
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val handler = onVolumeKeyPageTurn
+        if (handler != null && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (handler(0)) return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 }
 
