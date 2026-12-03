@@ -1,0 +1,243 @@
+package com.kissa.player
+
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.data.model.BookMediaType
+import com.kissa.player.data.model.BookProgress
+import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.TastePreferences
+import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.ArchiveBooksProvider
+import com.kissa.player.data.source.ArchiveOrgProvider
+import com.kissa.player.data.source.GutendexProvider
+import com.kissa.player.data.source.HotChartsProvider
+import com.kissa.player.data.source.ModernBooksProvider
+import com.kissa.player.data.source.RadioBrowserProvider
+import com.kissa.player.data.source.YouTubeMusicProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+class HotChartsProviderTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private fun jsonResponse(req: Request, code: Int, body: String): Response =
+        Response.Builder()
+            .request(req)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Error")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
+
+    private fun clientWithHandler(handler: (Request) -> Response): OkHttpClient =
+        OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain -> handler(chain.request()) })
+            .build()
+
+    private fun buildProvider(cacheFile: File, client: OkHttpClient): HotChartsProvider =
+        HotChartsProvider(
+            cacheFile = cacheFile,
+            httpClient = client,
+            ytmProvider = YouTubeMusicProvider(client),
+            radioBrowserProvider = RadioBrowserProvider(client),
+            archiveOrgProvider = ArchiveOrgProvider(client),
+            archiveBooksProvider = ArchiveBooksProvider(client),
+            modernBooksProvider = ModernBooksProvider(client),
+            gutendexProvider = GutendexProvider(client)
+        )
+
+    @Test
+    fun parseListenBrainzWeeklyAndAppleIndiaRssJsonMapsTracksCleanly() {
+        val lbJson = JSONObject(
+            """
+            {
+              "payload": {
+                "recordings": [
+                  {
+                    "recording_mbid": "mbid-001",
+                    "track_name": "Nights",
+                    "artist_name": "Frank Ocean",
+                    "release_name": "Blonde",
+                    "listen_count": 4820
+                  },
+                  {
+                    "recording_mbid": "",
+                    "track_name": "   ",
+                    "artist_name": "Skip"
+                  }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        val lbTracks = HotChartsProvider.parseListenBrainzWeeklyJson(lbJson)
+        assertEquals(1, lbTracks.size)
+        assertEquals("lb_mbid-001", lbTracks.first().id)
+        assertEquals("Nights", lbTracks.first().title)
+        assertEquals("Frank Ocean", lbTracks.first().artist)
+        assertEquals("Blonde", lbTracks.first().album)
+        assertEquals("4820 PLAYS", lbTracks.first().codecLabel)
+
+        val appleJson = JSONObject(
+            """
+            {
+              "feed": {
+                "results": [
+                  {
+                    "id": "173001",
+                    "name": "Bheja",
+                    "artistName": "Anupam Roy",
+                    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"
+                  }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        val appleTracks = HotChartsProvider.parseAppleMusicRssJson(appleJson)
+        assertEquals(1, appleTracks.size)
+        assertEquals("am_in_173001", appleTracks.first().id)
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/360x360bb.jpg", appleTracks.first().artworkUri)
+    }
+
+    @Test
+    fun personalHotComputesOfflineTrackPlayCountsAndRecentBooks() {
+        val now = 1_750_000_000_000L
+        val known = Track(
+            id = "loc_1",
+            title = "Amar Bhitor Bahire",
+            artist = "Sanjeeb Chowdhury",
+            album = "Dolchut",
+            catalogNumber = "C01",
+            sideCode = "A1",
+            durationMs = 240_000L,
+            sourceType = SourceType.LOCAL,
+            mediaUri = "content://media/1"
+        )
+        val logs = listOf(
+            ListeningLogEntry(1L, "loc_1", "Amar Bhitor Bahire", "Sanjeeb Chowdhury", "Dolchut", "C01", SourceType.LOCAL, "FLAC", now - 2_000L, 180_000L),
+            ListeningLogEntry(2L, "loc_1", "Amar Bhitor Bahire", "Sanjeeb Chowdhury", "Dolchut", "C01", SourceType.LOCAL, "FLAC", now - 1_000L, 180_000L),
+            ListeningLogEntry(3L, "ytm_2", "Kotha Koiyo Na", "Erfan", "Single", "Y02", SourceType.YTM, "YTM", now - 500L, 200_000L)
+        )
+        val trackShelf = HotChartsProvider.computePersonalHotTracks(logs, listOf(known), nowMs = now)
+        assertEquals(2, trackShelf.items.size)
+        assertEquals(1, trackShelf.items[0].rank)
+        assertEquals("loc_1", trackShelf.items[0].item.id)
+        assertEquals(2, trackShelf.items[1].rank)
+        assertEquals("ytm_2", trackShelf.items[1].item.id)
+
+        val bOld = BookItem("b1", null, "Old Read", "Author A", BookMediaType.EBOOK)
+        val bRecent = BookItem("b2", null, "Feluda Samagra", "Satyajit Ray", BookMediaType.EBOOK)
+        val bUnread = BookItem("b3", null, "Never Opened", "Author C", BookMediaType.EBOOK)
+        val progress = mapOf(
+            "b1" to BookProgress("b1", updatedAtMs = now - 60L * 24 * 60 * 60 * 1000L),
+            "b2" to BookProgress("b2", updatedAtMs = now - 3_600_000L)
+        )
+        val bookShelf = HotChartsProvider.computePersonalHotBooks(listOf(bOld, bUnread, bRecent), progress, nowMs = now)
+        assertEquals(2, bookShelf.items.size)
+        assertEquals("b2", bookShelf.items[0].item.id)
+        assertEquals("b1", bookShelf.items[1].item.id)
+    }
+
+    @Test
+    fun diskCachePersistsAcrossRestartsAndFailsSilentlyWhenOffline() {
+        val cacheFile = File(tempFolder.newFolder(), "hot_charts_cache_v1.json")
+        val remoteHits = AtomicInteger(0)
+
+        val lbPayload = """
+            {
+              "payload": {
+                "recordings": [
+                  {
+                    "recording_mbid": "cached-01",
+                    "track_name": "Nights in White Satin",
+                    "artist_name": "The Moody Blues",
+                    "release_name": "Days of Future Passed",
+                    "listen_count": 900
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val applePayload = """
+            {
+              "feed": {
+                "results": [
+                  {
+                    "id": "in-01",
+                    "name": "Tumi Jake Bhalobasho",
+                    "artistName": "Iman Chakraborty",
+                    "artworkUrl100": "https://example.com/100x100bb.jpg"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val onlineClient = clientWithHandler { req ->
+            remoteHits.incrementAndGet()
+            val url = req.url.toString()
+            when {
+                url.contains("listenbrainz.org") -> jsonResponse(req, 200, lbPayload)
+                url.contains("marketingtools.apple.com") -> jsonResponse(req, 200, applePayload)
+                else -> jsonResponse(req, 200, "{}")
+            }
+        }
+
+        val warmProvider = buildProvider(cacheFile, onlineClient)
+        val loaded = runBlocking {
+            warmProvider.loadHotMainstream(
+                chipInterest = null,
+                tastes = TastePreferences(selectedIds = setOf("r_news")),
+                forceRefresh = false
+            )
+        }
+        assertEquals(2, loaded.items.size)
+        assertTrue(cacheFile.exists())
+
+        // Recreate provider offline (all requests fail 500) -> warmFromDisk restores & TTL serves cached shelf without failing
+        val offlineHits = AtomicInteger(0)
+        val offlineClient = clientWithHandler { req ->
+            offlineHits.incrementAndGet()
+            jsonResponse(req, 500, "{}")
+        }
+        val coldProvider = buildProvider(cacheFile, offlineClient)
+        runBlocking { coldProvider.warmFromDisk() }
+        val warmed = coldProvider.getCachedMainstreamShelf("for_you")
+        assertNotNull(warmed)
+        assertEquals(2, warmed!!.items.size)
+
+        val servedWithinTtl = runBlocking {
+            coldProvider.loadHotMainstream(
+                chipInterest = null,
+                tastes = TastePreferences(selectedIds = setOf("r_news")),
+                forceRefresh = false
+            )
+        }
+        assertEquals(2, servedWithinTtl.items.size)
+        assertEquals(0, offlineHits.get())
+
+        // Empty uncached shelf returns empty list silently when network returns 500
+        val emptyOnError = runBlocking {
+            coldProvider.loadHotHiRes(chipInterest = null, forceRefresh = true)
+        }
+        assertTrue(emptyOnError.items.isEmpty())
+    }
+}

@@ -25,6 +25,7 @@ import com.kissa.player.data.source.CrashReporter
 import com.kissa.player.data.source.DictionaryProvider
 import com.kissa.player.data.source.DownloadNetworkPolicy
 import com.kissa.player.data.source.GutendexProvider
+import com.kissa.player.data.source.HotChartsProvider
 import com.kissa.player.data.source.LibriVoxProvider
 import com.kissa.player.data.source.LocalAudioCoverFetcher
 import com.kissa.player.data.source.LocalMediaProvider
@@ -118,6 +119,16 @@ class AppContainer(private val app: Application) {
     val opdsProvider = OpdsBooksProvider(httpClient) { currentOpdsFeeds }
     val radioBrowserProvider = RadioBrowserProvider(httpClient)
     val navidromeProvider = NavidromeProvider(httpClient) { currentNavidromeConfig }
+    val hotChartsProvider = HotChartsProvider(
+        context = app,
+        httpClient = httpClient,
+        ytmProvider = ytmProvider,
+        radioBrowserProvider = radioBrowserProvider,
+        archiveOrgProvider = archiveOrgProvider,
+        archiveBooksProvider = archiveBooksProvider,
+        modernBooksProvider = modernBooksProvider,
+        gutendexProvider = gutendexProvider
+    )
     val dictionaryProvider = DictionaryProvider(httpClient)
     val radioProvider = LosslessRadioProvider(httpClient)
     val scrobbleClient = ScrobbleClient(httpClient)

@@ -23,6 +23,9 @@ import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.model.HotCatalogState
+import com.kissa.player.data.model.SearchScope
+import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.source.DictionaryResult
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
@@ -132,5 +135,12 @@ data class KissaUiState(
     val wifiOnlyDownloads: Boolean = true,
     val crashReportSummary: CrashReportSummary? = null,
     val hasLoadedOnboardingState: Boolean = false,
-    val showWelcomeOnboarding: Boolean = false
+    val showWelcomeOnboarding: Boolean = false,
+    // Discovery, Taste Picker & Hot Shelves
+    val tastePreferences: TastePreferences = TastePreferences(),
+    val hotCatalog: HotCatalogState = HotCatalogState(),
+    val showTasteEditorSheet: Boolean = false,
+    val hotSeeAllShelfKey: String? = null,
+    val resolvingHotTrackId: String? = null,
+    val activeSearchScope: SearchScope = SearchScope.MUSIC
 )

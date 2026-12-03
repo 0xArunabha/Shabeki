@@ -46,9 +46,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.model.BookItem
+import com.kissa.player.ui.components.HotSearchBooksGroup
+import com.kissa.player.ui.components.HotSearchTracksGroup
+import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -59,7 +65,7 @@ private val MOOD_TILES = listOf(
     DiscoverCategoryTile("Late Night Jazz", "late night jazz piano trio", "NOCTURNE", Color(0xFF52606D)),
     DiscoverCategoryTile("Piano Trio", "piano trio jazz acoustic", "ACOUSTIC TRIO", Color(0xFF8A6542)),
     DiscoverCategoryTile("Ambient Sounds", "ambient soundscapes nature", "AMBIENT", Color(0xFF556B5E)),
-    DiscoverCategoryTile("City Pop", "city pop retro funk", "ANALOG POP", Color(0xFFA43C21)),
+    DiscoverCategoryTile("City Pop", "city pop retro funk", "ANALOG POP", Color(0xFF0E6C73)),
     DiscoverCategoryTile("Focus & Study", "instrumental focus study beats", "DEEP WORK", Color(0xFF5D574C)),
     DiscoverCategoryTile("Sleep & Tape", "ambient tape loops sleep", "TAPE LOOP", Color(0xFF475066)),
     DiscoverCategoryTile("Lo-Fi Chill", "chill jazz beats instrumental", "LO-FI", Color(0xFF6B7353)),
@@ -72,7 +78,7 @@ private val GENRE_TILES = listOf(
     DiscoverCategoryTile("Dub & Downtempo", "downtempo dub ambient", "DOWNTEMPO", Color(0xFF545A4A)),
     DiscoverCategoryTile("Solo Acoustic", "solo piano acoustic folk", "SOLO PRESSING", Color(0xFF715A6B)),
     DiscoverCategoryTile("Post-Rock", "post rock instrumental", "INSTRUMENTAL", Color(0xFF5F4F48)),
-    DiscoverCategoryTile("Soul & Neo-Funk", "jazz fusion soul funk", "FUSION", Color(0xFF844631))
+    DiscoverCategoryTile("Soul & Neo-Funk", "jazz fusion soul funk", "FUSION", Color(0xFF3E5A68))
 )
 
 private val ARTIST_CHIPS = listOf(
@@ -129,7 +135,14 @@ fun SearchScreen(
     onPlayNext: (Track) -> Unit = {},
     onAddToQueue: (Track) -> Unit = {},
     onShareTrackCard: (Track) -> Unit = {},
-    onPlayWithVinylSides: (List<Track>) -> Unit = {}
+    onPlayWithVinylSides: (List<Track>) -> Unit = {},
+    hotCatalog: HotCatalogState = HotCatalogState(),
+    activeSearchScope: SearchScope = SearchScope.MUSIC,
+    resolvingHotTrackId: String? = null,
+    onSelectSearchScope: (SearchScope) -> Unit = {},
+    onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
+    onOpenHotBook: (BookItem) -> Unit = {},
+    onOpenHotSeeAll: (String) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -183,11 +196,17 @@ fun SearchScreen(
                 color = colors.onSurface
             )
             Text(
-                text = "Find songs, albums & live lossless radio",
+                text = "Find songs, live radio, ebooks & audiobooks",
                 style = typo.body,
                 color = colors.onSurfaceVariant
             )
         }
+
+        SearchScopeToggleBar(
+            activeScope = activeSearchScope,
+            onSelectScope = onSelectSearchScope
+        )
+        Spacer(Modifier.height(10.dp))
 
         // Sticky Search Pill (inspired by Mochy's prominent Search field, rendered in stoneware cardstock)
         Row(
@@ -465,6 +484,42 @@ fun SearchScreen(
                 }
             } else {
                 if (trimmed.isEmpty()) {
+                    // Unified 4 compact Hot discovery rows (Songs, Radio, Ebooks, Audiobooks)
+                    item(key = "discover_hot_songs") {
+                        HotSearchTracksGroup(
+                            shelf = hotCatalog.musicMainstream,
+                            activeTrackId = activeTrackId,
+                            resolvingHotTrackId = resolvingHotTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onPlayTrack = onPlayHotTrack,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+                        )
+                    }
+                    item(key = "discover_hot_radio") {
+                        HotSearchTracksGroup(
+                            shelf = hotCatalog.musicRadio,
+                            activeTrackId = activeTrackId,
+                            resolvingHotTrackId = resolvingHotTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onPlayTrack = onPlayHotTrack,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+                        )
+                    }
+                    item(key = "discover_hot_ebooks") {
+                        HotSearchBooksGroup(
+                            shelf = hotCatalog.booksEbooks,
+                            onOpenBook = onOpenHotBook,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
+                        )
+                    }
+                    item(key = "discover_hot_audiobooks") {
+                        HotSearchBooksGroup(
+                            shelf = hotCatalog.booksAudiobooks,
+                            onOpenBook = onOpenHotBook,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+                        )
+                    }
+
                     // Quick artist prompts (unbordered stoneware tiles)
                     if (searchSourceTab != SearchCatalogSource.ARCHIVE_ORG) {
                         item(key = "discover_quick_hires") {

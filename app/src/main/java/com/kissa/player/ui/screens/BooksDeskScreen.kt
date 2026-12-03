@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,9 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,9 +44,15 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
+import com.kissa.player.data.model.HotCatalogState
+import com.kissa.player.data.model.TasteGroup
+import com.kissa.player.data.model.TastePreferences
+import com.kissa.player.ui.components.HotBooksShelf
+import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.NewsreaderFamily
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
@@ -64,7 +72,12 @@ internal fun DostoyDeskScreen(
     onOpenBookDetail: (BookItem) -> Unit,
     onResumeBook: (BookItem) -> Unit,
     modifier: Modifier = Modifier,
-    measuredWpm: Int = 220
+    measuredWpm: Int = 220,
+    tastePreferences: TastePreferences = TastePreferences(),
+    hotCatalog: HotCatalogState = HotCatalogState(),
+    onSelectBookTasteChip: (String) -> Unit = {},
+    onEditInterests: () -> Unit = {},
+    onOpenHotSeeAll: (String) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -74,141 +87,127 @@ internal fun DostoyDeskScreen(
         sortedProgress.firstNotNullOfOrNull { p -> savedBooks.firstOrNull { it.id == p.bookId } }
             ?: savedBooks.firstOrNull()
     }
+    val heroBook = recentResumeBook
+        ?: hotCatalog.booksEbooks.items.firstOrNull()?.item
+        ?: featuredEbooks.firstOrNull()
+        ?: modernBooks.firstOrNull()
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface),
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item(key = "dostoy_desk_header") {
+        // 1. Hero Continue / Start Reading Card
+        item(key = "dostoy_hero_card") {
+            val isResume = recentResumeBook != null
+            val prog = recentResumeBook?.let { bookProgressMap[it.id] }
+            BooksHeroCard(
+                book = heroBook,
+                isResume = isResume,
+                progress = prog,
+                measuredWpm = measuredWpm,
+                onPrimaryAction = {
+                    when {
+                        recentResumeBook != null -> onResumeBook(recentResumeBook)
+                        heroBook != null -> onOpenBookDetail(heroBook)
+                        else -> onOpenCatalog(DostoyCatalogFilter.ALL)
+                    }
+                },
+                onCardClick = {
+                    when {
+                        heroBook != null -> onOpenBookDetail(heroBook)
+                        else -> onOpenCatalog(DostoyCatalogFilter.ALL)
+                    }
+                }
+            )
+        }
+
+        // 2. Taste Filter Chips + Edit button
+        item(key = "dostoy_taste_strip") {
+            TasteFilterStrip(
+                selectedIds = tastePreferences.selectedIds,
+                group = TasteGroup.BOOKS,
+                activeChipId = hotCatalog.activeBookChipId,
+                onSelectChip = onSelectBookTasteChip,
+                onEditInterests = onEditInterests
+            )
+        }
+
+        // 3. Hot ebooks (Open Library trending + Gutendex + Archive)
+        item(key = "dostoy_hot_ebooks") {
+            HotBooksShelf(
+                shelf = hotCatalog.booksEbooks,
+                onOpenBook = onOpenBookDetail,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
+            )
+        }
+
+        // 4. Hot audiobooks (LibriVox sorted by downloads)
+        item(key = "dostoy_hot_audiobooks") {
+            HotBooksShelf(
+                shelf = hotCatalog.booksAudiobooks,
+                onOpenBook = onOpenBookDetail,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+            )
+        }
+
+        // 5. Your own hot (offline personal most read this month)
+        item(key = "dostoy_hot_personal") {
+            HotBooksShelf(
+                shelf = hotCatalog.booksPersonal,
+                onOpenBook = onOpenBookDetail,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
+            )
+        }
+
+        // 6. Compact Local Import Banner
+        item(key = "dostoy_import_banner") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 18.dp)
+                    .kissaTactilePress(pressedScale = 0.97f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") {
+                        onImportLocalBook()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "DOSTOY READING ROOM",
-                        style = typo.monoMicro,
-                        color = colors.primary
-                    )
-                    Text(
-                        text = "Desk",
-                        style = typo.crateDisplay,
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = "Continue reading & curated picks",
-                        style = typo.body,
-                        color = colors.onSurfaceVariant
-                    )
-                }
                 Row(
-                    modifier = Modifier
-                        .kissaTactilePress(pressedScale = 0.95f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainerHigh)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") { onImportLocalBook() }
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.FileOpen,
                         contentDescription = null,
                         tint = colors.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(19.dp)
                     )
-                    Text(
-                        text = "+ Import",
-                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.onSurface
-                    )
-                }
-            }
-        }
-
-        if (recentResumeBook != null) {
-            val prog = bookProgressMap[recentResumeBook.id]
-            item(key = "dostoy_resume_card") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surfaceContainerLow)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .clickable { onResumeBook(recentResumeBook) }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(50.dp)
-                            .height(72.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.surfaceContainer)
-                    ) {
-                        BookCoverArtwork(book = recentResumeBook, modifier = Modifier.fillMaxSize())
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val timeLeft = estimateBookTimeLeftLabel(recentResumeBook, prog, measuredWpm)
-                        val stateTag = when {
-                            prog?.isFinished == true -> "FINISHED ✓"
-                            recentResumeBook.mediaType == BookMediaType.AUDIOBOOK -> buildString {
-                                append("CONTINUE LISTENING · CH. ${(prog?.chapterIndex ?: 0) + 1}")
-                                if (timeLeft != null) append(" · $timeLeft")
-                            }
-                            else -> {
-                                val pct = ((prog?.progressFraction ?: 0f) * 100f).roundToInt()
-                                buildString {
-                                    append(if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK")
-                                    if (timeLeft != null) append(" · $timeLeft")
-                                }
-                            }
-                        }
-                        Text(stateTag, style = typo.uiMicro, color = colors.primary)
+                    Column {
                         Text(
-                            text = stylizeScriptText(recentResumeBook.title),
-                            style = typo.ledgerTitle.forScript(recentResumeBook.title),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "Import books from this phone",
+                            style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurface
                         )
                         Text(
-                            text = stylizeScriptText(recentResumeBook.author),
-                            style = typo.body.copy(fontSize = 12.sp).forScript(recentResumeBook.author),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (recentResumeBook.mediaType == BookMediaType.AUDIOBOOK) {
-                                Icons.Rounded.Headphones
-                            } else {
-                                Icons.AutoMirrored.Rounded.MenuBook
-                            },
-                            contentDescription = "Continue",
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(18.dp)
+                            text = "Open .epub or .txt files from Files or downloads",
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant
                         )
                     }
                 }
+                Text(
+                    text = "+ Import",
+                    style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.primary
+                )
             }
         }
 
@@ -332,6 +331,174 @@ internal fun DostoyDeskScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BooksHeroCard(
+    book: BookItem?,
+    isResume: Boolean,
+    progress: BookProgress?,
+    measuredWpm: Int,
+    onPrimaryAction: () -> Unit,
+    onCardClick: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val cardShape = RoundedCornerShape(16.dp)
+    val timeLeft = if (book != null) estimateBookTimeLeftLabel(book, progress, measuredWpm) else null
+    val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
+
+    val eyebrow = when {
+        book == null -> "READING ROOM"
+        progress?.isFinished == true -> "FINISHED ✓"
+        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> buildString {
+            append("CONTINUE LISTENING · CH. ${(progress?.chapterIndex ?: 0) + 1}")
+            if (timeLeft != null) append(" · $timeLeft")
+        }
+        isResume -> buildString {
+            append(if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK")
+            if (timeLeft != null) append(" · $timeLeft")
+        }
+        else -> "PICK FOR YOUR DESK"
+    }
+    val headline = book?.title ?: "Open a book from the catalog"
+    val subline = book?.author ?: "Browse public-domain EPUBs, Bengali classics & audiobooks"
+    val ctaLabel = when {
+        book == null -> "Browse Catalog"
+        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Resume audio"
+        isResume -> "Resume"
+        else -> "Open book"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .heightIn(min = 196.dp)
+            .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
+            .clip(cardShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
+                )
+            )
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.25f), cardShape)
+            .clickable(role = Role.Button, onClick = onCardClick)
+            .padding(18.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = eyebrow,
+                    style = typo.uiMicro,
+                    color = colors.heroMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = stylizeScriptText(headline, useSerif = true),
+                        style = typo.trackHeadline.copy(
+                            fontFamily = NewsreaderFamily,
+                            fontSize = 21.sp,
+                            lineHeight = 25.sp
+                        ).forScript(headline, useSerif = true),
+                        color = colors.heroInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stylizeScriptText(subline),
+                        style = typo.body.copy(fontSize = 12.5.sp).forScript(subline),
+                        color = colors.heroMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (isResume && book != null && book.mediaType == BookMediaType.EBOOK && pct > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.75f)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(colors.heroMuted.copy(alpha = 0.25f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((pct / 100f).coerceIn(0.04f, 1f))
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(colors.heroBtnBg)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f, enableHaptic = true)
+                        .clip(CircleShape)
+                        .background(colors.heroBtnBg)
+                        .clickable(role = Role.Button, onClick = onPrimaryAction)
+                        .padding(horizontal = 15.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (book?.mediaType == BookMediaType.AUDIOBOOK) {
+                            Icons.Rounded.Headphones
+                        } else {
+                            Icons.AutoMirrored.Rounded.MenuBook
+                        },
+                        contentDescription = null,
+                        tint = colors.heroBtnFg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = ctaLabel,
+                        style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.heroBtnFg
+                    )
+                }
+            }
+
+            // Right tilted book cover folio
+            Box(
+                modifier = Modifier
+                    .width(78.dp)
+                    .height(114.dp)
+                    .graphicsLayer { rotationZ = -3f }
+                    .shadow(4.dp, RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, colors.heroInk.copy(alpha = 0.25f), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (book != null) {
+                    BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(
+                        text = "S",
+                        fontFamily = NewsreaderFamily,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary
+                    )
                 }
             }
         }

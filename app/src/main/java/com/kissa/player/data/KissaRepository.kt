@@ -54,6 +54,8 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
+import com.kissa.player.data.model.TasteInterest
+import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveOrgProvider
 import com.kissa.player.data.source.CredentialVault
@@ -116,6 +118,7 @@ class KissaRepository(
     private val lastSessionModeKey = stringPreferencesKey("last_session_mode")
     private val wifiOnlyDownloadsKey = booleanPreferencesKey("wifi_only_downloads")
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
+    private val tastePreferencesJsonKey = stringPreferencesKey("taste_preferences_v1")
     private val trackResumeJsonKey = stringPreferencesKey("track_resume_json")
     private val lastOpenBookIdKey = stringPreferencesKey("last_open_book_id")
     private val bookMusicPairingsKey = stringPreferencesKey("book_music_pairings_json")
@@ -300,6 +303,30 @@ class KissaRepository(
         context.kissaPrefs.edit { it[onboardingCompletedKey] = completed }
     }
 
+    val tastePreferencesFlow: Flow<TastePreferences> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[tastePreferencesJsonKey]
+        if (raw.isNullOrBlank()) {
+            TastePreferences()
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                val ids = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (TasteInterest.fromId(id) != null) ids += id
+                }
+                TastePreferences(selectedIds = ids)
+            }.getOrElse { TastePreferences() }
+        }
+    }
+
+    suspend fun setTastePreferences(selectedIds: Set<String>) {
+        val valid = selectedIds.filter { TasteInterest.fromId(it) != null }
+        val arr = JSONArray()
+        valid.forEach { arr.put(it) }
+        context.kissaPrefs.edit { it[tastePreferencesJsonKey] = arr.toString() }
+    }
+
     val opdsFeedsFlow: Flow<List<OpdsFeedConfig>> = context.kissaPrefs.data.map { prefs ->
         val raw = prefs[opdsFeedsJsonKey]
         if (raw.isNullOrBlank()) {
@@ -329,7 +356,7 @@ class KissaRepository(
     }
 
     suspend fun setStreamCacheLimitMb(limitMb: Int) {
-        context.kissaPrefs.edit { it[streamCacheLimitMbKey] = limitMb.coerceIn(64, 4096) }
+        context.kissaPrefs.edit { it[streamCacheLimitMbKey] = CacheLimitPolicy.normalizeLimitMb(limitMb) }
     }
 
     suspend fun setOpdsFeeds(feeds: List<OpdsFeedConfig>) {

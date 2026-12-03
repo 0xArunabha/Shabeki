@@ -47,6 +47,55 @@ class ArchiveBooksProvider(
     private val ebookCache = ConcurrentHashMap<String, BookSearchPage>()
     private val itemDetailCache = ConcurrentHashMap<String, BookItem>()
 
+    suspend fun loadHotAudiobooks(
+        topic: String? = null,
+        prefersBengali: Boolean = false,
+        maxItems: Int = 10
+    ): List<BookItem> = withContext(Dispatchers.IO) {
+        val cleanTopic = topic?.trim()?.takeIf { it.isNotBlank() }
+        val key = "hot_ab|${cleanTopic.orEmpty().lowercase()}|$prefersBengali|$maxItems"
+        audiobookCache[key]?.items?.let { return@withContext it }
+
+        val langClause = if (prefersBengali) " AND language:(ben OR Bengali OR Bangla)" else ""
+        val topicClause = cleanTopic?.let { " AND (${sanitizeLuceneQuery(it)})" }.orEmpty()
+        val targetedQuery = """collection:librivoxaudio AND mediatype:audio -access-restricted-item:true$langClause$topicClause"""
+        var loaded = searchAudiobooksWithQuery(targetedQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 3).items
+        if (loaded.isEmpty() && (cleanTopic != null || prefersBengali)) {
+            val broadQuery = """collection:librivoxaudio AND mediatype:audio AND -access-restricted-item:true"""
+            loaded = searchAudiobooksWithQuery(broadQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 3).items
+        }
+        if (loaded.isNotEmpty()) {
+            audiobookCache[key] = BookSearchPage(sourceId, sourceName, loaded)
+        }
+        loaded
+    }
+
+    suspend fun loadHotEbooks(
+        topic: String? = null,
+        prefersBengali: Boolean = false,
+        maxItems: Int = 10
+    ): List<BookItem> = withContext(Dispatchers.IO) {
+        val cleanTopic = topic?.trim()?.takeIf { it.isNotBlank() }
+        val key = "hot_eb|${cleanTopic.orEmpty().lowercase()}|$prefersBengali|$maxItems"
+        ebookCache[key]?.items?.let { return@withContext it }
+
+        val langClause = if (prefersBengali) {
+            " AND language:(ben OR Bengali OR Bangla)"
+        } else {
+            " AND language:(eng OR English)"
+        }
+        val topicClause = cleanTopic?.let { " AND (${sanitizeLuceneQuery(it)})" }.orEmpty()
+        val targetedQuery = """collection:(gutenberg OR opensource) AND mediatype:texts AND format:"EPUB"$langClause$topicClause AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
+        var loaded = searchEbooksWithQuery(targetedQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 3).items
+        if (loaded.isEmpty() && (cleanTopic != null || prefersBengali)) {
+            loaded = loadFeaturedEbooks()
+        }
+        if (loaded.isNotEmpty()) {
+            ebookCache[key] = BookSearchPage(sourceId, sourceName, loaded)
+        }
+        loaded
+    }
+
     suspend fun loadFeaturedAudiobooks(): List<BookItem> = withContext(Dispatchers.IO) {
         audiobookCache[FEATURED_AUDIO_KEY]?.items?.let { return@withContext it }
         val query = """collection:librivoxaudio AND mediatype:audio AND -access-restricted-item:true"""

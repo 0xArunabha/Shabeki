@@ -50,13 +50,19 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
+import com.kissa.player.data.model.HotCatalogState
+import com.kissa.player.data.model.SearchScope
+import com.kissa.player.data.model.Track
+import com.kissa.player.ui.components.HotSearchBooksGroup
+import com.kissa.player.ui.components.HotSearchTracksGroup
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
 @Composable
-internal fun DostoyCatalogScreen(
+fun DostoyCatalogScreen(
     query: String,
     filter: DostoyCatalogFilter,
     modernBooks: List<BookItem>,
@@ -82,7 +88,15 @@ internal fun DostoyCatalogScreen(
     measuredWpm: Int = 220,
     onSelectLanguage: (BookLanguageFilter) -> Unit = {},
     onLoadMore: () -> Unit = {},
-    onOpenSourcesSettings: () -> Unit = {}
+    onOpenSourcesSettings: () -> Unit = {},
+    hotCatalog: HotCatalogState = HotCatalogState(),
+    activeSearchScope: SearchScope = SearchScope.BOOKS,
+    activeTrackId: String? = null,
+    resolvingHotTrackId: String? = null,
+    resolveCoverResId: (String?) -> Int = { 0 },
+    onSelectSearchScope: (SearchScope) -> Unit = {},
+    onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
+    onOpenHotSeeAll: (String) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -133,6 +147,12 @@ internal fun DostoyCatalogScreen(
                 color = colors.onSurfaceVariant
             )
         }
+
+        SearchScopeToggleBar(
+            activeScope = activeSearchScope,
+            onSelectScope = onSelectSearchScope
+        )
+        Spacer(Modifier.height(10.dp))
 
         // Search input
         Row(
@@ -332,6 +352,40 @@ internal fun DostoyCatalogScreen(
                         )
                     }
                 } else {
+                    item(key = "cat_hot_ebooks") {
+                        HotSearchBooksGroup(
+                            shelf = hotCatalog.booksEbooks,
+                            onOpenBook = onOpenBookDetail,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
+                        )
+                    }
+                    item(key = "cat_hot_audiobooks") {
+                        HotSearchBooksGroup(
+                            shelf = hotCatalog.booksAudiobooks,
+                            onOpenBook = onOpenBookDetail,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+                        )
+                    }
+                    item(key = "cat_hot_songs") {
+                        HotSearchTracksGroup(
+                            shelf = hotCatalog.musicMainstream,
+                            activeTrackId = activeTrackId,
+                            resolvingHotTrackId = resolvingHotTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onPlayTrack = onPlayHotTrack,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+                        )
+                    }
+                    item(key = "cat_hot_radio") {
+                        HotSearchTracksGroup(
+                            shelf = hotCatalog.musicRadio,
+                            activeTrackId = activeTrackId,
+                            resolvingHotTrackId = resolvingHotTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onPlayTrack = onPlayHotTrack,
+                            onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+                        )
+                    }
                     item {
                         Text(
                             text = "Subjects & Authors",

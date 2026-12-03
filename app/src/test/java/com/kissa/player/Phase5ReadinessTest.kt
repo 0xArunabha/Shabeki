@@ -1,5 +1,7 @@
 package com.kissa.player
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.kissa.player.data.ShabekiBackupCodec
 import com.kissa.player.data.ShabekiBackupPayload
 import com.kissa.player.data.model.KissaPlaylist
@@ -554,5 +556,44 @@ class Phase5ReadinessTest {
         assertEquals("Unlimited", policy.formatCapLabel(0))
         assertEquals("8 GB", policy.formatCapLabel(8192))
         assertTrue(policy.PRESETS_MB.contains(policy.UNLIMITED_MB))
+    }
+
+    private fun contrastRatio(a: Color, b: Color): Double {
+        val la = a.luminance().toDouble()
+        val lb = b.luminance().toDouble()
+        val lighter = maxOf(la, lb)
+        val darker = minOf(la, lb)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    @Test
+    fun lagoonAndReadingPalettesMeetWcagContrastForTextAndHotBadges() {
+        val palettes = listOf(
+            "DaylightStone" to com.kissa.player.ui.theme.DaylightStoneColors,
+            "KilnCharcoal" to com.kissa.player.ui.theme.KilnCharcoalColors,
+            "DaylightDostoy" to com.kissa.player.ui.theme.DaylightDostoyColors,
+            "MidnightDostoy" to com.kissa.player.ui.theme.MidnightDostoyColors
+        )
+        palettes.forEach { (name, p) ->
+            assertTrue("$name primary on surface", contrastRatio(p.primary, p.surface) >= 4.5)
+            assertTrue("$name onPrimary on primary", contrastRatio(p.onPrimary, p.primary) >= 4.5)
+            assertTrue("$name onSurface on surface", contrastRatio(p.onSurface, p.surface) >= 7.0)
+            assertTrue("$name onSurfaceVariant on surface", contrastRatio(p.onSurfaceVariant, p.surface) >= 4.5)
+            assertTrue("$name onHotBadge on hotBadgeBg", contrastRatio(p.onHotBadge, p.hotBadgeBg) >= 4.5)
+            assertTrue("$name heroInk on heroGradientStart", contrastRatio(p.heroInk, p.heroGradientStart) >= 4.5)
+            assertTrue("$name heroBtnFg on heroBtnBg", contrastRatio(p.heroBtnFg, p.heroBtnBg) >= 4.5)
+        }
+    }
+
+    @Test
+    fun tastePreferencesFilterByGroupAndDetectBengaliIndiaPreferences() {
+        val prefs = com.kissa.player.data.model.TastePreferences(
+            selectedIds = setOf("m_bn", "b_classics", "r_chill")
+        )
+        assertTrue(prefs.hasBengaliPreference)
+        assertTrue(prefs.prefersIndiaCharts)
+        assertEquals(listOf(com.kissa.player.data.model.TasteInterest.MUSIC_BENGALI), prefs.interestsFor(com.kissa.player.data.model.TasteGroup.MUSIC))
+        assertEquals(listOf(com.kissa.player.data.model.TasteInterest.BOOKS_CLASSICS), prefs.interestsFor(com.kissa.player.data.model.TasteGroup.BOOKS))
+        assertEquals(listOf(com.kissa.player.data.model.TasteInterest.RADIO_CHILL), prefs.interestsFor(com.kissa.player.data.model.TasteGroup.RADIO))
     }
 }

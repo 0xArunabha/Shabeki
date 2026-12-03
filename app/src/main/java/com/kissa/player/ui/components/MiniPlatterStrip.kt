@@ -1,7 +1,6 @@
 package com.kissa.player.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -37,13 +36,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,11 +103,6 @@ fun MiniPlatterStrip(
             stiffness = 440f
         ),
         label = "miniStripSwipeY"
-    )
-    val playCorner by animateDpAsState(
-        targetValue = if (isPlaying) 11.dp else 18.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "miniPlayCorner"
     )
 
     Column(
@@ -186,34 +178,26 @@ fun MiniPlatterStrip(
             }
             .clickable(onClick = onOpenPlatter)
     ) {
-        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.55f))
-
-        // Scoped progress bar so playback ticks never recompose surrounding UI
-        MiniProgressHairline(
-            positionMsFlow = positionMsFlow,
-            durationMs = safeDur,
-            isLiveStream = track.isLiveStream
-        )
+        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.7f))
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = animatedSwipeX }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedContent(
                 targetState = track,
                 contentKey = { it.id },
                 transitionSpec = {
-                    (scaleIn(initialScale = 0.86f, animationSpec = tween(200)) + fadeIn(tween(200))) togetherWith
-                        (scaleOut(targetScale = 0.86f, animationSpec = tween(140)) + fadeOut(tween(140)))
+                    (scaleIn(initialScale = 0.88f, animationSpec = tween(200)) + fadeIn(tween(200))) togetherWith
+                        (scaleOut(targetScale = 0.88f, animationSpec = tween(140)) + fadeOut(tween(140)))
                 },
-                label = "miniDiscSwap"
+                label = "miniCoverSwap"
             ) { renderedTrack ->
-                SpinningMiniDisc(
+                MiniArtworkThumb(
                     track = renderedTrack,
-                    isPlaying = isPlaying,
                     resolveCoverResId = resolveCoverResId
                 )
             }
@@ -271,12 +255,12 @@ fun MiniPlatterStrip(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .kissaTactilePress(pressedScale = 0.88f)
+                        .kissaTactilePress(pressedScale = 0.90f, enableHaptic = true)
                         .clip(CircleShape)
                         .clickable(onClick = onSkipPrevious),
                     contentAlignment = Alignment.Center
@@ -291,9 +275,9 @@ fun MiniPlatterStrip(
 
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .kissaTactilePress(pressedScale = 0.88f)
-                        .clip(RoundedCornerShape(playCorner))
+                        .size(40.dp)
+                        .kissaTactilePress(pressedScale = 0.92f, enableHaptic = true)
+                        .clip(CircleShape)
                         .background(colors.primary)
                         .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
@@ -310,7 +294,7 @@ fun MiniPlatterStrip(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playing) "Pause" else "Play",
                             tint = colors.onPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -318,7 +302,7 @@ fun MiniPlatterStrip(
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .kissaTactilePress(pressedScale = 0.88f)
+                        .kissaTactilePress(pressedScale = 0.90f, enableHaptic = true)
                         .clip(CircleShape)
                         .clickable(onClick = onSkipNext),
                     contentAlignment = Alignment.Center
@@ -332,6 +316,13 @@ fun MiniPlatterStrip(
                 }
             }
         }
+
+        // Scoped bottom 2dp accent progress bar so playback ticks never recompose surrounding UI
+        MiniProgressHairline(
+            positionMsFlow = positionMsFlow,
+            durationMs = safeDur,
+            isLiveStream = track.isLiveStream
+        )
     }
 }
 
@@ -353,13 +344,13 @@ private fun MiniProgressHairline(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(2.5.dp)
+            .height(2.dp)
             .background(colors.surfaceContainerHighest)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(smoothFraction)
-                .height(2.5.dp)
+                .height(2.dp)
                 .background(colors.primary)
         )
     }
@@ -384,55 +375,25 @@ private fun MiniTimecodeText(
 }
 
 @Composable
-private fun SpinningMiniDisc(
+private fun MiniArtworkThumb(
     track: Track,
-    isPlaying: Boolean,
     resolveCoverResId: (String?) -> Int
 ) {
     val colors = LocalKissaColors.current
-    var spinAngle by remember { mutableFloatStateOf(0f) }
-    var spinVelocity by remember { mutableFloatStateOf(if (isPlaying) 85f else 0f) }
-
-    LaunchedEffect(isPlaying) {
-        var last = 0L
-        while (isPlaying || spinVelocity > 0.2f) {
-            withFrameNanos { now ->
-                if (last != 0L) {
-                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    if (isPlaying) {
-                        spinVelocity += (85f - spinVelocity) * (dt * 7f).coerceIn(0f, 1f)
-                    } else {
-                        spinVelocity = (spinVelocity - 180f * dt).coerceAtLeast(0f)
-                    }
-                    spinAngle = (spinAngle + spinVelocity * dt) % 360f
-                }
-                last = now
-            }
-            if (!isPlaying && spinVelocity <= 0.2f) break
-        }
-    }
-
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
-            .size(38.dp)
-            .graphicsLayer { rotationZ = spinAngle }
-            .clip(CircleShape)
-            .background(colors.vinylBody)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), CircleShape),
+            .size(42.dp)
+            .clip(shape)
+            .background(colors.surfaceContainerHigh)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), shape),
         contentAlignment = Alignment.Center
     ) {
         TrackCoverImage(
             track = track,
             resolveCoverResId = resolveCoverResId,
             contentDescription = track.album,
-            targetSizePx = 140
-        )
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(colors.surfaceContainerLowest)
-                .border(1.dp, colors.vinylBody, CircleShape)
+            targetSizePx = 160
         )
     }
 }

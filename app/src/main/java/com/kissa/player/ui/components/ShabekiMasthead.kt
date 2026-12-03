@@ -29,8 +29,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material3.Icon
@@ -46,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,17 +57,17 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
-import com.kissa.player.ui.theme.forScript
-import com.kissa.player.ui.theme.stylizeScriptText
+import com.kissa.player.ui.theme.NewsreaderFamily
 
 private fun ShabekiRoom.displayTitle(): String = when (this) {
-    ShabekiRoom.MUSIC -> "Music"
-    ShabekiRoom.DOSTOY -> "Books"
+    ShabekiRoom.MUSIC -> "Listening room"
+    ShabekiRoom.DOSTOY -> "Reading room"
 }
 
 /**
- * Shared top masthead for both Music and Books rooms:
- * left audio/brand status indicator, centered room switcher, and one Settings gear.
+ * Compact dual-room top masthead:
+ *  - Row 1: Italic Newsreader "Shabeki" wordmark + live playing indicator + Day/Night toggle + Settings
+ *  - Row 2: Slim 38dp full-width segmented switch between Listening room and Reading room
  */
 @Composable
 fun ShabekiMasthead(
@@ -73,7 +77,9 @@ fun ShabekiMasthead(
     onSelectRoom: (ShabekiRoom) -> Unit,
     onJumpToMusic: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDarkSurface: Boolean = false,
+    onToggleSurface: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -83,98 +89,84 @@ fun ShabekiMasthead(
             .fillMaxWidth()
             .background(colors.surface)
             .statusBarsPadding()
+            .padding(horizontal = 16.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(top = 6.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = isAudioPlaying,
-                        transitionSpec = {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                        },
-                        label = "mastheadStatusIndicator"
-                    ) { playing ->
-                        if (playing) {
-                            AnimatedEqualizerBars(
-                                isPlaying = true,
-                                color = colors.primary,
-                                barCount = 3,
-                                modifier = Modifier.size(width = 12.dp, height = 11.dp)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.outlineVariant)
-                            )
-                        }
-                    }
-                    AnimatedContent(
-                        targetState = activeRoom,
-                        transitionSpec = {
-                            (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
-                                (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 3 })
-                        },
-                        label = "mastheadBrandWordmark"
-                    ) { room ->
-                        if (room == ShabekiRoom.DOSTOY && isAudioPlaying && !activeAudioLabel.isNullOrBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .kissaTactilePress(pressedScale = 0.96f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colors.surfaceContainer)
-                                    .clickable(
-                                        role = Role.Button,
-                                        onClickLabel = "Open now playing track",
-                                        onClick = onJumpToMusic
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "DOSTOY · ${stylizeScriptText(activeAudioLabel)}",
-                                    style = typo.uiMicro.forScript(activeAudioLabel),
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (!activeAudioLabel.isNullOrBlank()) {
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Open active audio player",
+                                    onClick = onJumpToMusic
                                 )
-                            }
+                                .padding(end = 6.dp, top = 2.dp, bottom = 2.dp)
                         } else {
-                            Text(
-                                text = room.label,
-                                style = typo.monoBold.copy(fontSize = 12.sp),
-                                color = if (room == ShabekiRoom.DOSTOY) colors.primary else colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Modifier
                         }
+                    )
+            ) {
+                Text(
+                    text = "Shabeki",
+                    style = typo.crateDisplay.copy(
+                        fontFamily = NewsreaderFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 26.sp,
+                        lineHeight = 30.sp,
+                        letterSpacing = (-0.25).sp
+                    ),
+                    color = colors.onSurface,
+                    maxLines = 1
+                )
+                AnimatedContent(
+                    targetState = isAudioPlaying,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "mastheadStatusDot"
+                ) { playing ->
+                    if (playing) {
+                        AnimatedEqualizerBars(
+                            isPlaying = true,
+                            color = colors.primary,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 12.dp, height = 11.dp)
+                        )
+                    } else if (!activeAudioLabel.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary.copy(alpha = 0.55f))
+                        )
                     }
                 }
             }
 
-            ShabekiRoomSwitch(
-                activeRoom = activeRoom,
-                onSelectRoom = onSelectRoom
-            )
-
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (onToggleSurface != null) {
+                    KissaHeaderIconButton(
+                        icon = if (isDarkSurface) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = if (isDarkSurface) "Switch to daylight paper" else "Switch to night mode",
+                        onClick = onToggleSurface
+                    )
+                }
                 KissaHeaderIconButton(
                     icon = Icons.Outlined.Settings,
                     contentDescription = "Open Settings",
@@ -182,6 +174,14 @@ fun ShabekiMasthead(
                 )
             }
         }
+
+        ShabekiRoomSwitch(
+            activeRoom = activeRoom,
+            onSelectRoom = onSelectRoom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+        )
     }
 }
 
@@ -193,36 +193,39 @@ fun ShabekiRoomSwitch(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    val segmentWidth = 84.dp
-    val segmentGap = 2.dp
+    val slotGap = 3.dp
     val selectedIndex = ShabekiRoom.entries.indexOf(activeRoom).coerceAtLeast(0)
-    val pillOffset by animateDpAsState(
-        targetValue = (segmentWidth + segmentGap) * selectedIndex,
-        animationSpec = spring(
-            dampingRatio = 0.80f,
-            stiffness = 480f
-        ),
-        label = "roomSwitchOffset"
-    )
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
-            .clip(CircleShape)
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(colors.surfaceContainer)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), CircleShape)
             .padding(3.dp)
     ) {
+        val count = ShabekiRoom.entries.size
+        val slotWidth = ((maxWidth - slotGap * (count - 1)) / count).coerceAtLeast(0.dp)
+        val pillOffset by animateDpAsState(
+            targetValue = (slotWidth + slotGap) * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = 0.82f,
+                stiffness = 480f
+            ),
+            label = "roomSwitchOffset"
+        )
+
         Box(
             modifier = Modifier
                 .offset { androidx.compose.ui.unit.IntOffset(pillOffset.roundToPx(), 0) }
-                .width(segmentWidth)
-                .height(28.dp)
-                .clip(CircleShape)
+                .width(slotWidth)
+                .height(32.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(colors.primary)
         )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(segmentGap),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(slotGap),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ShabekiRoom.entries.forEach { room ->
@@ -234,7 +237,7 @@ fun ShabekiRoomSwitch(
                     label = "roomSwitchFg"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.06f else 1f,
+                    targetValue = if (selected) 1.04f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = 500f
@@ -243,17 +246,17 @@ fun ShabekiRoomSwitch(
                 )
                 Row(
                     modifier = Modifier
-                        .width(segmentWidth)
-                        .height(28.dp)
-                        .kissaTactilePress(pressedScale = 0.95f)
-                        .clip(CircleShape)
+                        .weight(1f)
+                        .height(32.dp)
+                        .kissaTactilePress(pressedScale = 0.97f)
+                        .clip(RoundedCornerShape(8.dp))
                         .semantics {
                             this.selected = selected
-                            contentDescription = "$label room"
+                            contentDescription = label
                         }
                         .clickable(
                             role = Role.Tab,
-                            onClickLabel = "Switch to $label room"
+                            onClickLabel = "Switch to $label"
                         ) { onSelectRoom(room) }
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.Center,
@@ -270,15 +273,16 @@ fun ShabekiRoomSwitch(
                                 scaleY = iconScale
                             }
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = label,
                         style = typo.bodyMedium.copy(
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = pillFg,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         softWrap = false
                     )
                 }

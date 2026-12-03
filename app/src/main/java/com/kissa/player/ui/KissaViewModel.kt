@@ -35,6 +35,7 @@ import com.kissa.player.data.model.ReadingPosition
 import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SleepTimerOption
@@ -87,6 +88,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val dictionaryProvider = container.dictionaryProvider
     private val bookCacheManager = container.bookCacheManager
     private val readAloudEngine = container.readAloudEngine
+    private val hotChartsProvider = container.hotChartsProvider
 
     private val _uiState = MutableStateFlow(KissaUiState())
     val uiState: StateFlow<KissaUiState> = _uiState.asStateFlow()
@@ -228,6 +230,18 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         navidromeProvider = navidromeProvider,
         scrobbleClient = scrobbleClient,
         onRefreshFeaturedBooks = { booksCoordinator.refreshFeaturedBooks() }
+    )
+
+    private val discoveryCoordinator = KissaDiscoveryCoordinator(
+        scope = viewModelScope,
+        uiState = _uiState,
+        repository = repository,
+        hotChartsProvider = hotChartsProvider,
+        ytmProvider = container.ytmProvider,
+        listeningLogs = listeningLogs,
+        savedBooks = savedBooks,
+        bookProgressMap = bookProgressMap,
+        musicCoordinator = musicCoordinator
     )
 
     init {
@@ -485,6 +499,22 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         // Load Dostoy featured audiobooks + ebooks concurrently
         booksCoordinator.refreshFeaturedBooks()
 
+        // Warm cached Hot charts & observe taste + personal stats
+        discoveryCoordinator.initialize()
+
+        viewModelScope.launch {
+            repository.tastePreferencesFlow.collect { prefs ->
+                discoveryCoordinator.applyTastePreferences(prefs)
+            }
+        }
+
+        viewModelScope.launch {
+            combine(listeningLogs, savedBooks, bookProgressMap) { _, _, _ -> Unit }
+                .collect {
+                    discoveryCoordinator.updatePersonalHot()
+                }
+        }
+
         // Track offline book IDs from bookCacheManager
         viewModelScope.launch {
             savedBooks.collect { books ->
@@ -556,9 +586,36 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onPermissionUpdated(granted: Boolean) = musicCoordinator.onPermissionUpdated(granted)
     fun rescanLocalLibrary() = musicCoordinator.rescanLocalLibrary()
-    fun selectTab(tab: MainDestination) = settingsCoordinator.selectTab(tab)
-    fun selectRoom(room: ShabekiRoom) = settingsCoordinator.selectRoom(room)
-    fun selectDostoyTab(tab: DostoyDestination) = settingsCoordinator.selectDostoyTab(tab)
+    fun selectTab(tab: MainDestination) {
+        settingsCoordinator.selectTab(tab)
+        if (tab == MainDestination.SEARCH) {
+            discoveryCoordinator.setSearchScope(SearchScope.MUSIC)
+        }
+    }
+    fun selectRoom(room: ShabekiRoom) {
+        settingsCoordinator.selectRoom(room)
+        _uiState.update {
+            it.copy(
+                activeSearchScope = if (room == ShabekiRoom.MUSIC) SearchScope.MUSIC else SearchScope.BOOKS
+            )
+        }
+    }
+
+    fun selectMusicTasteChip(chipId: String) = discoveryCoordinator.selectMusicTasteChip(chipId)
+    fun selectBookTasteChip(chipId: String) = discoveryCoordinator.selectBookTasteChip(chipId)
+    fun saveTastePreferences(selectedIds: Set<String>) = discoveryCoordinator.saveTastePreferences(selectedIds)
+    fun setTasteEditorVisible(visible: Boolean) = discoveryCoordinator.setTasteEditorVisible(visible)
+    fun openHotSeeAll(shelfKey: String?) = discoveryCoordinator.openHotSeeAll(shelfKey)
+    fun setSearchScope(scope: SearchScope) = discoveryCoordinator.setSearchScope(scope)
+    fun playHotTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = true) =
+        discoveryCoordinator.playHotTrack(track, queueContext, openPlatterAfter)
+    fun refreshHotCharts(forceRefresh: Boolean = true) = discoveryCoordinator.refreshAllHotCharts(forceRefresh)
+    fun selectDostoyTab(tab: DostoyDestination) {
+        settingsCoordinator.selectDostoyTab(tab)
+        if (tab == DostoyDestination.CATALOG) {
+            discoveryCoordinator.setSearchScope(SearchScope.BOOKS)
+        }
+    }
     fun openActiveDeck() = settingsCoordinator.openActiveDeck(
         playback.value.currentTrack?.sourceType == SourceType.AUDIOBOOK && _uiState.value.activeAudiobook != null
     )

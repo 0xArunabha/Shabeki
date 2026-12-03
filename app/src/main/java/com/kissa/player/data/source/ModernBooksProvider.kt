@@ -146,6 +146,43 @@ class ModernBooksProvider(
         return findCuratedMatches(clean).map(::tagAsOpenLibrary).filter { it.hasInAppContent }
     }
 
+    suspend fun loadHotTrendingBooks(
+        topic: String? = null,
+        language: BookLanguageFilter = BookLanguageFilter.ALL,
+        limit: Int = 14
+    ): List<BookItem> = withContext(Dispatchers.IO) {
+        val cleanTopic = topic?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanTopic == null && language == BookLanguageFilter.ALL) {
+            val url = "$apiBaseUrl/trending/weekly.json?limit=$limit"
+            val body = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).getOrNull()
+            if (!body.isNullOrBlank()) {
+                val parsed = runCatching {
+                    parseOpenLibraryWorksArray(
+                        root = JSONObject(body),
+                        arrayKey = "works",
+                        minPublishYear = 0
+                    )
+                }.getOrDefault(emptyList())
+                if (parsed.isNotEmpty()) return@withContext parsed.take(limit)
+            }
+            return@withContext fetchTrendingModernBooks(limit)
+        }
+        val query = cleanTopic ?: language.label
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val langQuery = openLibraryLanguageParam(language)
+        val fields = "key,title,author_name,first_publish_year,cover_i,ebook_access,language,first_sentence"
+        val url = "$apiBaseUrl/search.json?q=$encoded$langQuery&sort=trending&limit=$limit&fields=$fields"
+        executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).mapCatching { body ->
+            parseOpenLibraryWorksArray(
+                root = JSONObject(body),
+                arrayKey = "docs",
+                minPublishYear = 0,
+                allowNonLatin = language != BookLanguageFilter.ALL && language != BookLanguageFilter.ENGLISH,
+                preferredLanguage = language
+            )
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun loadModernBookDetails(book: BookItem): BookItem = loadDetails(book).book
 
     private suspend fun fetchTrendingModernBooks(limit: Int): List<BookItem> {

@@ -45,6 +45,53 @@ class RadioBrowserProvider(
         result
     }
 
+    /**
+     * Fetches Radio Browser's most-clicked / most-voted stations prioritized by the user's
+     * regional/language preferences (India, Bengali, Hindi) and selected radio tags.
+     */
+    suspend fun loadHotStations(
+        prefersIndia: Boolean,
+        prefersBengali: Boolean,
+        tags: List<String>,
+        limit: Int = 16
+    ): RadioSearchResult = withContext(Dispatchers.IO) {
+        val cleanTags = tags.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() }.distinct()
+        val key = "hot_${prefersIndia}_${prefersBengali}_${cleanTags.joinToString(",")}_$limit"
+        searchCache[key]?.let { return@withContext it }
+
+        val paths = buildList {
+            if (prefersBengali) {
+                add("/json/stations/search?language=bengali&hidebroken=true&order=clickcount&reverse=true&limit=$limit")
+            }
+            if (prefersIndia) {
+                add("/json/stations/search?countrycode=IN&hidebroken=true&order=clickcount&reverse=true&limit=$limit")
+            }
+            if (cleanTags.isNotEmpty()) {
+                val encodedTag = URLEncoder.encode(cleanTags.first(), "UTF-8")
+                add("/json/stations/search?tagList=$encodedTag&hidebroken=true&order=clickcount&reverse=true&limit=$limit")
+            }
+            add("/json/stations/topclick/$limit")
+        }
+
+        val combined = LinkedHashMap<String, Track>()
+        var lastError: String? = null
+        for (path in paths) {
+            val res = queryMirrors(path)
+            if (res.tracks.isNotEmpty()) {
+                res.tracks.forEach { t -> combined.putIfAbsent(t.id, t) }
+                if (combined.size >= limit) break
+            } else if (res.errorMessage != null) {
+                lastError = res.errorMessage
+            }
+        }
+        val outList = combined.values.take(limit)
+        val out = if (outList.isNotEmpty()) RadioSearchResult(tracks = outList) else RadioSearchResult(errorMessage = lastError)
+        if (out.tracks.isNotEmpty()) {
+            searchCache[key] = out
+        }
+        out
+    }
+
     override suspend fun search(query: String): List<Track> = searchWithResult(query).tracks
 
     suspend fun searchWithResult(query: String, limit: Int = 25): RadioSearchResult = withContext(Dispatchers.IO) {

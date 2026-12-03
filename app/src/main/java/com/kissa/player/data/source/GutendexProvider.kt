@@ -31,6 +31,28 @@ class GutendexProvider(
 
     private val searchCache = ConcurrentHashMap<String, BookSearchPage>()
 
+    suspend fun loadPopularBooks(
+        topic: String? = null,
+        language: BookLanguageFilter = BookLanguageFilter.ALL,
+        limit: Int = 12
+    ): List<BookItem> = withContext(Dispatchers.IO) {
+        val cleanTopic = topic?.trim()?.takeIf { it.isNotBlank() }
+        val cacheKey = "hot_pop|${cleanTopic.orEmpty().lowercase(Locale.ROOT)}|${language.name}"
+        searchCache[cacheKey]?.let { return@withContext it.items.take(limit) }
+
+        val topicParam = cleanTopic?.let { "&topic=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+        val langParam = gutendexLanguageParam(language)
+        val url = "https://gutendex.com/books?sort=popular$topicParam$langParam"
+        val res = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L)
+        val body = res.getOrNull() ?: return@withContext emptyList()
+        val parsed = runCatching { parseSearchJson(JSONObject(body), currentPage = 1) }.getOrNull()
+        val items = parsed?.items.orEmpty()
+        if (items.isNotEmpty() && parsed != null) {
+            searchCache[cacheKey] = parsed
+        }
+        items.take(limit)
+    }
+
     override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
         if (request.filter == DostoyCatalogFilter.AUDIOBOOK || request.filter == DostoyCatalogFilter.MODERN) {
             return@withContext BookSearchPage(sourceId, sourceName, emptyList(), hasMore = false)

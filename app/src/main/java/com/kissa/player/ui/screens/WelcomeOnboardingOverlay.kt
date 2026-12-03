@@ -25,28 +25,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.data.model.TasteInterest
+import com.kissa.player.ui.components.TastePickerSectionList
+import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.NewsreaderFamily
 
 @Composable
 fun WelcomeOnboardingOverlay(
@@ -55,14 +60,16 @@ fun WelcomeOnboardingOverlay(
     onImportBooks: () -> Unit,
     onOpenBackupSettings: () -> Unit,
     onFinish: () -> Unit,
-    modifier: Modifier = Modifier
+    initialSelectedIds: Set<String> = TasteInterest.DEFAULT_SELECTED_IDS,
+    onSaveTastePreferences: (Set<String>) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     var step by remember { mutableIntStateOf(0) }
+    var pickedTastes by remember(initialSelectedIds) { mutableStateOf(initialSelectedIds) }
 
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .background(colors.surface)
             .statusBarsPadding()
@@ -71,32 +78,49 @@ fun WelcomeOnboardingOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 22.dp, vertical = 14.dp)
         ) {
-            // Header step badge & Skip
+            // Top bar: Shabeki serif wordmark & "Skip for now"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Shabeki",
+                        fontFamily = NewsreaderFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 24.sp,
+                        color = colors.onSurface
+                    )
+                    Text(
+                        text = "${step + 1} / 2",
+                        style = typo.monoMicro,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.surfaceContainerHigh)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+
                 Text(
-                    text = "WELCOME · 0${step + 1} / 03",
-                    style = typo.monoMicro.copy(fontSize = 12.sp),
-                    color = colors.primary
-                )
-                Text(
-                    text = "Skip",
-                    style = typo.bodyMedium.copy(fontSize = 14.sp),
+                    text = "Skip for now",
+                    style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.onSurfaceVariant,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Skip welcome tour") { onFinish() }
+                        .clickable(role = Role.Button, onClickLabel = "Skip for now") { onFinish() }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
 
-            // Middle content pager
+            // Middle content
             AnimatedContent(
                 targetState = step,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -104,58 +128,64 @@ fun WelcomeOnboardingOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 18.dp)
+                    .padding(vertical = 16.dp)
             ) { page ->
-                when (page) {
-                    0 -> OnboardingPageRooms()
-                    1 -> OnboardingPageImport(
+                if (page == 0) {
+                    OnboardingPageTastes(
+                        selectedIds = pickedTastes,
+                        onToggleInterest = { id ->
+                            pickedTastes = if (id in pickedTastes) pickedTastes - id else pickedTastes + id
+                        }
+                    )
+                } else {
+                    OnboardingPageDeviceSetup(
                         hasAudioPermission = hasAudioPermission,
                         onRequestAudioPermission = onRequestAudioPermission,
-                        onImportBooks = onImportBooks
+                        onImportBooks = onImportBooks,
+                        onOpenBackupSettings = {
+                            onFinish()
+                            onOpenBackupSettings()
+                        }
                     )
-                    else -> OnboardingPageBackup(onOpenBackupSettings = {
-                        onFinish()
-                        onOpenBackupSettings()
-                    })
                 }
             }
 
-            // Bottom step dots & primary navigation buttons
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(3) { idx ->
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .size(if (idx == step) 18.dp else 7.dp, 7.dp)
-                                .clip(CircleShape)
-                                .background(if (idx == step) colors.primary else colors.outlineVariant)
-                        )
-                    }
-                }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+            Spacer(Modifier.height(12.dp))
+
+            // Sticky footer summary + action CTA
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (step == 0) {
+                        "${pickedTastes.size} picked · Saved only on this phone. Edit anytime."
+                    } else {
+                        "Everything in Shabeki works offline first. Change settings anytime."
+                    },
+                    style = typo.body.copy(fontSize = 12.5.sp),
+                    color = colors.onSurfaceVariant
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (step > 0) {
                         Box(
                             modifier = Modifier
+                                .kissaTactilePress(pressedScale = 0.96f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable(role = Role.Button, onClickLabel = "Previous welcome step") {
-                                    step = (step - 1).coerceAtLeast(0)
+                                .background(colors.surfaceContainerHigh)
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .clickable(role = Role.Button, onClickLabel = "Back to interests") {
+                                    step = 0
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "BACK",
-                                style = typo.uiMicro.copy(fontSize = 12.sp),
+                                text = "Back",
+                                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                                 color = colors.onSurface
                             )
                         }
@@ -164,20 +194,26 @@ fun WelcomeOnboardingOverlay(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .kissaTactilePress(pressedScale = 0.97f, enableHaptic = true)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.primary)
                             .clickable(
                                 role = Role.Button,
-                                onClickLabel = if (step < 2) "Next welcome step" else "Enter Shabeki"
+                                onClickLabel = if (step == 0) "Build my Home" else "Enter Shabeki"
                             ) {
-                                if (step < 2) step++ else onFinish()
+                                if (step == 0) {
+                                    onSaveTastePreferences(pickedTastes)
+                                    step = 1
+                                } else {
+                                    onFinish()
+                                }
                             }
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (step < 2) "CONTINUE" else "ENTER SHABEKI",
-                            style = typo.uiMicro.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                            text = if (step == 0) "Build my Home" else "Enter Shabeki",
+                            style = typo.bodyMedium.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.onPrimary
                         )
                     }
@@ -188,239 +224,176 @@ fun WelcomeOnboardingOverlay(
 }
 
 @Composable
-private fun OnboardingPageRooms() {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            text = "Two quiet rooms under one roof.",
-            style = typo.crateDisplay,
-            color = colors.onSurface
-        )
-        Text(
-            text = "Switch cleanly at the top between your Music Listening Room and your Dostoy Reading Room — both keep Home, Search, Library, and one shared Settings gear.",
-            style = typo.body.copy(fontSize = 14.sp),
-            color = colors.onSurfaceVariant
-        )
-
-        OnboardingFeatureCard(
-            icon = { Icon(Icons.Outlined.Album, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp)) },
-            title = "Listening Room · Shabeki",
-            body = "Spin local FLAC & MP3 folders, YouTube Music, Internet Archive pressings, Navidrome, and lossless radio with ReplayGain, EQ, and optional vinyl crackle."
-        )
-        OnboardingFeatureCard(
-            icon = { Icon(Icons.Outlined.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp)) },
-            title = "Reading Room · Dostoy",
-            body = "Read EPUB & TXT books in serif paper ink or listen to LibriVox audiobooks with smart rewind, highlights, dictionary lookup, and ambient music pairing."
-        )
-    }
-}
-
-@Composable
-private fun OnboardingPageImport(
-    hasAudioPermission: Boolean,
-    onRequestAudioPermission: () -> Unit,
-    onImportBooks: () -> Unit
+private fun OnboardingPageTastes(
+    selectedIds: Set<String>,
+    onToggleInterest: (String) -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            text = "Bring your own music and books.",
-            style = typo.crateDisplay,
-            color = colors.onSurface
-        )
-        Text(
-            text = "Shabeki scans your device music only when you allow access, and imports any .epub or .txt file straight from Files or WhatsApp.",
-            style = typo.body.copy(fontSize = 14.sp),
-            color = colors.onSurfaceVariant
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLow)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = if (hasAudioPermission) Icons.Rounded.CheckCircle else Icons.Outlined.LibraryMusic,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (hasAudioPermission) "Device music folder ready" else "Local Music Access",
-                        style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = if (hasAudioPermission) "Shabeki can read your local audio library offline."
-                        else "Allow audio permission now to load songs already on your phone.",
-                        style = typo.body.copy(fontSize = 12.sp),
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-            if (!hasAudioPermission) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primary)
-                        .clickable(role = Role.Button, onClickLabel = "Allow audio permission") {
-                            onRequestAudioPermission()
-                        }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "ALLOW AUDIO ACCESS",
-                        style = typo.uiMicro.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                        color = colors.onPrimary
-                    )
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLow)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Import Books & Audiobooks",
-                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                text = "What do you like?",
+                style = typo.crateDisplay.copy(fontSize = 28.sp),
                 color = colors.onSurface
             )
             Text(
-                text = "Tap below to pick .epub or .txt files now, or tap \"Open with Shabeki\" on any audio or book file later.",
-                style = typo.body.copy(fontSize = 12.sp),
+                text = "Your Listening Room and Reading Room start tuned around the genres and languages you pick.",
+                style = typo.body.copy(fontSize = 14.sp),
                 color = colors.onSurfaceVariant
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") {
-                        onImportBooks()
-                    }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "IMPORT .EPUB / .TXT FILE",
-                    style = typo.uiMicro.copy(fontSize = 12.sp),
-                    color = colors.primary
-                )
-            }
         }
+
+        TastePickerSectionList(
+            selectedIds = selectedIds,
+            onToggleInterest = onToggleInterest
+        )
     }
 }
 
 @Composable
-private fun OnboardingPageBackup(
+private fun OnboardingPageDeviceSetup(
+    hasAudioPermission: Boolean,
+    onRequestAudioPermission: () -> Unit,
+    onImportBooks: () -> Unit,
     onOpenBackupSettings: () -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            text = "Keep backups & share with friends.",
-            style = typo.crateDisplay,
-            color = colors.onSurface
-        )
-        Text(
-            text = "Your playlists, listening logbook, book shelf, highlights, and reading progress live locally on your phone.",
-            style = typo.body.copy(fontSize = 14.sp),
-            color = colors.onSurfaceVariant
-        )
-
-        OnboardingFeatureCard(
-            icon = { Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp)) },
-            title = "Settings -> Backup & Restore",
-            body = "Export one compact JSON backup anytime before updating builds or switching phones. Playlists also export as small track-source files (no large audio binaries) to share with friends."
-        )
-        KissaLedgerDivider()
-        Text(
-            text = "Wi-Fi-only downloads start ON by default to protect mobile data. You can adjust downloads, cache limit, crash reports, and check your version under Settings.",
-            style = typo.body.copy(fontSize = 13.sp),
-            color = colors.onSurfaceVariant
-        )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                .clickable(role = Role.Button, onClickLabel = "Open backup settings") {
-                    onOpenBackupSettings()
-                }
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "OPEN BACKUP & RESTORE NOW",
-                style = typo.uiMicro.copy(fontSize = 12.sp),
-                color = colors.primary
+                text = "Your files on this phone",
+                style = typo.crateDisplay.copy(fontSize = 26.sp),
+                color = colors.onSurface
+            )
+            Text(
+                text = "Optional: connect songs or books already saved on your phone, or restore an earlier Shabeki backup.",
+                style = typo.body.copy(fontSize = 14.sp),
+                color = colors.onSurfaceVariant
             )
         }
+
+        // Local Music access card
+        OnboardingActionCard(
+            icon = {
+                Icon(
+                    imageVector = if (hasAudioPermission) Icons.Rounded.CheckCircle else Icons.Outlined.LibraryMusic,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(21.dp)
+                )
+            },
+            title = if (hasAudioPermission) "Device music folder ready" else "Local music folders",
+            body = if (hasAudioPermission) {
+                "Shabeki can read FLAC, MP3, and WAV folders on this phone offline."
+            } else {
+                "Allow audio access to scan music folders already on your device."
+            },
+            actionLabel = if (hasAudioPermission) null else "Allow audio access",
+            onAction = onRequestAudioPermission
+        )
+
+        // EPUB / TXT import card
+        OnboardingActionCard(
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.FileOpen,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(21.dp)
+                )
+            },
+            title = "Import EPUB or TXT books",
+            body = "Bring books from Files or WhatsApp into your Reading Room.",
+            actionLabel = "Pick .epub / .txt file",
+            onAction = onImportBooks
+        )
+
+        // Backup & Restore card
+        OnboardingActionCard(
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.CloudDownload,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(21.dp)
+                )
+            },
+            title = "Restore a Shabeki backup",
+            body = "Already exported a JSON backup? Load playlists, books, highlights, and logbook history.",
+            actionLabel = "Open Backup & Restore",
+            onAction = onOpenBackupSettings
+        )
     }
 }
 
 @Composable
-private fun OnboardingFeatureCard(
+private fun OnboardingActionCard(
     icon: @Composable () -> Unit,
     title: String,
-    body: String
+    body: String,
+    actionLabel: String?,
+    onAction: () -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainerLow)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
             .padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.primaryContainer.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            icon()
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(colors.primaryContainer.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                icon()
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    style = typo.bodyMedium.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface
+                )
+                Text(
+                    text = body,
+                    style = typo.body.copy(fontSize = 12.5.sp),
+                    color = colors.onSurfaceVariant
+                )
+            }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = title,
-                style = typo.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.onSurface
-            )
-            Text(
-                text = body,
-                style = typo.body.copy(fontSize = 13.sp),
-                color = colors.onSurfaceVariant
-            )
+        if (actionLabel != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .kissaTactilePress(pressedScale = 0.97f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.primary
+                )
+            }
         }
     }
 }

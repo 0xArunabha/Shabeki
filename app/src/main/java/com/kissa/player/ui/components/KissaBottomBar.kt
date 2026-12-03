@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -54,7 +56,7 @@ import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
-/** Option B Pocket Shelf elevated pill bottom dock shared across both Music and Books rooms (3 tabs). */
+/** Editorial 3-tab bottom bar shared across Music and Books rooms with top pill indicator. */
 @Composable
 fun KissaBottomBar(
     selectedTab: MainDestination,
@@ -65,41 +67,35 @@ fun KissaBottomBar(
     onSelectDostoyTab: (DostoyDestination) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
+    val slotCount = if (activeRoom == ShabekiRoom.MUSIC) {
+        MainDestination.entries.size
+    } else {
+        DostoyDestination.entries.size
+    }
+    val selectedIndex = if (activeRoom == ShabekiRoom.MUSIC) {
+        MainDestination.entries.indexOf(selectedTab).coerceAtLeast(0)
+    } else {
+        DostoyDestination.entries.indexOf(selectedDostoyTab).coerceAtLeast(0)
+    }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.surface)
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        val slotSpacing = 4.dp
-        val slotCount = if (activeRoom == ShabekiRoom.MUSIC) {
-            MainDestination.entries.size
-        } else {
-            DostoyDestination.entries.size
-        }
-        val selectedIndex = if (activeRoom == ShabekiRoom.MUSIC) {
-            MainDestination.entries.indexOf(selectedTab).coerceAtLeast(0)
-        } else {
-            DostoyDestination.entries.indexOf(selectedDostoyTab).coerceAtLeast(0)
-        }
-
+        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                .padding(4.dp)
+                .height(64.dp)
         ) {
-            val totalSpacing = slotSpacing * (slotCount - 1)
-            val slotWidth = ((maxWidth - totalSpacing) / slotCount).coerceAtLeast(0.dp)
+            val slotWidth = (maxWidth / slotCount).coerceAtLeast(0.dp)
+            val indicatorWidth = 28.dp
             val indicatorOffset by animateDpAsState(
-                targetValue = (slotWidth + slotSpacing) * selectedIndex,
+                targetValue = slotWidth * selectedIndex + (slotWidth - indicatorWidth) / 2f,
                 animationSpec = spring(
-                    dampingRatio = 0.80f,
+                    dampingRatio = 0.82f,
                     stiffness = 460f
                 ),
                 label = "dockIndicatorOffset"
@@ -108,15 +104,14 @@ fun KissaBottomBar(
             Box(
                 modifier = Modifier
                     .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
-                    .width(slotWidth)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .width(indicatorWidth)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
                     .background(colors.primary)
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(slotSpacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (activeRoom == ShabekiRoom.MUSIC) {
@@ -168,12 +163,12 @@ private fun PocketDockSlot(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val fg by animateColorAsState(
-        targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
         animationSpec = tween(200),
         label = "dockPillFg"
     )
     val iconScale by animateFloatAsState(
-        targetValue = if (active) 1.08f else 1f,
+        targetValue = if (active) 1.06f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = 500f
@@ -181,11 +176,10 @@ private fun PocketDockSlot(
         label = "dockIconScale"
     )
 
-    Row(
+    Column(
         modifier = modifier
-            .height(42.dp)
-            .kissaTactilePress(pressedScale = 0.94f)
-            .clip(RoundedCornerShape(10.dp))
+            .height(64.dp)
+            .kissaTactilePress(pressedScale = 0.96f)
             .semantics {
                 selected = active
                 contentDescription = "$label tab"
@@ -195,22 +189,22 @@ private fun PocketDockSlot(
                 onClickLabel = "Open $label",
                 onClick = onClick
             )
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = fg,
             modifier = Modifier
-                .size(18.dp)
+                .size(22.dp)
                 .graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale
                 }
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             style = typo.bodyMedium.copy(

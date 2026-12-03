@@ -62,6 +62,42 @@ class ArchiveOrgProvider(
             .build()
     }
 
+    suspend fun loadWeeklyHotHiRes(
+        topicFilter: String? = null,
+        maxItems: Int = 5
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val cleanTopic = topicFilter?.trim()?.takeIf { it.isNotBlank() }
+        val cacheKey = "hot_weekly_${cleanTopic.orEmpty().lowercase()}_$maxItems"
+        searchCache[cacheKey]?.let { return@withContext it }
+
+        val topicClause = cleanTopic?.let { t ->
+            val sanitized = t.replace("\"", " ").replace("(", " ").replace(")", " ").trim()
+            if (sanitized.isNotBlank()) "($sanitized) AND " else ""
+        }.orEmpty()
+        val query = """${topicClause}mediatype:audio AND (collection:etree OR collection:netlabels OR collection:audio_music) AND format:("24bit Flac" OR "Flac")"""
+        var results = executeArchiveSearch(
+            rawLucasQuery = query,
+            maxItems = maxItems,
+            tracksPerItem = 2,
+            totalLimit = maxItems * 2,
+            sortSpec = "week+desc"
+        )
+        if (results.isEmpty() && cleanTopic != null) {
+            val broadQuery = """mediatype:audio AND (collection:etree OR collection:netlabels) AND format:("24bit Flac" OR "Flac")"""
+            results = executeArchiveSearch(
+                rawLucasQuery = broadQuery,
+                maxItems = maxItems,
+                tracksPerItem = 2,
+                totalLimit = maxItems * 2,
+                sortSpec = "week+desc"
+            )
+        }
+        if (results.isNotEmpty()) {
+            searchCache[cacheKey] = results
+        }
+        results
+    }
+
     override suspend fun search(query: String): List<Track> = search(query, maxItems = 8)
 
     suspend fun search(query: String, maxItems: Int = 8): List<Track> = withContext(Dispatchers.IO) {
@@ -118,13 +154,14 @@ class ArchiveOrgProvider(
         rawLucasQuery: String,
         maxItems: Int,
         tracksPerItem: Int,
-        totalLimit: Int
+        totalLimit: Int,
+        sortSpec: String = "downloads+desc"
     ): List<Track> = coroutineScope {
         val items = runCatching {
             val encoded = URLEncoder.encode(rawLucasQuery, "UTF-8")
             val url = "https://archive.org/advancedsearch.php?q=$encoded" +
                 "&fl[]=identifier,title,creator,year,date,downloads" +
-                "&sort[]=downloads+desc&rows=$maxItems&output=json"
+                "&sort[]=$sortSpec&rows=$maxItems&output=json"
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)

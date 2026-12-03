@@ -38,6 +38,10 @@ import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.data.model.HotCatalogState
+import com.kissa.player.data.model.SearchScope
+import com.kissa.player.data.model.TastePreferences
+import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -98,7 +102,18 @@ fun DostoyRoomShell(
     measuredWpm: Int = 220,
     onSelectCatalogLanguage: (BookLanguageFilter) -> Unit = {},
     onLoadMoreBooks: () -> Unit = {},
-    onOpenSourcesSettings: () -> Unit = {}
+    onOpenSourcesSettings: () -> Unit = {},
+    tastePreferences: TastePreferences = TastePreferences(),
+    hotCatalog: HotCatalogState = HotCatalogState(),
+    activeSearchScope: SearchScope = SearchScope.BOOKS,
+    activeTrackId: String? = null,
+    resolvingHotTrackId: String? = null,
+    resolveCoverResId: (String?) -> Int = { 0 },
+    onSelectBookTasteChip: (String) -> Unit = {},
+    onEditInterests: () -> Unit = {},
+    onSelectSearchScope: (SearchScope) -> Unit = {},
+    onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
+    onOpenHotSeeAll: (String) -> Unit = {}
 ) {
     val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
     AnimatedContent(
@@ -124,6 +139,8 @@ fun DostoyRoomShell(
                 bookProgressMap = bookProgressMap,
                 offlineBookIds = offlineBookIds,
                 measuredWpm = measuredWpm,
+                tastePreferences = tastePreferences,
+                hotCatalog = hotCatalog,
                 onOpenCatalog = { filter ->
                     onSelectCatalogFilter(filter)
                     onSelectDestination(DostoyDestination.CATALOG)
@@ -135,6 +152,9 @@ fun DostoyRoomShell(
                 onImportLocalBook = onImportLocalBook,
                 onOpenBookDetail = onOpenBookDetail,
                 onResumeBook = onResumeBook,
+                onSelectBookTasteChip = onSelectBookTasteChip,
+                onEditInterests = onEditInterests,
+                onOpenHotSeeAll = onOpenHotSeeAll,
                 modifier = modifier
             )
 
@@ -154,6 +174,11 @@ fun DostoyRoomShell(
                 offlineBookIds = offlineBookIds,
                 downloadingBookIds = downloadingBookIds,
                 measuredWpm = measuredWpm,
+                hotCatalog = hotCatalog,
+                activeSearchScope = activeSearchScope,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
                 onQueryChange = onQueryChange,
                 onSelectFilter = onSelectCatalogFilter,
                 onSelectLanguage = onSelectCatalogLanguage,
@@ -164,6 +189,9 @@ fun DostoyRoomShell(
                 onToggleSaveBook = onToggleSaveBook,
                 onToggleOfflineBook = onToggleOfflineBook,
                 onOpenSourcesSettings = onOpenSourcesSettings,
+                onSelectSearchScope = onSelectSearchScope,
+                onPlayHotTrack = onPlayHotTrack,
+                onOpenHotSeeAll = onOpenHotSeeAll,
                 modifier = modifier
             )
 

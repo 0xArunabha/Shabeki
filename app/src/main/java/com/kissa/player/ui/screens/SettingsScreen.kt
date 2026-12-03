@@ -191,7 +191,9 @@ fun SettingsScreen(
     onClearAllCaches: () -> Unit = {},
     onShareCrashReport: () -> Unit = {},
     onClearCrashReport: () -> Unit = {},
-    onReplayWelcome: () -> Unit = {}
+    onReplayWelcome: () -> Unit = {},
+    tasteCount: Int = 0,
+    onEditInterests: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -294,9 +296,11 @@ fun SettingsScreen(
                     wifiOnlyDownloads = wifiOnlyDownloads,
                     streamCacheUsedBytes = streamCacheUsedBytes,
                     streamCacheLimitMb = streamCacheLimitMb,
+                    tasteCount = tasteCount,
                     onSelectSection = onSelectSection,
                     onSelectSurfaceMode = onSelectSurfaceMode,
-                    onSetSleepTimer = onSetSleepTimer
+                    onSetSleepTimer = onSetSleepTimer,
+                    onEditInterests = onEditInterests
                 )
 
                 SettingsSection.ACOUSTICS -> AcousticsScreen(
@@ -431,9 +435,11 @@ private fun SettingsOverviewBody(
     wifiOnlyDownloads: Boolean,
     streamCacheUsedBytes: Long,
     streamCacheLimitMb: Int,
+    tasteCount: Int,
     onSelectSection: (SettingsSection) -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
-    onSetSleepTimer: (SleepTimerOption) -> Unit
+    onSetSleepTimer: (SleepTimerOption) -> Unit,
+    onEditInterests: () -> Unit
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -468,6 +474,12 @@ private fun SettingsOverviewBody(
                     .background(colors.surfaceContainerLow)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             ) {
+                SettingsHubRow(
+                    title = "Home Tastes & Interests",
+                    subtitle = "$tasteCount genres, languages & radio styles picked",
+                    onClick = onEditInterests
+                )
+                KissaLedgerDivider()
                 SettingsHubRow(
                     title = "Acoustics & Equaliser",
                     subtitle = "${acoustics.presetName} · ${acoustics.mixerBehaviorLabel}",
@@ -546,8 +558,8 @@ private fun SettingsOverviewBody(
                         val active = mode == surfaceMode
                         val label = when (mode) {
                             SurfaceMode.AUTO -> "Auto"
-                            SurfaceMode.DAYLIGHT_STONE -> "Stoneware"
-                            SurfaceMode.KILN_CHARCOAL -> "Kiln Dark"
+                            SurfaceMode.DAYLIGHT_STONE -> "Day"
+                            SurfaceMode.KILN_CHARCOAL -> "Night"
                         }
                         Box(
                             modifier = Modifier

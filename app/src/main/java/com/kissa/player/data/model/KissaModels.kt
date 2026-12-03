@@ -606,3 +606,122 @@ data class PendingScrobble(
     val durationSec: Long,
     val timestampEpochSec: Long
 )
+
+enum class TasteGroup {
+    MUSIC,
+    BOOKS,
+    RADIO
+}
+
+enum class TasteInterest(
+    val id: String,
+    val group: TasteGroup,
+    val label: String,
+    val isBengali: Boolean,
+    val musicQuerySeed: String = "",
+    val bookQuerySeed: String = "",
+    val radioTag: String = "",
+    val prefersIndia: Boolean = false
+) {
+    MUSIC_LOFI("m_lofi", TasteGroup.MUSIC, "Lo-fi", false, musicQuerySeed = "lofi chill beats"),
+    MUSIC_CLASSICAL("m_classical", TasteGroup.MUSIC, "Classical", false, musicQuerySeed = "indian classical sitar instrumental"),
+    MUSIC_BENGALI("m_bn", TasteGroup.MUSIC, "বাংলা গান", true, musicQuerySeed = "bengali modern rabindra sangeet", prefersIndia = true),
+    MUSIC_OLD_HINDI("m_hindi", TasteGroup.MUSIC, "Old Hindi", false, musicQuerySeed = "kishore kumar lata mangeshkar classics", prefersIndia = true),
+    MUSIC_GHAZAL("m_ghazal", TasteGroup.MUSIC, "Ghazal", false, musicQuerySeed = "jagjit singh ghazal classics", prefersIndia = true),
+    MUSIC_JAZZ("m_jazz", TasteGroup.MUSIC, "Jazz", false, musicQuerySeed = "bill evans modal jazz trio"),
+
+    BOOKS_CLASSICS("b_classics", TasteGroup.BOOKS, "Classics", false, bookQuerySeed = "classics literature"),
+    BOOKS_MYSTERY("b_mystery", TasteGroup.BOOKS, "Mystery", false, bookQuerySeed = "mystery detective"),
+    BOOKS_POETRY("b_poetry", TasteGroup.BOOKS, "Poetry", false, bookQuerySeed = "poetry"),
+    BOOKS_BENGALI("b_bn", TasteGroup.BOOKS, "বাংলা", true, bookQuerySeed = "bengali", prefersIndia = true),
+    BOOKS_PHILOSOPHY("b_philosophy", TasteGroup.BOOKS, "Philosophy", false, bookQuerySeed = "philosophy"),
+    BOOKS_SCIENCE("b_science", TasteGroup.BOOKS, "Science", false, bookQuerySeed = "science"),
+
+    RADIO_NEWS("r_news", TasteGroup.RADIO, "News", false, radioTag = "news", prefersIndia = true),
+    RADIO_TALK("r_talk", TasteGroup.RADIO, "Talk", false, radioTag = "talk"),
+    RADIO_RETRO("r_retro", TasteGroup.RADIO, "Retro hits", false, radioTag = "oldies", prefersIndia = true),
+    RADIO_CHILL("r_chill", TasteGroup.RADIO, "Chill", false, radioTag = "chillout"),
+    RADIO_DEVOTIONAL("r_devotional", TasteGroup.RADIO, "Devotional", false, radioTag = "devotional", prefersIndia = true),
+    RADIO_CRICKET("r_cricket", TasteGroup.RADIO, "Cricket", false, radioTag = "sports", prefersIndia = true);
+
+    companion object {
+        val DEFAULT_SELECTED_IDS: Set<String> = setOf("m_lofi", "m_bn", "b_classics", "b_bn", "r_chill")
+        fun byGroup(group: TasteGroup): List<TasteInterest> = entries.filter { it.group == group }
+        fun fromId(id: String): TasteInterest? = entries.firstOrNull { it.id == id }
+    }
+}
+
+@Immutable
+data class TastePreferences(
+    val selectedIds: Set<String> = TasteInterest.DEFAULT_SELECTED_IDS
+) {
+    fun interestsFor(group: TasteGroup): List<TasteInterest> =
+        TasteInterest.byGroup(group).filter { it.id in selectedIds }
+
+    val hasBengaliPreference: Boolean
+        get() = TasteInterest.MUSIC_BENGALI.id in selectedIds || TasteInterest.BOOKS_BENGALI.id in selectedIds
+
+    val prefersIndiaCharts: Boolean
+        get() = selectedIds.any { TasteInterest.fromId(it)?.prefersIndia == true }
+}
+
+enum class SearchScope(val label: String) {
+    MUSIC("Music & Radio"),
+    BOOKS("Books & Audio")
+}
+
+@Immutable
+data class RankedHotItem<T>(
+    val rank: Int,
+    val item: T
+)
+
+@Immutable
+data class HotShelf<T>(
+    val key: String,
+    val title: String,
+    val sourceLine: String,
+    val items: List<RankedHotItem<T>> = emptyList(),
+    val isLoading: Boolean = false
+)
+
+@Immutable
+data class HotCatalogState(
+    val activeMusicChipId: String = "for_you",
+    val activeBookChipId: String = "for_you",
+    val musicMainstream: HotShelf<Track> = HotShelf(
+        key = "hot_music",
+        title = "Hot right now",
+        sourceLine = "Most played this week · via ListenBrainz"
+    ),
+    val musicRadio: HotShelf<Track> = HotShelf(
+        key = "hot_radio",
+        title = "Hot on radio",
+        sourceLine = "Most clicked today · via Radio Browser"
+    ),
+    val musicHiRes: HotShelf<Track> = HotShelf(
+        key = "hot_hires",
+        title = "Hot Hi-Res & concerts",
+        sourceLine = "Most downloaded this week · Internet Archive"
+    ),
+    val musicPersonal: HotShelf<Track> = HotShelf(
+        key = "hot_own_music",
+        title = "Your own hot",
+        sourceLine = "Your most played this month · On this phone"
+    ),
+    val booksEbooks: HotShelf<BookItem> = HotShelf(
+        key = "hot_ebooks",
+        title = "Hot ebooks",
+        sourceLine = "Trending this week · Open Library, Gutendex & Archive"
+    ),
+    val booksAudiobooks: HotShelf<BookItem> = HotShelf(
+        key = "hot_audiobooks",
+        title = "Hot audiobooks",
+        sourceLine = "Most downloaded · LibriVox on Internet Archive"
+    ),
+    val booksPersonal: HotShelf<BookItem> = HotShelf(
+        key = "hot_own_books",
+        title = "Your own hot",
+        sourceLine = "Most read this month · On this phone"
+    )
+)

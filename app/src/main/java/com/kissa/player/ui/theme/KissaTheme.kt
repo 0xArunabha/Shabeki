@@ -77,7 +77,17 @@ fun KissaTheme(
         outline = animateThemeColor(rawColors.outline),
         outlineVariant = animateThemeColor(rawColors.outlineVariant),
         inverseSurface = animateThemeColor(rawColors.inverseSurface),
-        error = animateThemeColor(rawColors.error)
+        error = animateThemeColor(rawColors.error),
+        lagoonBright = animateThemeColor(rawColors.lagoonBright),
+        hotFlame = animateThemeColor(rawColors.hotFlame),
+        hotBadgeBg = animateThemeColor(rawColors.hotBadgeBg),
+        onHotBadge = animateThemeColor(rawColors.onHotBadge),
+        heroGradientStart = animateThemeColor(rawColors.heroGradientStart),
+        heroGradientEnd = animateThemeColor(rawColors.heroGradientEnd),
+        heroInk = animateThemeColor(rawColors.heroInk),
+        heroMuted = animateThemeColor(rawColors.heroMuted),
+        heroBtnBg = animateThemeColor(rawColors.heroBtnBg),
+        heroBtnFg = animateThemeColor(rawColors.heroBtnFg)
     )
 
     val kissaType = KissaTypography()

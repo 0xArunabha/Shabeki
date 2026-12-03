@@ -1,9 +1,15 @@
 package com.kissa.player.ui.components
 
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -22,34 +28,55 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kissa.player.ui.theme.LocalKissaColors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
+/** Checks OS animator scale so shimmer, stagger, and scale growth respect reduced motion. */
+@Composable
+fun rememberReduceMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+}
+
 /**
- * Tactile spring compress modifier that observes press state passively on
+ * Tactile 90ms press compress modifier (to 97% with a subtle haptic tick) observing
  * [PointerEventPass.Initial] so existing click and drag handlers keep working normally.
  */
 fun Modifier.kissaTactilePress(
     enabled: Boolean = true,
-    pressedScale: Float = 0.96f
+    pressedScale: Float = 0.97f,
+    enableHaptic: Boolean = false
 ): Modifier = composed {
+    val reduceMotion = rememberReduceMotion()
+    val haptic = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (enabled && pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = 620f
-        ),
+        targetValue = if (enabled && pressed && !reduceMotion) pressedScale else 1f,
+        animationSpec = tween(durationMillis = 90),
         label = "kissaTactileScale"
     )
     this
@@ -57,7 +84,7 @@ fun Modifier.kissaTactilePress(
             scaleX = scale
             scaleY = scale
         }
-        .pointerInput(enabled) {
+        .pointerInput(enabled, enableHaptic, reduceMotion) {
             if (!enabled) {
                 pressed = false
                 return@pointerInput
@@ -67,11 +94,80 @@ fun Modifier.kissaTactilePress(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val anyPressed = event.changes.any { it.pressed }
                     if (pressed != anyPressed) {
+                        if (anyPressed && enableHaptic) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                         pressed = anyPressed
                     }
                 }
             }
         }
+}
+
+/**
+ * Staggered card entrance (40 ms per item, 12 dp upward rise + fade).
+ * Falls back to a simple gentle fade under reduced motion.
+ */
+fun Modifier.kissaShelfEntrance(index: Int): Modifier = composed {
+    val reduceMotion = rememberReduceMotion()
+    val progress = remember { Animatable(if (reduceMotion) 0f else 0f) }
+    LaunchedEffect(index, reduceMotion) {
+        if (reduceMotion) {
+            progress.animateTo(1f, animationSpec = tween(durationMillis = 160))
+        } else {
+            val staggerMs = (index.coerceIn(0, 8)) * 40
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 220, delayMillis = staggerMs)
+            )
+        }
+    }
+    graphicsLayer {
+        alpha = progress.value
+        translationY = if (reduceMotion) 0f else (1f - progress.value) * 12.dp.toPx()
+    }
+}
+
+/**
+ * Card-shaped loading shimmer (1.2s loop) drawn cleanly behind placeholder silhouettes.
+ * Displays a static muted wash when system reduced motion is enabled.
+ */
+fun Modifier.kissaShimmer(
+    cornerRadius: Dp = 8.dp
+): Modifier = composed {
+    val colors = LocalKissaColors.current
+    val reduceMotion = rememberReduceMotion()
+    val base = colors.surfaceContainerHigh
+    val highlight = colors.surfaceContainerLowest.copy(alpha = if (colors.isDark) 0.14f else 0.72f)
+    if (reduceMotion) {
+        return@composed drawBehind {
+            val r = cornerRadius.toPx()
+            drawRoundRect(color = base, cornerRadius = CornerRadius(r, r))
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "kissaShimmer")
+    val shift by transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerShift"
+    )
+    drawBehind {
+        val r = cornerRadius.toPx()
+        val w = size.width.coerceAtLeast(1f)
+        val brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(w * (shift - 0.5f), 0f),
+            end = Offset(w * shift, size.height)
+        )
+        drawRoundRect(
+            brush = brush,
+            cornerRadius = CornerRadius(r, r)
+        )
+    }
 }
 
 /**

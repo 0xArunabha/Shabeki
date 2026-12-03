@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,38 +25,46 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateViewMode
+import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.TasteGroup
+import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.AnimatedEqualizerBars
-import com.kissa.player.ui.components.KissaHeaderIconButton
+import com.kissa.player.ui.components.HotMusicShelf
+import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.NewsreaderFamily
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
@@ -94,7 +103,14 @@ fun LoungeScreen(
     featuredHiResTracks: List<Track> = emptyList(),
     isLoadingFeaturedHiRes: Boolean = false,
     onPlayHiResTrack: (Track, List<Track>) -> Unit = { _, _ -> },
-    onPlayRadioStation: (Track) -> Unit = {}
+    onPlayRadioStation: (Track) -> Unit = {},
+    tastePreferences: TastePreferences = TastePreferences(),
+    hotCatalog: HotCatalogState = HotCatalogState(),
+    resolvingHotTrackId: String? = null,
+    onSelectMusicTasteChip: (String) -> Unit = {},
+    onEditInterests: () -> Unit = {},
+    onPlayHotTrack: (Track, List<Track>) -> Unit = { track, list -> onPlayTrack(track, list) },
+    onOpenHotSeeAll: (String) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -126,7 +142,9 @@ fun LoungeScreen(
     }
 
     val idleStarterTrack = if (playback.currentTrack == null) {
-        allTracks.firstOrNull() ?: radioStations.firstOrNull()
+        hotCatalog.musicMainstream.items.firstOrNull()?.item
+            ?: allTracks.firstOrNull()
+            ?: radioStations.firstOrNull()
     } else null
 
     LazyColumn(
@@ -134,30 +152,68 @@ fun LoungeScreen(
             .fillMaxSize()
             .background(colors.surface),
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Editorial Header with plain subtitle (Search lives in bottom Search tab)
-        item(key = "lounge_header") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Lounge",
-                    style = typo.crateDisplay,
-                    color = colors.onSurface
-                )
-                Text(
-                    text = "Music, live radio & recent plays",
-                    style = typo.body,
-                    color = colors.onSurfaceVariant
-                )
-            }
+        // 1. Hero Resume / Ready Card
+        item(key = "lounge_hero_card") {
+            val active = playback.currentTrack
+            val displayTrack = active ?: idleStarterTrack
+            val isStarter = active == null && idleStarterTrack != null
+            LoungeHeroCard(
+                track = displayTrack,
+                isPlaying = playback.isPlaying && active != null,
+                isStarter = isStarter,
+                durationMs = playback.durationMs,
+                positionMsFlow = positionMsFlow,
+                resolveCoverResId = resolveCoverResId,
+                onPrimaryAction = {
+                    when {
+                        active != null -> onTogglePlayPause()
+                        displayTrack != null -> {
+                            when {
+                                displayTrack.isLiveStream -> onPlayRadioStation(displayTrack)
+                                displayTrack.sourceType == SourceType.ARCHIVE_ORG -> onPlayHiResTrack(
+                                    displayTrack,
+                                    featuredHiResTracks.ifEmpty { listOf(displayTrack) }
+                                )
+                                displayTrack.sourceType == SourceType.YTM && displayTrack.ytmVideoId == null ->
+                                    onPlayHotTrack(displayTrack, hotCatalog.musicMainstream.items.map { it.item })
+                                else -> onPlayTrack(displayTrack, allTracks.ifEmpty { listOf(displayTrack) })
+                            }
+                        }
+                        else -> onOpenSearch()
+                    }
+                },
+                onCardClick = {
+                    if (active != null) onOpenPlatter() else onOpenSearch()
+                }
+            )
         }
 
-        // 2. Local Audio Permission Banner (when needed)
+        // 2. Taste Filter Chips + visible Edit trigger
+        item(key = "lounge_taste_strip") {
+            TasteFilterStrip(
+                selectedIds = tastePreferences.selectedIds,
+                group = TasteGroup.MUSIC,
+                activeChipId = hotCatalog.activeMusicChipId,
+                onSelectChip = onSelectMusicTasteChip,
+                onEditInterests = onEditInterests
+            )
+        }
+
+        // 3. Hot right now (Mainstream / Language-aware picks)
+        item(key = "lounge_hot_mainstream") {
+            HotMusicShelf(
+                shelf = hotCatalog.musicMainstream,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+            )
+        }
+
+        // 4. Local Audio Permission Banner (compact, non-blocking)
         if (!hasAudioPermission) {
             item(key = "lounge_permission") {
                 Row(
@@ -166,18 +222,11 @@ fun LoungeScreen(
                         .padding(horizontal = 18.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surfaceContainerLow)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .height(28.dp)
-                            .background(colors.primary)
-                    )
-                    Spacer(Modifier.width(10.dp))
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
@@ -186,17 +235,17 @@ fun LoungeScreen(
                             imageVector = Icons.Rounded.LibraryMusic,
                             contentDescription = null,
                             tint = colors.primary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Connect your device crate",
-                                style = typo.bodyMedium,
+                                text = "Connect your device music",
+                                style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.onSurface
                             )
                             Text(
-                                text = "Allow audio access to surface your local FLAC & MP3 shelves here.",
+                                text = "Allow audio access for local FLAC & MP3 folders.",
                                 style = typo.body.copy(fontSize = 12.sp),
                                 color = colors.onSurfaceVariant
                             )
@@ -205,14 +254,15 @@ fun LoungeScreen(
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
+                            .kissaTactilePress(pressedScale = 0.94f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.primary)
                             .clickable(onClick = onRequestAudioPermission)
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = "ALLOW",
-                            style = typo.uiMicro,
+                            text = "Allow",
+                            style = typo.uiLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.onPrimary
                         )
                     }
@@ -220,86 +270,43 @@ fun LoungeScreen(
             }
         }
 
-        // 3. First-run quick-start card ONLY when nothing is staged in MiniPlatterStrip
-        if (idleStarterTrack != null) {
-            item(key = "lounge_idle_starter") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .kissaTactilePress(pressedScale = 0.97f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surfaceContainerLow)
-                        .clickable {
-                            when {
-                                idleStarterTrack.isLiveStream -> onPlayRadioStation(idleStarterTrack)
-                                idleStarterTrack.sourceType == SourceType.ARCHIVE_ORG -> onPlayHiResTrack(
-                                    idleStarterTrack,
-                                    featuredHiResTracks.ifEmpty { listOf(idleStarterTrack) }
-                                )
-                                else -> onPlayTrack(idleStarterTrack, allTracks.ifEmpty { listOf(idleStarterTrack) })
-                            }
-                        }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .shadow(1.dp, RoundedCornerShape(8.dp))
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer)
-                    ) {
-                        TrackCoverImage(
-                            track = idleStarterTrack,
-                            resolveCoverResId = resolveCoverResId,
-                            contentDescription = idleStarterTrack.album,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "STAGE ON PLATTER",
-                            style = typo.uiMicro,
-                            color = colors.primary
-                        )
-                        Text(
-                            text = stylizeScriptText(idleStarterTrack.title),
-                            style = typo.ledgerTitle.forScript(idleStarterTrack.title),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val starterMeta = "${idleStarterTrack.artist} · ${idleStarterTrack.codecLabel}"
-                        Text(
-                            text = stylizeScriptText(starterMeta),
-                            style = typo.body.copy(fontSize = 12.sp).forScript(starterMeta),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Start playback",
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
+        // 5. Hot on Radio
+        item(key = "lounge_hot_radio") {
+            HotMusicShelf(
+                shelf = hotCatalog.musicRadio,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+            )
         }
 
-        // 4. Shelf: RECENTLY SPUN (Quick Horizontal Track Carousel)
+        // 6. Hot Hi-Res & Concerts
+        item(key = "lounge_hot_hires") {
+            HotMusicShelf(
+                shelf = hotCatalog.musicHiRes,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicHiRes.key) }
+            )
+        }
+
+        // 7. Your own hot (offline personal most-played this month)
+        item(key = "lounge_hot_personal") {
+            HotMusicShelf(
+                shelf = hotCatalog.musicPersonal,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) }
+            )
+        }
+
+        // 8. Shelf: RECENTLY SPUN (Quick Horizontal Track Carousel)
         if (recentTracks.isNotEmpty()) {
             item(key = "lounge_recent_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -503,6 +510,202 @@ fun LoungeScreen(
 }
 
 @Composable
+private fun LoungeHeroCard(
+    track: Track?,
+    isPlaying: Boolean,
+    isStarter: Boolean,
+    durationMs: Long,
+    positionMsFlow: StateFlow<Long>,
+    resolveCoverResId: (String?) -> Int,
+    onPrimaryAction: () -> Unit,
+    onCardClick: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val cardShape = RoundedCornerShape(16.dp)
+
+    val eyebrow = when {
+        track != null && isPlaying -> "PLAYING NOW"
+        track != null && !isStarter -> "RESUME LISTENING"
+        track != null -> "READY ON PLATTER"
+        else -> "LISTENING ROOM"
+    }
+    val headline = track?.title ?: "Start with something warm"
+    val subline = when {
+        track != null -> listOf(track.artist, track.codecLabel)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        else -> "Spin Hot picks, live FLAC radio, or local folders."
+    }
+    val ctaText = when {
+        track != null && isPlaying -> "Pause"
+        track != null && !isStarter -> "Resume"
+        track != null -> "Play"
+        else -> "Browse Hot"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .heightIn(min = 196.dp)
+            .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
+            .clip(cardShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
+                )
+            )
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.25f), cardShape)
+            .clickable(role = Role.Button, onClick = onCardClick)
+            .padding(18.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isPlaying) {
+                        AnimatedEqualizerBars(
+                            isPlaying = true,
+                            color = colors.lagoonBright,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 11.dp, height = 10.dp)
+                        )
+                    }
+                    Text(
+                        text = eyebrow,
+                        style = typo.uiMicro,
+                        color = colors.heroMuted,
+                        maxLines = 1
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = stylizeScriptText(headline, useSerif = true),
+                        style = typo.trackHeadline.copy(
+                            fontFamily = NewsreaderFamily,
+                            fontSize = 21.sp,
+                            lineHeight = 25.sp
+                        ).forScript(headline, useSerif = true),
+                        color = colors.heroInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stylizeScriptText(subline),
+                        style = typo.body.copy(fontSize = 12.5.sp).forScript(subline),
+                        color = colors.heroMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (track != null && !isStarter) {
+                        HeroTimecodeLabel(
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L),
+                            isLiveStream = track.isLiveStream
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f, enableHaptic = true)
+                        .clip(CircleShape)
+                        .background(colors.heroBtnBg)
+                        .clickable(role = Role.Button, onClick = onPrimaryAction)
+                        .padding(horizontal = 15.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (track != null && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = colors.heroBtnFg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = ctaText,
+                        style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.heroBtnFg
+                    )
+                }
+            }
+
+            // Right-side stylized vinyl sleeve with Lagoon center ring (cannot collide with title)
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .clip(CircleShape)
+                    .background(colors.vinylBody.copy(alpha = 0.92f))
+                    .border(1.dp, colors.heroInk.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, colors.heroInk.copy(alpha = 0.1f), CircleShape)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(colors.lagoonBright)
+                        .border(2.dp, colors.lagoonBright, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (track != null) {
+                        TrackCoverImage(
+                            track = track,
+                            resolveCoverResId = resolveCoverResId,
+                            contentDescription = track.album,
+                            targetSizePx = 180
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(colors.heroInk)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroTimecodeLabel(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    isLiveStream: Boolean
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val pos by positionMsFlow.collectAsStateWithLifecycle()
+    Text(
+        text = if (isLiveStream) "LIVE STREAM" else "${formatTimecode(pos)} / ${formatTimecode(durationMs)}",
+        style = typo.monoMicro,
+        color = colors.lagoonBright,
+        maxLines = 1
+    )
+}
+
+@Composable
 private fun RadioStationSleeveCard(
     station: Track,
     tint: Color,
@@ -559,7 +762,7 @@ private fun RadioStationSleeveCard(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (isActive) colors.primaryContainer else Color(0xFFD9E6D6))
+                            .background(if (isActive) colors.primaryContainer else colors.lagoonBright)
                     )
                 }
             }
