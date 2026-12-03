@@ -284,5 +284,6 @@ class AppContainer(private val app: Application) {
         clearStreamCache()
         ytmCacheManager.clearCache()
         bookCacheManager.clearAllCachedBooks()
+        hotChartsProvider.clearCache()
     }
 }

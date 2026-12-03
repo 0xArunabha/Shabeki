@@ -12,6 +12,7 @@ import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.PendingScrobble
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SearchCatalogSource
+import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
@@ -315,6 +316,7 @@ internal class KissaMusicCoordinator(
         uiState.update {
             it.copy(
                 currentTab = MainDestination.SEARCH,
+                activeSearchScope = SearchScope.MUSIC,
                 isPlatterExpanded = false,
                 searchSourceTab = source,
                 discoverQuery = moodQuery
@@ -429,11 +431,15 @@ internal class KissaMusicCoordinator(
         }
     }
 
-    fun playAndSaveYtmTrack(track: Track, openPlatterAfter: Boolean = true) {
+    fun playAndSaveYtmTrack(
+        track: Track,
+        openPlatterAfter: Boolean = true,
+        queueContext: List<Track> = emptyList()
+    ) {
         scope.launch {
             repository.saveYtmTrackToCrate(track)
         }
-        val list = uiState.value.ytmResults.ifEmpty { listOf(track) }
+        val list = queueContext.ifEmpty { uiState.value.ytmResults.ifEmpty { listOf(track) } }
         playTrack(track, list, openPlatterAfter = openPlatterAfter)
     }
 

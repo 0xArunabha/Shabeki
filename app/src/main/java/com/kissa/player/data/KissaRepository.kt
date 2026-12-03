@@ -1180,7 +1180,8 @@ class KissaRepository(
             savedYtmTracks = db.savedYtmTrackDao().getAllSavedOnce(),
             listeningLogs = db.listeningLogDao().getAllLogsOnce(),
             savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce(),
-            bookHighlights = db.bookHighlightDao().getAllHighlightsOnce()
+            bookHighlights = db.bookHighlightDao().getAllHighlightsOnce(),
+            tastePreferences = tastePreferencesFlow.first().selectedIds
         )
         ShabekiBackupCodec.encode(payload)
     }
@@ -1219,6 +1220,9 @@ class KissaRepository(
                 db.bookHighlightDao().insertAllHighlights(freshHighlights)
                 newHighlightsInserted = freshHighlights.size
             }
+        }
+        if (payload.tastePreferences.isNotEmpty()) {
+            setTastePreferences(payload.tastePreferences)
         }
         BackupRestoreSummary(
             playlistsRestored = payload.playlists.size,

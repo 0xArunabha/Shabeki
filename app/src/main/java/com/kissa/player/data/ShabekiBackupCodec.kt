@@ -17,7 +17,8 @@ data class ShabekiBackupPayload(
     val savedYtmTracks: List<SavedYtmTrackEntity>,
     val listeningLogs: List<ListeningLogEntity>,
     val savedHiResTracks: List<SavedHiResTrackEntity> = emptyList(),
-    val bookHighlights: List<BookHighlightEntity> = emptyList()
+    val bookHighlights: List<BookHighlightEntity> = emptyList(),
+    val tastePreferences: Set<String> = emptySet()
 )
 
 data class BackupRestoreSummary(
@@ -159,6 +160,10 @@ object ShabekiBackupCodec {
             }
         }
 
+        val tastesArr = JSONArray().apply {
+            payload.tastePreferences.forEach { put(it) }
+        }
+
         return JSONObject().apply {
             put("app", "Shabeki")
             put("version", FORMAT_VERSION)
@@ -169,6 +174,9 @@ object ShabekiBackupCodec {
             put("savedHiResTracks", savedHiResArr)
             put("listeningLogs", logsArr)
             put("bookHighlights", highlightsArr)
+            if (tastesArr.length() > 0) {
+                put("tastePreferences", tastesArr)
+            }
         }.toString(2)
     }
 
@@ -315,6 +323,15 @@ object ShabekiBackupCodec {
             )
         }
 
+        val tastePreferences = LinkedHashSet<String>()
+        val tastesArray = root.optJSONArray("tastePreferences")
+        if (tastesArray != null) {
+            for (i in 0 until tastesArray.length()) {
+                val id = tastesArray.optString(i).trim()
+                if (id.isNotBlank()) tastePreferences += id
+            }
+        }
+
         return ShabekiBackupPayload(
             playlists = playlists,
             playlistTracks = playlistTracks,
@@ -322,7 +339,8 @@ object ShabekiBackupCodec {
             savedYtmTracks = savedYtm,
             listeningLogs = logs,
             savedHiResTracks = savedHiRes,
-            bookHighlights = highlights
+            bookHighlights = highlights,
+            tastePreferences = tastePreferences
         )
     }
 

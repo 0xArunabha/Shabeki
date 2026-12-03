@@ -208,7 +208,12 @@ fun KissaColors.withAlbumTint(seedColor: Color?): KissaColors {
         if (seedColor.luminance() < 0.25f) lerp(seedColor, Color(0xFFDFEBED), 0.60f) else seedColor
     }
     val factor = if (isDark) 0.08f else 0.06f
-    val heroTint = lerp(heroGradientEnd, seedColor, if (isDark) 0.26f else 0.22f)
+    val cappedHeroSeed = if (seedColor.luminance() > 0.22f) {
+        lerp(seedColor, heroGradientStart, 0.72f)
+    } else {
+        seedColor
+    }
+    val heroTint = lerp(heroGradientEnd, cappedHeroSeed, if (isDark) 0.24f else 0.18f)
     return copy(
         surface = lerp(surface, restrainedSeed, factor),
         surfaceBright = lerp(surfaceBright, restrainedSeed, factor * 0.8f),

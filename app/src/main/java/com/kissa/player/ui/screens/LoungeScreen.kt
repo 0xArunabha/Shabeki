@@ -159,35 +159,36 @@ fun LoungeScreen(
             val active = playback.currentTrack
             val displayTrack = active ?: idleStarterTrack
             val isStarter = active == null && idleStarterTrack != null
-            LoungeHeroCard(
-                track = displayTrack,
-                isPlaying = playback.isPlaying && active != null,
-                isStarter = isStarter,
-                durationMs = playback.durationMs,
-                positionMsFlow = positionMsFlow,
-                resolveCoverResId = resolveCoverResId,
-                onPrimaryAction = {
-                    when {
-                        active != null -> onTogglePlayPause()
-                        displayTrack != null -> {
-                            when {
-                                displayTrack.isLiveStream -> onPlayRadioStation(displayTrack)
-                                displayTrack.sourceType == SourceType.ARCHIVE_ORG -> onPlayHiResTrack(
-                                    displayTrack,
-                                    featuredHiResTracks.ifEmpty { listOf(displayTrack) }
-                                )
-                                displayTrack.sourceType == SourceType.YTM && displayTrack.ytmVideoId == null ->
-                                    onPlayHotTrack(displayTrack, hotCatalog.musicMainstream.items.map { it.item })
-                                else -> onPlayTrack(displayTrack, allTracks.ifEmpty { listOf(displayTrack) })
+                    val startAction = {
+                        when {
+                            active != null -> onTogglePlayPause()
+                            displayTrack != null -> {
+                                when {
+                                    displayTrack.isLiveStream -> onPlayRadioStation(displayTrack)
+                                    displayTrack.sourceType == SourceType.ARCHIVE_ORG -> onPlayHiResTrack(
+                                        displayTrack,
+                                        featuredHiResTracks.ifEmpty { listOf(displayTrack) }
+                                    )
+                                    displayTrack.sourceType == SourceType.YTM && displayTrack.ytmVideoId == null ->
+                                        onPlayHotTrack(displayTrack, hotCatalog.musicMainstream.items.map { it.item })
+                                    else -> onPlayTrack(displayTrack, allTracks.ifEmpty { listOf(displayTrack) })
+                                }
                             }
+                            else -> onOpenSearch()
                         }
-                        else -> onOpenSearch()
                     }
-                },
-                onCardClick = {
-                    if (active != null) onOpenPlatter() else onOpenSearch()
-                }
-            )
+                    LoungeHeroCard(
+                        track = displayTrack,
+                        isPlaying = playback.isPlaying && active != null,
+                        isStarter = isStarter,
+                        durationMs = playback.durationMs,
+                        positionMsFlow = positionMsFlow,
+                        resolveCoverResId = resolveCoverResId,
+                        onPrimaryAction = startAction,
+                        onCardClick = {
+                            if (active != null) onOpenPlatter() else startAction()
+                        }
+                    )
         }
 
         // 2. Taste Filter Chips + visible Edit trigger

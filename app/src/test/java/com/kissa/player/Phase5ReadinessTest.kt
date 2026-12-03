@@ -2,6 +2,7 @@ package com.kissa.player
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.kissa.player.ui.theme.withAlbumTint
 import com.kissa.player.data.ShabekiBackupCodec
 import com.kissa.player.data.ShabekiBackupPayload
 import com.kissa.player.data.model.KissaPlaylist
@@ -581,8 +582,32 @@ class Phase5ReadinessTest {
             assertTrue("$name onSurfaceVariant on surface", contrastRatio(p.onSurfaceVariant, p.surface) >= 4.5)
             assertTrue("$name onHotBadge on hotBadgeBg", contrastRatio(p.onHotBadge, p.hotBadgeBg) >= 4.5)
             assertTrue("$name heroInk on heroGradientStart", contrastRatio(p.heroInk, p.heroGradientStart) >= 4.5)
+            assertTrue("$name heroInk on heroGradientEnd", contrastRatio(p.heroInk, p.heroGradientEnd) >= 4.5)
             assertTrue("$name heroBtnFg on heroBtnBg", contrastRatio(p.heroBtnFg, p.heroBtnBg) >= 4.5)
+            val whiteTinted = p.withAlbumTint(Color.White)
+            assertTrue(
+                "$name heroInk on bright-tinted heroGradientEnd",
+                contrastRatio(whiteTinted.heroInk, whiteTinted.heroGradientEnd) >= 4.5
+            )
         }
+    }
+
+    @Test
+    fun backupCodecRoundTripsTastePreferencesCleanly() {
+        val payload = ShabekiBackupPayload(
+            playlists = emptyList(),
+            playlistTracks = emptyList(),
+            favorites = emptyList(),
+            savedYtmTracks = emptyList(),
+            listeningLogs = emptyList(),
+            tastePreferences = setOf("m_bn", "b_classics", "r_chill")
+        )
+        val encoded = ShabekiBackupCodec.encode(payload, nowMs = 1_750_000_000_000L)
+        val decoded = ShabekiBackupCodec.decode(encoded)
+        assertEquals(setOf("m_bn", "b_classics", "r_chill"), decoded.tastePreferences)
+
+        val legacyDecoded = ShabekiBackupCodec.decode("""{"version": 2, "playlists": []}""")
+        assertTrue(legacyDecoded.tastePreferences.isEmpty())
     }
 
     @Test

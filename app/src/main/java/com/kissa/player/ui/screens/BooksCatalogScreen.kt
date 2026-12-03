@@ -119,7 +119,7 @@ fun DostoyCatalogScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Catalog",
+                    text = "Search",
                     style = typo.crateDisplay,
                     color = colors.onSurface
                 )
@@ -135,8 +135,8 @@ fun DostoyCatalogScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "OPDS FEEDS",
-                        style = typo.uiMicro,
+                        text = "OPDS Feeds",
+                        style = typo.uiLabel.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.primary
                     )
                 }

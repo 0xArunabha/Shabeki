@@ -110,21 +110,21 @@ fun Modifier.kissaTactilePress(
  */
 fun Modifier.kissaShelfEntrance(index: Int): Modifier = composed {
     val reduceMotion = rememberReduceMotion()
-    val progress = remember { Animatable(if (reduceMotion) 0f else 0f) }
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(index, reduceMotion) {
         if (reduceMotion) {
             progress.animateTo(1f, animationSpec = tween(durationMillis = 160))
         } else {
-            val staggerMs = (index.coerceIn(0, 8)) * 40
+            val staggerMs = if (index in 0..3) index * 40 else 0
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 220, delayMillis = staggerMs)
+                animationSpec = tween(durationMillis = 200, delayMillis = staggerMs)
             )
         }
     }
     graphicsLayer {
         alpha = progress.value
-        translationY = if (reduceMotion) 0f else (1f - progress.value) * 12.dp.toPx()
+        translationY = if (reduceMotion || index > 3) 0f else (1f - progress.value) * 12.dp.toPx()
     }
 }
 

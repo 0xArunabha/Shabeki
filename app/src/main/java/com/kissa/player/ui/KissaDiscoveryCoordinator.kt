@@ -12,11 +12,14 @@ import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.HotChartsProvider
 import com.kissa.player.data.source.YouTubeMusicProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -40,16 +43,32 @@ internal class KissaDiscoveryCoordinator(
     private var hotEbooksJob: Job? = null
     private var hotAudiobooksJob: Job? = null
     private var resolveHotJob: Job? = null
+    private var initialized = false
+    private var lastAppliedPreferences: TastePreferences? = null
 
     fun initialize() {
         scope.launch {
+            val initialPrefs = runCatching { repository.tastePreferencesFlow.first() }
+                .getOrDefault(TastePreferences())
             hotChartsProvider.warmFromDisk()
-            applyCachedSnapshots()
+            lastAppliedPreferences = initialPrefs
+            applyTastePreferencesInternal(initialPrefs)
+            initialized = true
+            updatePersonalHot()
             refreshAllHotCharts(forceRefresh = false)
         }
     }
 
     fun applyTastePreferences(prefs: TastePreferences, refreshRemote: Boolean = true) {
+        if (!initialized || prefs == lastAppliedPreferences) return
+        lastAppliedPreferences = prefs
+        applyTastePreferencesInternal(prefs)
+        if (refreshRemote) {
+            refreshAllHotCharts(forceRefresh = false)
+        }
+    }
+
+    private fun applyTastePreferencesInternal(prefs: TastePreferences) {
         uiState.update { state ->
             val currentMusicChip = state.hotCatalog.activeMusicChipId
             val validMusicChip = if (currentMusicChip == "for_you" || currentMusicChip in prefs.selectedIds) {
@@ -72,16 +91,15 @@ internal class KissaDiscoveryCoordinator(
             )
         }
         applyCachedSnapshots()
-        if (refreshRemote) {
-            refreshAllHotCharts(forceRefresh = false)
-        }
     }
 
     fun updatePersonalHot() {
         val state = uiState.value
+        val knownTracks = (state.allTracks + state.radioStations + state.hotCatalog.musicRadio.items.map { it.item })
+            .distinctBy { it.id }
         val personalTracks = HotChartsProvider.computePersonalHotTracks(
             logs = listeningLogs.value,
-            knownTracks = state.allTracks
+            knownTracks = knownTracks
         )
         val personalBooks = HotChartsProvider.computePersonalHotBooks(
             savedBooks = savedBooks.value,
@@ -145,6 +163,7 @@ internal class KissaDiscoveryCoordinator(
         scope.launch {
             repository.setTastePreferences(selectedIds)
         }
+        initialized = true
         applyTastePreferences(prefs, refreshRemote = true)
     }
 
@@ -167,22 +186,50 @@ internal class KissaDiscoveryCoordinator(
             SourceType.LOCAL, SourceType.NAVIDROME -> musicCoordinator.playTrack(track, queueContext.ifEmpty { listOf(track) }, openPlatterAfter)
             SourceType.YTM -> {
                 if (track.ytmVideoId != null || track.mediaUri.startsWith("ytm://") || track.mediaUri.startsWith("http")) {
-                    musicCoordinator.playAndSaveYtmTrack(track, openPlatterAfter = openPlatterAfter)
+                    val playableQueue = queueContext.filter {
+                        it.id == track.id || it.ytmVideoId != null || it.mediaUri.startsWith("http") || it.mediaUri.startsWith("ytm://")
+                    }.ifEmpty { listOf(track) }
+                    musicCoordinator.playAndSaveYtmTrack(
+                        track = track,
+                        openPlatterAfter = openPlatterAfter,
+                        queueContext = playableQueue
+                    )
                 } else {
                     resolveHotJob?.cancel()
                     uiState.update { it.copy(resolvingHotTrackId = track.id) }
                     resolveHotJob = scope.launch {
-                        val query = "${track.title} ${track.artist}".trim()
-                        val matches = runCatching { ytmProvider.search(query) }.getOrDefault(emptyList())
-                        val playable = matches.firstOrNull()?.copy(
-                            artworkUri = matches.firstOrNull()?.artworkUri ?: track.artworkUri
-                        )
-                        uiState.update { it.copy(resolvingHotTrackId = null) }
-                        if (playable != null) {
-                            musicCoordinator.playAndSaveYtmTrack(playable, openPlatterAfter = openPlatterAfter)
-                        } else {
-                            uiState.update {
-                                it.copy(statusBanner = "Couldn't match \"${track.title}\" on YouTube Music")
+                        try {
+                            val query = "${track.title} ${track.artist}".trim()
+                            val matches = ytmProvider.search(query)
+                            if (!isActive) return@launch
+                            val playable = matches.firstOrNull()?.let { found ->
+                                found.copy(artworkUri = found.artworkUri ?: track.artworkUri)
+                            }
+                            if (playable != null) {
+                                val playableQueue = queueContext.filter {
+                                    it.id != track.id && (it.ytmVideoId != null || it.mediaUri.startsWith("http") || it.mediaUri.startsWith("ytm://"))
+                                }
+                                musicCoordinator.playAndSaveYtmTrack(
+                                    track = playable,
+                                    openPlatterAfter = openPlatterAfter,
+                                    queueContext = listOf(playable) + playableQueue
+                                )
+                            } else {
+                                uiState.update {
+                                    it.copy(statusBanner = "Couldn't match \"${track.title}\" on YouTube Music")
+                                }
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            if (isActive) {
+                                uiState.update {
+                                    it.copy(statusBanner = "Couldn't match \"${track.title}\" on YouTube Music")
+                                }
+                            }
+                        } finally {
+                            uiState.update { cur ->
+                                if (cur.resolvingHotTrackId == track.id) cur.copy(resolvingHotTrackId = null) else cur
                             }
                         }
                     }
@@ -254,6 +301,7 @@ internal class KissaDiscoveryCoordinator(
             uiState.update {
                 it.copy(hotCatalog = it.hotCatalog.copy(musicRadio = loaded.copy(isLoading = false)))
             }
+            updatePersonalHot()
         }
     }
 

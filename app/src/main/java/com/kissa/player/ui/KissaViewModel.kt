@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -509,7 +510,12 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            combine(listeningLogs, savedBooks, bookProgressMap) { _, _, _ -> Unit }
+            combine(
+                listeningLogs,
+                savedBooks,
+                bookProgressMap,
+                _uiState.map { it.allTracks }.distinctUntilChanged()
+            ) { _, _, _, _ -> Unit }
                 .collect {
                     discoveryCoordinator.updatePersonalHot()
                 }
@@ -792,6 +798,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             container.clearStreamCache()
             ytmCacheManager.clearCache()
             booksCoordinator.clearBookCache()
+            hotChartsProvider.clearCache()
+            discoveryCoordinator.refreshAllHotCharts(forceRefresh = true)
             _uiState.update {
                 it.copy(
                     streamCacheUsedBytes = 0L,

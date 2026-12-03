@@ -24,7 +24,9 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -239,5 +241,83 @@ class HotChartsProviderTest {
             coldProvider.loadHotHiRes(chipInterest = null, forceRefresh = true)
         }
         assertTrue(emptyOnError.items.isEmpty())
+
+        // clearCache wipes both memory and disk file
+        runBlocking { coldProvider.clearCache() }
+        assertNull(coldProvider.getCachedMainstreamShelf("for_you"))
+        assertFalse(cacheFile.exists())
+    }
+
+    @Test
+    fun personalHotSkipsOrphanNonYtmLogsAndBookCachePreservesMetadata() {
+        val now = 1_750_000_000_000L
+        val logs = listOf(
+            ListeningLogEntry(1L, "loc_deleted", "Deleted File", "Local", "Alb", "C1", SourceType.LOCAL, "FLAC", now - 500L, 120_000L),
+            ListeningLogEntry(2L, "rb_gone", "Offline Radio", "Country", "FM", "R1", SourceType.RADIO, "MP3", now - 400L, 120_000L),
+            ListeningLogEntry(3L, "ytm_alive", "Resolvable Track", "Artist", "Single", "Y1", SourceType.YTM, "YTM", now - 300L, 180_000L)
+        )
+        val filtered = HotChartsProvider.computePersonalHotTracks(logs, knownTracks = emptyList(), nowMs = now)
+        assertEquals(1, filtered.items.size)
+        assertEquals("ytm_alive", filtered.items.first().item.id)
+
+        // Verify disk round-trip preserves Archive audiobook metadata fields
+        val cacheDir = tempFolder.newFolder()
+        val cacheFile = File(cacheDir, "hot_charts_cache_v1.json")
+        val archiveSearchPayload = """
+            {
+              "response": {
+                "docs": [
+                  {
+                    "identifier": "feluda_librivox_test",
+                    "title": "Sonar Kella",
+                    "creator": "Satyajit Ray",
+                    "language": "Bengali",
+                    "year": "1971"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val archiveMetaPayload = """
+            {
+              "metadata": {
+                "identifier": "feluda_librivox_test",
+                "title": "Sonar Kella",
+                "creator": "Satyajit Ray",
+                "reader": "Reader Name",
+                "runtime": "2h 15m"
+              },
+              "files": [
+                {"name": "ch01_128kb.mp3", "format": "128Kbps MP3", "title": "Ch 1", "length": "3600", "size": "1024000"}
+              ]
+            }
+        """.trimIndent()
+        val onlineClient = clientWithHandler { req ->
+            val u = req.url.toString()
+            when {
+                u.contains("advancedsearch.php") -> jsonResponse(req, 200, archiveSearchPayload)
+                u.contains("archive.org/metadata/") -> jsonResponse(req, 200, archiveMetaPayload)
+                else -> jsonResponse(req, 200, "{}")
+            }
+        }
+        val warmProvider = buildProvider(cacheFile, onlineClient)
+        val fetched = runBlocking {
+            warmProvider.loadHotAudiobooks(
+                chipInterest = null,
+                tastes = TastePreferences(selectedIds = setOf("b_classics")),
+                forceRefresh = false
+            )
+        }
+        assertEquals(1, fetched.items.size)
+
+        val offlineProvider = buildProvider(cacheFile, clientWithHandler { jsonResponse(it, 500, "{}") })
+        runBlocking { offlineProvider.warmFromDisk() }
+        val cached = offlineProvider.getCachedAudiobooksShelf("for_you")
+        assertNotNull(cached)
+        val restored = cached!!.items.first().item
+        assertEquals("archive", restored.sourceId)
+        assertEquals("Archive.org", restored.sourceName)
+        assertTrue(restored.totalDurationMs > 0L)
+        assertEquals("Reader Name", restored.narrator)
     }
 }

@@ -170,8 +170,8 @@ private fun TasteFilterChipPill(
 @Composable
 fun HotRankBadge(
     rank: Int,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val colors = LocalKissaColors.current
     val padH = if (compact) 5.dp else 7.dp

@@ -88,6 +88,15 @@ class HotChartsProvider(
     @Volatile
     private var diskLoaded = false
 
+    suspend fun clearCache() = withContext(Dispatchers.IO) {
+        diskMutex.withLock {
+            tracksCache.clear()
+            booksCache.clear()
+            runCatching { if (cacheFile.exists()) cacheFile.delete() }
+            diskLoaded = false
+        }
+    }
+
     suspend fun warmFromDisk() = withContext(Dispatchers.IO) {
         if (diskLoaded) return@withContext
         diskMutex.withLock {
@@ -501,24 +510,28 @@ class HotChartsProvider(
                 "${it.title.lowercase(Locale.ROOT)}|${it.artist.lowercase(Locale.ROOT)}"
             }.values
                 .sortedWith(compareByDescending<List<ListeningLogEntry>> { it.size }.thenByDescending { group -> group.maxOf { it.playedAtMs } })
-                .map { group ->
+                .mapNotNull { group ->
                     val lead = group.first()
                     val matched = knownById[lead.trackId]
                         ?: knownByKey["${lead.title.lowercase(Locale.ROOT)}|${lead.artist.lowercase(Locale.ROOT)}"]
-                    matched ?: Track(
-                        id = lead.trackId.ifBlank { "own_${lead.title.hashCode()}" },
-                        title = lead.title,
-                        artist = lead.artist,
-                        album = lead.album,
-                        catalogNumber = "LOG-${group.size}x",
-                        sideCode = "${group.size}x",
-                        durationMs = lead.durationPlayedMs,
-                        sourceType = lead.sourceType,
-                        mediaUri = "",
-                        artworkUri = null,
-                        codecLabel = "${group.size} PLAYS",
-                        formatShort = "${group.size}x"
-                    )
+                    when {
+                        matched != null -> matched
+                        lead.sourceType == SourceType.YTM -> Track(
+                            id = lead.trackId.ifBlank { "own_${lead.title.hashCode()}" },
+                            title = lead.title,
+                            artist = lead.artist,
+                            album = lead.album,
+                            catalogNumber = "LOG-${group.size}x",
+                            sideCode = "${group.size}x",
+                            durationMs = lead.durationPlayedMs,
+                            sourceType = SourceType.YTM,
+                            mediaUri = "",
+                            artworkUri = null,
+                            codecLabel = "${group.size} PLAYS",
+                            formatShort = "${group.size}x"
+                        )
+                        else -> null
+                    }
                 }
                 .distinctBy { it.id }
                 .take(limit)
@@ -678,6 +691,12 @@ class HotChartsProvider(
             put("sourceFormat", b.sourceFormat)
             put("externalUrl", b.externalUrl ?: JSONObject.NULL)
             put("availabilityNote", b.availabilityNote)
+            put("chapterCount", b.chapterCount)
+            put("totalDurationMs", b.totalDurationMs)
+            put("narrator", b.narrator)
+            put("sourceId", b.sourceId)
+            put("sourceName", b.sourceName)
+            put("wordCountEstimate", b.wordCountEstimate)
         }
 
         private fun decodeBook(o: JSONObject?): BookItem? {
@@ -698,7 +717,13 @@ class HotChartsProvider(
                 archiveId = o.optString("archiveId").takeIf { it.isNotBlank() && it != "null" },
                 sourceFormat = o.optString("sourceFormat", "EPUB"),
                 externalUrl = o.optString("externalUrl").takeIf { it.isNotBlank() && it != "null" },
-                availabilityNote = o.optString("availabilityNote", "")
+                availabilityNote = o.optString("availabilityNote", ""),
+                chapterCount = o.optInt("chapterCount", 1),
+                totalDurationMs = o.optLong("totalDurationMs", 0L),
+                narrator = o.optString("narrator", ""),
+                sourceId = o.optString("sourceId", ""),
+                sourceName = o.optString("sourceName", ""),
+                wordCountEstimate = o.optInt("wordCountEstimate", 0)
             )
         }
     }

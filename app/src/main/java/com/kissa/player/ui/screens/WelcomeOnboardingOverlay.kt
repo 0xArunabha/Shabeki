@@ -1,5 +1,6 @@
 package com.kissa.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,6 +68,10 @@ fun WelcomeOnboardingOverlay(
     val typo = LocalKissaTypography.current
     var step by remember { mutableIntStateOf(0) }
     var pickedTastes by remember(initialSelectedIds) { mutableStateOf(initialSelectedIds) }
+
+    BackHandler(enabled = step > 0) {
+        step = 0
+    }
 
     Box(
         modifier = Modifier
