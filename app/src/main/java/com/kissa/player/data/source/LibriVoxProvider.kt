@@ -80,8 +80,12 @@ class LibriVoxProvider(
                 runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
             }.orEmpty()
             items = (titleItems + authorItems).distinctBy { it.id }
+            // LibriVox answers HTTP 404 when a search matches nothing (or a page is past the end).
+            // That means "no results", so only other failures are shown as an error.
             firstError = if (items.isEmpty()) {
-                titleRes.exceptionOrNull()?.message ?: authorRes.exceptionOrNull()?.message
+                listOf(titleRes, authorRes)
+                    .firstOrNull { it.isFailure && !it.isHttpNotFound() }
+                    ?.exceptionOrNull()?.message
             } else {
                 null
             }
@@ -90,7 +94,11 @@ class LibriVoxProvider(
             items = titleRes.getOrNull()?.let { body ->
                 runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
             }.orEmpty()
-            firstError = if (items.isEmpty()) titleRes.exceptionOrNull()?.message else null
+            firstError = if (items.isEmpty() && !titleRes.isHttpNotFound()) {
+                titleRes.exceptionOrNull()?.message
+            } else {
+                null
+            }
         }
 
         val filtered = if (request.language == BookLanguageFilter.ALL) {
@@ -128,7 +136,12 @@ class LibriVoxProvider(
                     return@withContext BookDetailsResult(parsed)
                 }
             } else {
-                return@withContext BookDetailsResult(book, errorMessage = rssRes.exceptionOrNull()?.message)
+                val message = if (rssRes.isHttpNotFound()) {
+                    "LibriVox could not find the chapter list for this audiobook"
+                } else {
+                    rssRes.exceptionOrNull()?.message
+                }
+                return@withContext BookDetailsResult(book, errorMessage = message)
             }
         }
         BookDetailsResult(book)

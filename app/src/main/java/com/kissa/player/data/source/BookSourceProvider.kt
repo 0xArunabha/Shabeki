@@ -96,3 +96,7 @@ internal suspend fun executePoliteHttpGet(
 }
 
 internal class HttpStatusException(val code: Int, message: String) : IOException(message)
+
+/** True when the server said "404 not found", which some catalogues use for "no results". */
+internal fun Result<String>.isHttpNotFound(): Boolean =
+    (exceptionOrNull() as? HttpStatusException)?.code == 404
