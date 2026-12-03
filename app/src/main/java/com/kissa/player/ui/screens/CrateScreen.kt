@@ -285,7 +285,7 @@ fun CrateScreen(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Crate",
+                    text = "Library",
                     style = typo.crateDisplay,
                     color = colors.onSurface,
                     maxLines = 1,

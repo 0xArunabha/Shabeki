@@ -3,8 +3,12 @@ package com.kissa.player.ui.components
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,11 +19,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kissa.player.ui.theme.NewsreaderFamily
+import com.kissa.player.ui.theme.forScript
+import com.kissa.player.ui.theme.stylizeScriptText
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.kissa.player.data.model.SourceType
@@ -123,36 +134,96 @@ fun MonogramVinylPlaceholder(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val sleevePalette = remember {
+        listOf(
+            Color(0xFF0C6970),
+            Color(0xFF22594F),
+            Color(0xFF3E5A68),
+            Color(0xFF4F5D4E),
+            Color(0xFF5D4648),
+            Color(0xFF514B66),
+            Color(0xFF6B5842),
+            Color(0xFF2D4963)
+        )
+    }
+    val seedIdx = remember(track?.artist, track?.title) {
+        val raw = "${track?.artist.orEmpty()}|${track?.title.orEmpty()}".hashCode()
+        kotlin.math.abs(raw) % sleevePalette.size
+    }
+    val swatch = sleevePalette[seedIdx]
+    val sleeveBg = lerp(colors.surfaceContainerHigh, swatch, if (colors.isDark) 0.34f else 0.16f)
     val monogram = remember(track?.album, track?.title) {
         (track?.album?.firstOrNull() ?: track?.title?.firstOrNull() ?: 'S').uppercaseChar().toString()
     }
 
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surfaceContainerHighest),
-        contentAlignment = Alignment.Center
+            .background(sleeveBg)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize(0.72f)
-                .clip(CircleShape)
-                .background(colors.vinylBody.copy(alpha = 0.88f))
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.35f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
+        val showEditorialSleeve = maxWidth >= 92.dp && track != null
+        if (showEditorialSleeve && track != null) {
+            Column(
                 modifier = Modifier
-                    .fillMaxSize(0.46f)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.90f)),
+                    .fillMaxSize()
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 22.dp, height = 3.dp)
+                        .clip(CircleShape)
+                        .background(swatch.copy(alpha = if (colors.isDark) 0.9f else 0.78f))
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = stylizeScriptText(track.title, useSerif = true),
+                        style = typo.editorialSubhead.copy(
+                            fontFamily = NewsreaderFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            lineHeight = 18.sp
+                        ).forScript(track.title, useSerif = true),
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stylizeScriptText(track.artist),
+                        style = typo.body.copy(fontSize = 11.5.sp).forScript(track.artist),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = monogram,
-                    style = typo.editorialSubhead.copy(fontSize = 14.sp),
-                    color = colors.onPrimary
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(0.72f)
+                        .clip(CircleShape)
+                        .background(colors.vinylBody.copy(alpha = 0.88f))
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.35f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize(0.46f)
+                            .clip(CircleShape)
+                            .background(swatch.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = monogram,
+                            style = typo.editorialSubhead.copy(fontSize = 14.sp),
+                            color = Color.White
+                        )
+                    }
+                }
             }
         }
     }

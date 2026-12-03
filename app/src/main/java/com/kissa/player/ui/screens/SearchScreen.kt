@@ -1,7 +1,19 @@
 package com.kissa.player.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,72 +35,78 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.TasteGroup
+import com.kissa.player.data.model.TasteInterest
+import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
-import com.kissa.player.data.model.BookItem
 import com.kissa.player.ui.components.HotSearchBooksGroup
 import com.kissa.player.ui.components.HotSearchTracksGroup
+import com.kissa.player.ui.components.SearchQuerySuggestion
 import com.kissa.player.ui.components.SearchScopeToggleBar
+import com.kissa.player.ui.components.SearchTypingSuggestionRow
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 
-private val MOOD_TILES = listOf(
-    DiscoverCategoryTile("Late Night Jazz", "late night jazz piano trio", "NOCTURNE", Color(0xFF52606D)),
-    DiscoverCategoryTile("Piano Trio", "piano trio jazz acoustic", "ACOUSTIC TRIO", Color(0xFF8A6542)),
-    DiscoverCategoryTile("Ambient Sounds", "ambient soundscapes nature", "AMBIENT", Color(0xFF556B5E)),
-    DiscoverCategoryTile("City Pop", "city pop retro funk", "ANALOG POP", Color(0xFF0E6C73)),
-    DiscoverCategoryTile("Focus & Study", "instrumental focus study beats", "DEEP WORK", Color(0xFF5D574C)),
-    DiscoverCategoryTile("Sleep & Tape", "ambient tape loops sleep", "TAPE LOOP", Color(0xFF475066)),
-    DiscoverCategoryTile("Lo-Fi Chill", "chill jazz beats instrumental", "LO-FI", Color(0xFF6B7353)),
-    DiscoverCategoryTile("Acoustic & Bossa", "bossa nova acoustic guitar", "BOSSA NOVA", Color(0xFF7B5046))
-)
-
-private val GENRE_TILES = listOf(
-    DiscoverCategoryTile("Jazz Kissa Vibes", "70s jazz piano trio coffee shop", "KISSA ARCHIVE", Color(0xFF6E5340)),
-    DiscoverCategoryTile("Cool & Modal", "modal jazz cool jazz", "MODAL", Color(0xFF4A5C6A)),
-    DiscoverCategoryTile("Dub & Downtempo", "downtempo dub ambient", "DOWNTEMPO", Color(0xFF545A4A)),
-    DiscoverCategoryTile("Solo Acoustic", "solo piano acoustic folk", "SOLO PRESSING", Color(0xFF715A6B)),
-    DiscoverCategoryTile("Post-Rock", "post rock instrumental", "INSTRUMENTAL", Color(0xFF5F4F48)),
-    DiscoverCategoryTile("Soul & Neo-Funk", "jazz fusion soul funk", "FUSION", Color(0xFF3E5A68))
-)
-
-private val ARTIST_CHIPS = listOf(
+private val MUSIC_QUICK_PILLS = listOf(
     "Jazz Piano",
     "Ambient",
     "Lo-Fi Beats",
     "City Pop",
-    "Downtempo",
-    "Acoustic"
+    "Bossa Nova",
+    "Modal Jazz",
+    "Post-Rock"
 )
+
+private val MUSIC_DEFAULT_SUGGESTIONS = listOf(
+    SearchQuerySuggestion("late night jazz piano trio", "NOCTURNE"),
+    SearchQuerySuggestion("bengali modern rabindra sangeet", "বাংলা গান"),
+    SearchQuerySuggestion("24bit concert", "HI-RES FLAC"),
+    SearchQuerySuggestion("chill lofi beats instrumental", "STUDY"),
+    SearchQuerySuggestion("jagjit singh ghazal classics", "GHAZAL"),
+    SearchQuerySuggestion("kishore kumar retro classics", "HINDI")
+)
+
+private enum class MusicSearchBodyMode {
+    HOT_BROWSE,
+    TYPING_SUGGESTIONS,
+    RESULTS
+}
 
 @Composable
 fun SearchScreen(
@@ -139,6 +157,7 @@ fun SearchScreen(
     hotCatalog: HotCatalogState = HotCatalogState(),
     activeSearchScope: SearchScope = SearchScope.MUSIC,
     resolvingHotTrackId: String? = null,
+    tastePreferences: TastePreferences = TastePreferences(),
     onSelectSearchScope: (SearchScope) -> Unit = {},
     onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
     onOpenHotBook: (BookItem) -> Unit = {},
@@ -146,6 +165,8 @@ fun SearchScreen(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val focusManager = LocalFocusManager.current
+    var isSearchFocused by remember { mutableStateOf(false) }
 
     val savedYtmIds = remember(allTracks) {
         allTracks.filter { it.sourceType == SourceType.YTM }.mapTo(HashSet()) { it.id }
@@ -159,6 +180,50 @@ fun SearchScreen(
     }
     val trimmed = discoverQuery.trim()
     val queryLower = trimmed.lowercase()
+    val hasNonDefaultSource = searchSourceTab != SearchCatalogSource.ALL
+    val headerExpanded = !isSearchFocused && trimmed.isEmpty() && !hasNonDefaultSource
+    val showSourceFilters = isSearchFocused || trimmed.isNotEmpty() || hasNonDefaultSource
+    val bodyMode = when {
+        trimmed.isNotEmpty() ||
+            searchSourceTab == SearchCatalogSource.RADIO ||
+            searchSourceTab == SearchCatalogSource.NAVIDROME -> MusicSearchBodyMode.RESULTS
+        isSearchFocused -> MusicSearchBodyMode.TYPING_SUGGESTIONS
+        else -> MusicSearchBodyMode.HOT_BROWSE
+    }
+
+    BackHandler(enabled = isSearchFocused && trimmed.isEmpty()) {
+        focusManager.clearFocus()
+    }
+
+    val typingSuggestions = remember(tastePreferences) {
+        buildList {
+            tastePreferences.interestsFor(TasteGroup.MUSIC).forEach { interest ->
+                if (interest.musicQuerySeed.isNotBlank()) {
+                    add(
+                        SearchQuerySuggestion(
+                            query = interest.musicQuerySeed,
+                            tag = interest.label.uppercase()
+                        )
+                    )
+                }
+            }
+            tastePreferences.interestsFor(TasteGroup.RADIO).forEach { interest ->
+                if (interest.radioTag.isNotBlank()) {
+                    add(
+                        SearchQuerySuggestion(
+                            query = "${interest.label} live radio",
+                            tag = "RADIO"
+                        )
+                    )
+                }
+            }
+            MUSIC_DEFAULT_SUGGESTIONS.forEach { fallback ->
+                if (none { it.query.equals(fallback.query, ignoreCase = true) }) {
+                    add(fallback)
+                }
+            }
+        }.take(8)
+    }
 
     val libraryMatches = remember(allTracks, queryLower) {
         if (queryLower.isBlank()) emptyList()
@@ -178,28 +243,58 @@ fun SearchScreen(
         }
     }
 
+    val topScopeSpacing by animateDpAsState(
+        targetValue = if (headerExpanded) 0.dp else 8.dp,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "searchTopScopeSpacing"
+    )
+    val searchPillBg by animateColorAsState(
+        targetValue = if (isSearchFocused) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+        animationSpec = tween(180),
+        label = "searchPillBg"
+    )
+    val searchPillBorder by animateColorAsState(
+        targetValue = if (isSearchFocused) {
+            colors.primary.copy(alpha = 0.85f)
+        } else {
+            colors.outlineVariant.copy(alpha = 0.7f)
+        },
+        animationSpec = tween(180),
+        label = "searchPillBorder"
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
     ) {
-        // Header with plain subtitle
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        // Collapsible header: slides away smoothly when the search bar takes focus
+        AnimatedVisibility(
+            visible = headerExpanded,
+            enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
         ) {
-            Text(
-                text = "Search",
-                style = typo.crateDisplay,
-                color = colors.onSurface
-            )
-            Text(
-                text = "Find songs, live radio, ebooks & audiobooks",
-                style = typo.body,
-                color = colors.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Search",
+                    style = typo.crateDisplay,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = "Find songs, live radio, ebooks & audiobooks",
+                    style = typo.body,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+
+        if (topScopeSpacing > 0.dp) {
+            Spacer(Modifier.height(topScopeSpacing))
         }
 
         SearchScopeToggleBar(
@@ -208,24 +303,38 @@ fun SearchScreen(
         )
         Spacer(Modifier.height(10.dp))
 
-        // Sticky Search Pill (inspired by Mochy's prominent Search field, rendered in stoneware cardstock)
+        // Search input — glides smoothly upward when focused
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLowest)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                .background(searchPillBg)
+                .border(1.dp, searchPillBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(19.dp)
-            )
+            if (isSearchFocused || discoverQuery.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Exit search",
+                    tint = colors.primary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable {
+                            if (discoverQuery.isNotEmpty()) onQueryChange("")
+                            focusManager.clearFocus()
+                        }
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (discoverQuery.isEmpty()) {
@@ -250,8 +359,13 @@ fun SearchScreen(
                     textStyle = typo.body.copy(color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardActions = KeyboardActions(onSearch = {
+                        onSubmitSearch()
+                        focusManager.clearFocus()
+                    }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isSearchFocused = it.isFocused }
                 )
             }
             if (trimmed.length >= 2) {
@@ -261,7 +375,10 @@ fun SearchScreen(
                         .kissaTactilePress(pressedScale = 0.93f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.primary)
-                        .clickable(onClick = onSubmitSearch)
+                        .clickable {
+                            onSubmitSearch()
+                            focusManager.clearFocus()
+                        }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -284,66 +401,246 @@ fun SearchScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        // Catalog Source Filter Tabs (All Sources | YT Music | Hi-Res Archive | FLAC Radio)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        // Source filter tabs appear cleanly only once searching or filtering
+        AnimatedVisibility(
+            visible = showSourceFilters,
+            enter = expandVertically(tween(210, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
         ) {
-            SearchCatalogSource.entries.forEach { source ->
-                val selected = source == searchSourceTab
-                val tabFg by animateColorAsState(
-                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "searchSrcFg"
-                )
-                Column(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(10.dp))
+                Row(
                     modifier = Modifier
-                        .kissaTactilePress(pressedScale = 0.95f)
-                        .clickable { onSelectSourceTab(source) }
-                        .padding(top = 4.dp),
-                    horizontalAlignment = Alignment.Start
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    Text(
-                        text = source.label.uppercase(),
-                        style = typo.uiMicro.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = tabFg,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(20.dp)
-                            .height(2.dp)
-                            .background(if (selected) colors.primary else Color.Transparent)
-                    )
+                    SearchCatalogSource.entries.forEach { source ->
+                        val selected = source == searchSourceTab
+                        val tabFg by animateColorAsState(
+                            targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
+                            animationSpec = tween(180),
+                            label = "searchSrcFg"
+                        )
+                        Column(
+                            modifier = Modifier
+                                .kissaTactilePress(pressedScale = 0.95f)
+                                .clickable { onSelectSourceTab(source) }
+                                .padding(top = 4.dp),
+                            horizontalAlignment = Alignment.Start
+                        ) {
+                            Text(
+                                text = source.label.uppercase(),
+                                style = typo.uiMicro.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = tabFg,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(20.dp)
+                                    .height(2.dp)
+                                    .background(if (selected) colors.primary else Color.Transparent)
+                            )
+                        }
+                    }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .height(1.dp)
+                        .background(colors.outlineVariant.copy(alpha = 0.45f))
+                )
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .height(1.dp)
-                .background(colors.outlineVariant.copy(alpha = 0.45f))
-        )
 
         Spacer(Modifier.height(8.dp))
 
-        LazyColumn(
+        AnimatedContent(
+            targetState = bodyMode,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            transitionSpec = {
+                when {
+                    initialState == MusicSearchBodyMode.HOT_BROWSE &&
+                        targetState == MusicSearchBodyMode.TYPING_SUGGESTIONS -> {
+                        (fadeIn(tween(230, delayMillis = 50, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(250, delayMillis = 40, easing = FastOutSlowInEasing)) { it / 5 }) togetherWith
+                            fadeOut(tween(160))
+                    }
+                    initialState == MusicSearchBodyMode.TYPING_SUGGESTIONS &&
+                        targetState == MusicSearchBodyMode.HOT_BROWSE -> {
+                        fadeIn(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) togetherWith
+                            (fadeOut(tween(160)) + slideOutVertically(tween(190)) { it / 5 })
+                    }
+                    else -> {
+                        fadeIn(tween(190)) togetherWith fadeOut(tween(140))
+                    }
+                }
+            },
+            label = "musicSearchBodyMode"
+        ) { mode ->
+            when (mode) {
+                MusicSearchBodyMode.HOT_BROWSE -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "discover_hot_songs") {
+                            HotSearchTracksGroup(
+                                shelf = hotCatalog.musicMainstream,
+                                activeTrackId = activeTrackId,
+                                resolvingHotTrackId = resolvingHotTrackId,
+                                resolveCoverResId = resolveCoverResId,
+                                onPlayTrack = onPlayHotTrack,
+                                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+                            )
+                        }
+                        item(key = "discover_hot_radio") {
+                            HotSearchTracksGroup(
+                                shelf = hotCatalog.musicRadio,
+                                activeTrackId = activeTrackId,
+                                resolvingHotTrackId = resolvingHotTrackId,
+                                resolveCoverResId = resolveCoverResId,
+                                onPlayTrack = onPlayHotTrack,
+                                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+                            )
+                        }
+                        item(key = "discover_hot_ebooks") {
+                            HotSearchBooksGroup(
+                                shelf = hotCatalog.booksEbooks,
+                                onOpenBook = onOpenHotBook,
+                                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
+                            )
+                        }
+                        item(key = "discover_hot_audiobooks") {
+                            HotSearchBooksGroup(
+                                shelf = hotCatalog.booksAudiobooks,
+                                onOpenBook = onOpenHotBook,
+                                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+                            )
+                        }
+                    }
+                }
+
+                MusicSearchBodyMode.TYPING_SUGGESTIONS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        item(key = "music_typing_pills") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "QUICK GENRES",
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    MUSIC_QUICK_PILLS.forEach { genre ->
+                                        Box(
+                                            modifier = Modifier
+                                                .kissaTactilePress(pressedScale = 0.94f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.surfaceContainer)
+                                                .clickable {
+                                                    onSelectQuickQuery(genre)
+                                                    focusManager.clearFocus()
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                text = genre,
+                                                style = typo.uiMicro.copy(fontWeight = FontWeight.Medium),
+                                                color = colors.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "music_typing_header") {
+                            Text(
+                                text = "TRY SEARCHING",
+                                style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+
+                        items(
+                            items = typingSuggestions,
+                            key = { "music_sug_${it.query}" }
+                        ) { suggestion ->
+                            SearchTypingSuggestionRow(
+                                suggestion = suggestion,
+                                onRunQuery = { q ->
+                                    onSelectQuickQuery(q)
+                                    focusManager.clearFocus()
+                                },
+                                onPrefillQuery = { q -> onQueryChange(q) }
+                            )
+                        }
+
+                        item(key = "music_typing_radio_jump") {
+                            SearchTypingSuggestionRow(
+                                suggestion = SearchQuerySuggestion(
+                                    query = "Browse worldwide FLAC radio",
+                                    tag = "RADIO",
+                                    isLiveAction = true
+                                ),
+                                onRunQuery = {
+                                    onSelectSourceTab(SearchCatalogSource.RADIO)
+                                    focusManager.clearFocus()
+                                },
+                                onPrefillQuery = {
+                                    onSelectSourceTab(SearchCatalogSource.RADIO)
+                                    focusManager.clearFocus()
+                                }
+                            )
+                        }
+
+                        item(key = "music_typing_hires_jump") {
+                            SearchTypingSuggestionRow(
+                                suggestion = SearchQuerySuggestion(
+                                    query = "Explore 24-bit FLAC Archive concerts",
+                                    tag = "HI-RES",
+                                    isLiveAction = true
+                                ),
+                                onRunQuery = {
+                                    onSelectSourceTab(SearchCatalogSource.ARCHIVE_ORG)
+                                    focusManager.clearFocus()
+                                },
+                                onPrefillQuery = {
+                                    onSelectSourceTab(SearchCatalogSource.ARCHIVE_ORG)
+                                    focusManager.clearFocus()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                MusicSearchBodyMode.RESULTS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
             if (searchSourceTab == SearchCatalogSource.RADIO) {
                 item(key = "search_radio_tab_header") {
                     Text(
@@ -484,159 +781,26 @@ fun SearchScreen(
                 }
             } else {
                 if (trimmed.isEmpty()) {
-                    // Unified 4 compact Hot discovery rows (Songs, Radio, Ebooks, Audiobooks)
-                    item(key = "discover_hot_songs") {
-                        HotSearchTracksGroup(
-                            shelf = hotCatalog.musicMainstream,
-                            activeTrackId = activeTrackId,
-                            resolvingHotTrackId = resolvingHotTrackId,
-                            resolveCoverResId = resolveCoverResId,
-                            onPlayTrack = onPlayHotTrack,
-                            onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
-                        )
-                    }
-                    item(key = "discover_hot_radio") {
-                        HotSearchTracksGroup(
-                            shelf = hotCatalog.musicRadio,
-                            activeTrackId = activeTrackId,
-                            resolvingHotTrackId = resolvingHotTrackId,
-                            resolveCoverResId = resolveCoverResId,
-                            onPlayTrack = onPlayHotTrack,
-                            onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
-                        )
-                    }
-                    item(key = "discover_hot_ebooks") {
-                        HotSearchBooksGroup(
-                            shelf = hotCatalog.booksEbooks,
-                            onOpenBook = onOpenHotBook,
-                            onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
-                        )
-                    }
-                    item(key = "discover_hot_audiobooks") {
-                        HotSearchBooksGroup(
-                            shelf = hotCatalog.booksAudiobooks,
-                            onOpenBook = onOpenHotBook,
-                            onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
-                        )
-                    }
-
-                    // Quick artist prompts (unbordered stoneware tiles)
-                    if (searchSourceTab != SearchCatalogSource.ARCHIVE_ORG) {
-                        item(key = "discover_quick_hires") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceContainerLow)
-                                    .clickable { onSelectSourceTab(SearchCatalogSource.ARCHIVE_ORG) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "HI-RES 24-BIT / 16-BIT FLAC ARCHIVE",
-                                        style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.primary
-                                    )
-                                    Text(
-                                        text = "Switch to lossless full albums, etree concerts & classical masters",
-                                        style = typo.body.copy(fontSize = 12.sp),
-                                        color = colors.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    text = "HI-RES →",
-                                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.primary
-                                )
-                            }
-                        }
-                    }
-                    item(key = "discover_quick_artists") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ARTIST_CHIPS.forEach { artist ->
-                                val selected = trimmed.equals(artist, ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) colors.primary else colors.surfaceContainer)
-                                        .clickable { onSelectQuickQuery(artist) }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        text = artist,
-                                        style = typo.uiMicro.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ).forScript(artist),
-                                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Empty search -> Moods & Sessions + Genres grids in Kissa ceramic palette
-                    item(key = "moods_heading") {
+                    item(key = "discover_filter_empty_hint") {
                         Text(
-                            text = "Moods & moments",
-                            style = typo.editorialSubhead.copy(fontSize = 20.sp),
-                            color = colors.onSurface
+                            text = "TYPE TO SEARCH ${searchSourceTab.label.uppercase()}",
+                            style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
-
                     items(
-                        items = MOOD_TILES.chunked(2),
-                        key = { row -> row.joinToString("_") { it.title } }
-                    ) { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { tile ->
-                                CategoryMosaicCard(
-                                    tile = tile,
-                                    onClick = { onSelectQuickQuery(tile.query) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-
-                    item(key = "genres_heading") {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Genres & pressings",
-                            style = typo.editorialSubhead.copy(fontSize = 20.sp),
-                            color = colors.onSurface
+                        items = typingSuggestions,
+                        key = { "music_res_sug_${it.query}" }
+                    ) { suggestion ->
+                        SearchTypingSuggestionRow(
+                            suggestion = suggestion,
+                            onRunQuery = { q ->
+                                onSelectQuickQuery(q)
+                                focusManager.clearFocus()
+                            },
+                            onPrefillQuery = { q -> onQueryChange(q) }
                         )
-                    }
-
-                    items(
-                        items = GENRE_TILES.chunked(2),
-                        key = { row -> row.joinToString("_") { it.title } }
-                    ) { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { tile ->
-                                CategoryMosaicCard(
-                                    tile = tile,
-                                    onClick = { onSelectQuickQuery(tile.query) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
                     }
                 } else {
                     // Active query: YT Music 1st, Library matches, Hi-Res Archive (FLAC), Navidrome, and Radio matches
@@ -894,7 +1058,9 @@ fun SearchScreen(
                             )
                         }
                     }
-
+                }
+            }
+        }
                 }
             }
         }

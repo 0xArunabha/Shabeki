@@ -74,10 +74,19 @@ class HotChartsProviderTest {
                 "recordings": [
                   {
                     "recording_mbid": "mbid-001",
+                    "caa_release_mbid": "rel-caa-999",
                     "track_name": "Nights",
                     "artist_name": "Frank Ocean",
                     "release_name": "Blonde",
                     "listen_count": 4820
+                  },
+                  {
+                    "recording_mbid": "mbid-002",
+                    "release_mbid": "rel-plain-777",
+                    "track_name": "Bheja",
+                    "artist_name": "Anupam Roy",
+                    "release_name": "Chotushkone",
+                    "listen_count": 1240
                   },
                   {
                     "recording_mbid": "",
@@ -90,12 +99,15 @@ class HotChartsProviderTest {
             """.trimIndent()
         )
         val lbTracks = HotChartsProvider.parseListenBrainzWeeklyJson(lbJson)
-        assertEquals(1, lbTracks.size)
-        assertEquals("lb_mbid-001", lbTracks.first().id)
-        assertEquals("Nights", lbTracks.first().title)
-        assertEquals("Frank Ocean", lbTracks.first().artist)
-        assertEquals("Blonde", lbTracks.first().album)
-        assertEquals("4820 PLAYS", lbTracks.first().codecLabel)
+        assertEquals(2, lbTracks.size)
+        assertEquals("lb_mbid-001", lbTracks[0].id)
+        assertEquals("Nights", lbTracks[0].title)
+        assertEquals("Frank Ocean", lbTracks[0].artist)
+        assertEquals("Blonde", lbTracks[0].album)
+        assertEquals("4820 PLAYS", lbTracks[0].codecLabel)
+        assertEquals("https://coverartarchive.org/release/rel-caa-999/front-250", lbTracks[0].artworkUri)
+        assertEquals("lb_mbid-002", lbTracks[1].id)
+        assertEquals("https://coverartarchive.org/release/rel-plain-777/front-250", lbTracks[1].artworkUri)
 
         val appleJson = JSONObject(
             """

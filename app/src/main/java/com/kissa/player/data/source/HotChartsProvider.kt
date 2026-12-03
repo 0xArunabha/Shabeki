@@ -582,6 +582,11 @@ class HotChartsProvider(
                 val release = r.optString("release_name").trim().ifBlank { "ListenBrainz Weekly" }
                 val listens = r.optInt("listen_count", 0)
                 val mbid = r.optString("recording_mbid").trim()
+                val releaseMbid = r.optString("caa_release_mbid").trim()
+                    .ifBlank { r.optString("release_mbid").trim() }
+                val artUrl = releaseMbid.takeIf { it.isNotBlank() }?.let {
+                    "https://coverartarchive.org/release/$it/front-250"
+                }
                 val stableKey = mbid.ifBlank { "${title.lowercase(Locale.ROOT)}_${artist.lowercase(Locale.ROOT)}".hashCode().toString() }
                 out += Track(
                     id = "lb_$stableKey",
@@ -593,6 +598,7 @@ class HotChartsProvider(
                     durationMs = 210_000L,
                     sourceType = SourceType.YTM,
                     mediaUri = "",
+                    artworkUri = artUrl,
                     codecLabel = if (listens > 0) "$listens PLAYS" else "CHART",
                     formatShort = "HOT",
                     yearLabel = "THIS WEEK",

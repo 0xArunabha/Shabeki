@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -363,8 +362,8 @@ fun LoungeScreen(
             }
         }
 
-        // 6. Shelf: LIVE LOSSLESS FLAC RADIO (Typographic station sleeves)
-        if (radioStations.isNotEmpty()) {
+        // 6. Fallback Shelf: LIVE LOSSLESS FLAC RADIO (when Hot Radio is offline/empty)
+        if (!hotCatalog.musicRadio.isLoading && hotCatalog.musicRadio.items.isEmpty() && radioStations.isNotEmpty()) {
             item(key = "lounge_radio_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
@@ -393,8 +392,8 @@ fun LoungeScreen(
             }
         }
 
-        // 7. Shelf: OPEN HI-RES ARCHIVE (Grouped by release/concert)
-        if (isLoadingFeaturedHiRes || featuredHiResReleases.isNotEmpty()) {
+        // 7. Fallback Shelf: OPEN HI-RES ARCHIVE (when Hot Hi-Res is offline/empty)
+        if (!hotCatalog.musicHiRes.isLoading && hotCatalog.musicHiRes.items.isEmpty() && featuredHiResReleases.isNotEmpty()) {
             item(key = "lounge_hires_featured_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
@@ -403,44 +402,20 @@ fun LoungeScreen(
                         actionLabel = "EXPLORE",
                         onActionClick = { onOpenMoodSearch("24bit concert", SearchCatalogSource.ARCHIVE_ORG) }
                     )
-                    if (isLoadingFeaturedHiRes && featuredHiResReleases.isEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.surfaceContainerLow)
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = colors.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(featuredHiResReleases.take(12), key = { "fhr_${it.first.id}" }) { (leadTrack, releaseTracks) ->
+                            SquareTrackCard(
+                                track = leadTrack.copy(title = leadTrack.album),
+                                badgeOverride = if (releaseTracks.size > 1) "${releaseTracks.size} CUTS" else leadTrack.codecLabel,
+                                isActive = releaseTracks.any { it.id == playback.currentTrack?.id },
+                                isPlaying = playback.isPlaying,
+                                resolveCoverResId = resolveCoverResId,
+                                onClick = { onPlayHiResTrack(leadTrack, releaseTracks) },
+                                modifier = Modifier.animateItem()
                             )
-                            Text(
-                                text = "Scanning open 24-bit FLAC pressings...",
-                                style = typo.body.copy(fontSize = 12.sp),
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(featuredHiResReleases.take(12), key = { "fhr_${it.first.id}" }) { (leadTrack, releaseTracks) ->
-                                SquareTrackCard(
-                                    track = leadTrack.copy(title = leadTrack.album),
-                                    badgeOverride = if (releaseTracks.size > 1) "${releaseTracks.size} CUTS" else leadTrack.codecLabel,
-                                    isActive = releaseTracks.any { it.id == playback.currentTrack?.id },
-                                    isPlaying = playback.isPlaying,
-                                    resolveCoverResId = resolveCoverResId,
-                                    onClick = { onPlayHiResTrack(leadTrack, releaseTracks) },
-                                    modifier = Modifier.animateItem()
-                                )
-                            }
                         }
                     }
                 }
@@ -557,7 +532,11 @@ private fun LoungeHeroCard(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
             )
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.25f), cardShape)
+            .border(
+                1.dp,
+                if (colors.isDark) colors.primary.copy(alpha = 0.30f) else colors.outlineVariant.copy(alpha = 0.28f),
+                cardShape
+            )
             .clickable(role = Role.Button, onClick = onCardClick)
             .padding(18.dp),
         contentAlignment = Alignment.CenterStart
@@ -722,18 +701,19 @@ private fun RadioStationSleeveCard(
 
     Column(
         modifier = modifier
-            .width(132.dp)
+            .width(144.dp)
             .kissaTactilePress(pressedScale = 0.96f)
             .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier
-                .size(132.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(144.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(tint)
-                .then(
-                    if (isActive) Modifier.border(2.dp, colors.primary, RoundedCornerShape(12.dp))
-                    else Modifier
+                .border(
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(10.dp)
                 )
                 .padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween
@@ -869,18 +849,19 @@ private fun SquareTrackCard(
 
     Column(
         modifier = modifier
-            .width(132.dp)
+            .width(144.dp)
             .kissaTactilePress(pressedScale = 0.96f)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(132.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainer)
-                .then(
-                    if (isActive) Modifier.border(1.5.dp, colors.primary, RoundedCornerShape(12.dp))
-                    else Modifier
+                .size(144.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceContainerHigh)
+                .border(
+                    width = if (isActive) 1.5.dp else 1.dp,
+                    color = if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(10.dp)
                 )
         ) {
             TrackCoverImage(
@@ -941,15 +922,16 @@ private fun SquareCrateCard(
 
     Column(
         modifier = modifier
-            .width(132.dp)
+            .width(144.dp)
             .kissaTactilePress(pressedScale = 0.96f)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(132.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainer)
+                .size(144.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceContainerHigh)
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
         ) {
             TrackCoverImage(
                 track = crate.tracks.firstOrNull(),

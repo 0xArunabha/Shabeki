@@ -210,7 +210,7 @@ fun DostoyBookCard(
 
     Column(
         modifier = Modifier
-            .width(116.dp)
+            .width(112.dp)
             .clickable(onClick = onClick)
     ) {
         Box(

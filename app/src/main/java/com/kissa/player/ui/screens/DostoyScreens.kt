@@ -178,6 +178,7 @@ fun DostoyRoomShell(
                 activeSearchScope = activeSearchScope,
                 activeTrackId = activeTrackId,
                 resolvingHotTrackId = resolvingHotTrackId,
+                tastePreferences = tastePreferences,
                 resolveCoverResId = resolveCoverResId,
                 onQueryChange = onQueryChange,
                 onSelectFilter = onSelectCatalogFilter,

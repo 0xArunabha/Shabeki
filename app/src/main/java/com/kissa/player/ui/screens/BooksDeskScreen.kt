@@ -275,18 +275,16 @@ internal fun DostoyDeskScreen(
             }
         }
 
-        // LibriVox Audiobooks Shelf
-        item(key = "dostoy_audiobooks_shelf") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DostoyShelfHeader(
-                    eyebrow = "LIBRIVOX · SPOKEN WORD",
-                    title = "Audiobooks",
-                    actionLabel = "SEARCH",
-                    onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
-                )
-                if (isLoadingFeatured && featuredAudiobooks.isEmpty()) {
-                    DostoyLoadingStrip("Cataloging LibriVox spoken editions...")
-                } else {
+        // LibriVox Audiobooks Fallback Shelf (only shown if Hot Audiobooks failed/empty)
+        if (!hotCatalog.booksAudiobooks.isLoading && hotCatalog.booksAudiobooks.items.isEmpty() && featuredAudiobooks.isNotEmpty()) {
+            item(key = "dostoy_audiobooks_shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DostoyShelfHeader(
+                        eyebrow = "LIBRIVOX · SPOKEN WORD",
+                        title = "Audiobooks",
+                        actionLabel = "SEARCH",
+                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
+                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -305,18 +303,16 @@ internal fun DostoyDeskScreen(
             }
         }
 
-        // Open E-Books Shelf
-        item(key = "dostoy_ebooks_shelf") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DostoyShelfHeader(
-                    eyebrow = "INTERNET ARCHIVE · EPUB & TEXT",
-                    title = "Literary Editions",
-                    actionLabel = "EXPLORE",
-                    onActionClick = { onOpenCatalog(DostoyCatalogFilter.EBOOK) }
-                )
-                if (isLoadingFeatured && featuredEbooks.isEmpty()) {
-                    DostoyLoadingStrip("Gathering public-domain EPUB editions...")
-                } else {
+        // Open E-Books Fallback Shelf (only shown if Hot Ebooks failed/empty)
+        if (!hotCatalog.booksEbooks.isLoading && hotCatalog.booksEbooks.items.isEmpty() && featuredEbooks.isNotEmpty()) {
+            item(key = "dostoy_ebooks_shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DostoyShelfHeader(
+                        eyebrow = "INTERNET ARCHIVE · EPUB & TEXT",
+                        title = "Literary Editions",
+                        actionLabel = "EXPLORE",
+                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.EBOOK) }
+                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -386,7 +382,11 @@ private fun BooksHeroCard(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
             )
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.25f), cardShape)
+            .border(
+                1.dp,
+                if (colors.isDark) colors.primary.copy(alpha = 0.30f) else colors.outlineVariant.copy(alpha = 0.28f),
+                cardShape
+            )
             .clickable(role = Role.Button, onClick = onCardClick)
             .padding(18.dp),
         contentAlignment = Alignment.CenterStart

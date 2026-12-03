@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -393,13 +395,13 @@ fun HotBooksShelf(
             ) {
                 items(4) {
                     Column(
-                        modifier = Modifier.width(108.dp),
+                        modifier = Modifier.width(112.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(108.dp)
-                                .height(152.dp)
+                                .width(112.dp)
+                                .height(164.dp)
                                 .kissaShimmer(cornerRadius = 8.dp)
                         )
                         Box(
@@ -427,7 +429,7 @@ fun HotBooksShelf(
                     val book = entry.item
                     Column(
                         modifier = Modifier
-                            .width(108.dp)
+                            .width(112.dp)
                             .kissaShelfEntrance(index)
                             .kissaTactilePress(pressedScale = 0.97f, enableHaptic = true)
                             .clip(RoundedCornerShape(8.dp))
@@ -439,8 +441,8 @@ fun HotBooksShelf(
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(108.dp)
-                                .height(152.dp)
+                                .width(112.dp)
+                                .height(164.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(colors.surfaceContainerHigh)
                                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
@@ -1391,6 +1393,85 @@ fun SearchScopeToggleBar(
                     ),
                     color = if (selected) colors.onSurface else colors.onSurfaceVariant,
                     maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+data class SearchQuerySuggestion(
+    val query: String,
+    val tag: String = "",
+    val isLiveAction: Boolean = false
+)
+
+@Composable
+fun SearchTypingSuggestionRow(
+    suggestion: SearchQuerySuggestion,
+    onRunQuery: (String) -> Unit,
+    onPrefillQuery: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .kissaTactilePress(pressedScale = 0.985f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button) { onRunQuery(suggestion.query) }
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = stylizeScriptText(suggestion.query, useSerif = false),
+                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    .forScript(suggestion.query, useSerif = false),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (suggestion.tag.isNotBlank()) {
+                Text(
+                    text = suggestion.tag,
+                    style = typo.monoMicro.copy(fontSize = 10.sp),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+        if (!suggestion.isLiveAction) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Fill ${suggestion.query}") {
+                        onPrefillQuery(suggestion.query)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NorthWest,
+                    contentDescription = "Insert query",
+                    tint = colors.outline,
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }
