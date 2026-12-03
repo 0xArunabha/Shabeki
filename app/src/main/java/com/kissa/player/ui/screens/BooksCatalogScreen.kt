@@ -1,38 +1,34 @@
 package com.kissa.player.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -74,6 +72,7 @@ import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.HotSearchBooksGroup
 import com.kissa.player.ui.components.HotSearchTracksGroup
+import com.kissa.player.ui.components.SearchMotionShell
 import com.kissa.player.ui.components.SearchQuerySuggestion
 import com.kissa.player.ui.components.SearchScopeToggleBar
 import com.kissa.player.ui.components.SearchTypingSuggestionRow
@@ -90,12 +89,7 @@ private val BOOK_DEFAULT_SUGGESTIONS = listOf(
     SearchQuerySuggestion("Byomkesh Bakshi Bengali", "বাংলা রহস্য")
 )
 
-private enum class BooksSearchBodyMode {
-    HOT_BROWSE,
-    TYPING_SUGGESTIONS,
-    RESULTS
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DostoyCatalogScreen(
     query: String,
@@ -137,19 +131,24 @@ fun DostoyCatalogScreen(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val pillInteractionSource = remember { MutableInteractionSource() }
     var isSearchFocused by remember { mutableStateOf(false) }
+    val hotListState = rememberLazyListState()
+    val suggestionsListState = rememberLazyListState()
+    val resultsListState = rememberLazyListState()
+
     val trimmed = query.trim()
     val hasNonDefaultFilters = filter != DostoyCatalogFilter.ALL || language != BookLanguageFilter.ALL
-    val headerExpanded = !isSearchFocused && trimmed.isEmpty() && !hasNonDefaultFilters
-    val showCatalogFilters = isSearchFocused || trimmed.isNotEmpty() || hasNonDefaultFilters
-    val bodyMode = when {
-        trimmed.isNotEmpty() || hasNonDefaultFilters -> BooksSearchBodyMode.RESULTS
-        isSearchFocused -> BooksSearchBodyMode.TYPING_SUGGESTIONS
-        else -> BooksSearchBodyMode.HOT_BROWSE
-    }
+    val showResults = trimmed.isNotEmpty() || hasNonDefaultFilters
+    val isFocusedVisual = isSearchFocused || showResults
 
     BackHandler(enabled = isSearchFocused && trimmed.isEmpty()) {
         focusManager.clearFocus()
+    }
+    BackHandler(enabled = !isSearchFocused && hasNonDefaultFilters && trimmed.isEmpty()) {
+        if (filter != DostoyCatalogFilter.ALL) onSelectFilter(DostoyCatalogFilter.ALL)
+        if (language != BookLanguageFilter.ALL) onSelectLanguage(BookLanguageFilter.ALL)
     }
 
     val typingSuggestions = remember(tastePreferences) {
@@ -172,14 +171,9 @@ fun DostoyCatalogScreen(
         }.take(8)
     }
 
-    val topScopeSpacing by animateDpAsState(
-        targetValue = if (headerExpanded) 0.dp else 8.dp,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "booksTopScopeSpacing"
-    )
     val searchPillBg by animateColorAsState(
         targetValue = if (isSearchFocused) colors.surfaceContainerLow else colors.surfaceContainerLowest,
-        animationSpec = tween(180),
+        animationSpec = tween(160),
         label = "booksSearchPillBg"
     )
     val searchPillBorder by animateColorAsState(
@@ -188,20 +182,15 @@ fun DostoyCatalogScreen(
         } else {
             colors.outlineVariant.copy(alpha = 0.7f)
         },
-        animationSpec = tween(180),
+        animationSpec = tween(160),
         label = "booksSearchPillBorder"
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
-    ) {
-        AnimatedVisibility(
-            visible = headerExpanded,
-            enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
-        ) {
+    SearchMotionShell(
+        isFocusedVisual = isFocusedVisual,
+        showResults = showResults,
+        modifier = modifier,
+        headerContent = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -242,116 +231,127 @@ fun DostoyCatalogScreen(
                     color = colors.onSurfaceVariant
                 )
             }
-        }
-
-        if (topScopeSpacing > 0.dp) {
-            Spacer(Modifier.height(topScopeSpacing))
-        }
-
-        SearchScopeToggleBar(
-            activeScope = activeSearchScope,
-            onSelectScope = onSelectSearchScope
-        )
-        Spacer(Modifier.height(10.dp))
-
-        // Search input — glides smoothly upward when focused
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(searchPillBg)
-                .border(1.dp, searchPillBorder, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isSearchFocused || query.isNotEmpty()) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Exit search",
-                    tint = colors.primary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clickable {
-                            if (query.isNotEmpty()) onQueryChange("")
-                            focusManager.clearFocus()
-                        }
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Search titles, authors, LibriVox or Open Library...",
-                        style = typo.body,
-                        color = colors.outline,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = typo.body.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        onSubmitSearch()
+        },
+        topChromeContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                SearchScopeToggleBar(
+                    activeScope = activeSearchScope,
+                    onSelectScope = { scope ->
                         focusManager.clearFocus()
-                    }),
+                        onSelectSearchScope(scope)
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // Entire pill captures focus immediately on tap
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { isSearchFocused = it.isFocused }
-                )
-            }
-            if (trimmed.length >= 2) {
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primary)
-                        .clickable {
-                            onSubmitSearch()
-                            focusManager.clearFocus()
-                        }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 18.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(searchPillBg)
+                        .border(1.dp, searchPillBorder, RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = pillInteractionSource,
+                            indication = null
+                        ) { searchFocusRequester.requestFocus() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "FIND",
-                        style = typo.uiMicro,
-                        color = colors.onPrimary
-                    )
+                    if (isFocusedVisual) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Exit search",
+                            tint = colors.primary,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable {
+                                    if (query.isNotEmpty()) onQueryChange("")
+                                    if (filter != DostoyCatalogFilter.ALL) onSelectFilter(DostoyCatalogFilter.ALL)
+                                    if (language != BookLanguageFilter.ALL) onSelectLanguage(BookLanguageFilter.ALL)
+                                    focusManager.clearFocus()
+                                }
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Search titles, authors, LibriVox or Open Library...",
+                                style = typo.body,
+                                color = colors.outline,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = typo.body.copy(color = colors.onSurface),
+                            cursorBrush = SolidColor(colors.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                onSubmitSearch()
+                                focusManager.clearFocus()
+                            }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { isSearchFocused = it.isFocused }
+                        )
+                    }
+                    if (trimmed.length >= 2) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.primary)
+                                .clickable {
+                                    onSubmitSearch()
+                                    focusManager.clearFocus()
+                                }
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "FIND",
+                                style = typo.uiMicro,
+                                color = colors.onPrimary
+                            )
+                        }
+                    }
+                    if (query.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = colors.outline,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { onQueryChange("") }
+                        )
+                    }
                 }
             }
-            if (query.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Clear search",
-                    tint = colors.outline,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { onQueryChange("") }
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = showCatalogFilters,
-            enter = expandVertically(tween(210, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(Modifier.height(10.dp))
+        },
+        resultFiltersContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -363,12 +363,11 @@ fun DostoyCatalogScreen(
                         val selected = tab == filter
                         val tabFg by animateColorAsState(
                             targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
-                            animationSpec = tween(180),
+                            animationSpec = tween(160),
                             label = "dostoyFilterFg"
                         )
                         Column(
                             modifier = Modifier
-                                .kissaTactilePress(pressedScale = 0.95f)
                                 .clickable { onSelectFilter(tab) }
                                 .padding(top = 4.dp),
                             horizontalAlignment = Alignment.Start
@@ -402,7 +401,7 @@ fun DostoyCatalogScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Language Filter Row + OPDS shortcut when header is collapsed
+                // Language Filter Row + OPDS shortcut
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -414,17 +413,16 @@ fun DostoyCatalogScreen(
                         val selected = lang == language
                         val langBg by animateColorAsState(
                             targetValue = if (selected) colors.primary else colors.surfaceContainer,
-                            animationSpec = tween(180),
+                            animationSpec = tween(160),
                             label = "dostoyLangBg"
                         )
                         val langFg by animateColorAsState(
                             targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                            animationSpec = tween(180),
+                            animationSpec = tween(160),
                             label = "dostoyLangFg"
                         )
                         Box(
                             modifier = Modifier
-                                .kissaTactilePress(pressedScale = 0.94f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(langBg)
                                 .clickable(
@@ -447,7 +445,6 @@ fun DostoyCatalogScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .kissaTactilePress(pressedScale = 0.94f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainerHigh)
                             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
@@ -467,172 +464,201 @@ fun DostoyCatalogScreen(
                     }
                 }
             }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        AnimatedContent(
-            targetState = bodyMode,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            transitionSpec = {
-                when {
-                    initialState == BooksSearchBodyMode.HOT_BROWSE &&
-                        targetState == BooksSearchBodyMode.TYPING_SUGGESTIONS -> {
-                        (fadeIn(tween(230, delayMillis = 50, easing = FastOutSlowInEasing)) +
-                            slideInVertically(tween(250, delayMillis = 40, easing = FastOutSlowInEasing)) { it / 5 }) togetherWith
-                            fadeOut(tween(160))
-                    }
-                    initialState == BooksSearchBodyMode.TYPING_SUGGESTIONS &&
-                        targetState == BooksSearchBodyMode.HOT_BROWSE -> {
-                        fadeIn(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) togetherWith
-                            (fadeOut(tween(160)) + slideOutVertically(tween(190)) { it / 5 })
-                    }
-                    else -> {
-                        fadeIn(tween(190)) togetherWith fadeOut(tween(140))
-                    }
+        },
+        hotBrowseContent = {
+            LazyColumn(
+                state = hotListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "cat_hot_ebooks") {
+                    HotSearchBooksGroup(
+                        shelf = hotCatalog.booksEbooks,
+                        onOpenBook = onOpenBookDetail,
+                        onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
+                    )
                 }
-            },
-            label = "booksSearchBodyMode"
-        ) { mode ->
-            when (mode) {
-                BooksSearchBodyMode.HOT_BROWSE -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item(key = "cat_hot_ebooks") {
-                            HotSearchBooksGroup(
-                                shelf = hotCatalog.booksEbooks,
-                                onOpenBook = onOpenBookDetail,
-                                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
-                            )
-                        }
-                        item(key = "cat_hot_audiobooks") {
-                            HotSearchBooksGroup(
-                                shelf = hotCatalog.booksAudiobooks,
-                                onOpenBook = onOpenBookDetail,
-                                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
-                            )
-                        }
-                        item(key = "cat_hot_songs") {
-                            HotSearchTracksGroup(
-                                shelf = hotCatalog.musicMainstream,
-                                activeTrackId = activeTrackId,
-                                resolvingHotTrackId = resolvingHotTrackId,
-                                resolveCoverResId = resolveCoverResId,
-                                onPlayTrack = onPlayHotTrack,
-                                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
-                            )
-                        }
-                        item(key = "cat_hot_radio") {
-                            HotSearchTracksGroup(
-                                shelf = hotCatalog.musicRadio,
-                                activeTrackId = activeTrackId,
-                                resolvingHotTrackId = resolvingHotTrackId,
-                                resolveCoverResId = resolveCoverResId,
-                                onPlayTrack = onPlayHotTrack,
-                                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
-                            )
-                        }
-                    }
+                item(key = "cat_hot_audiobooks") {
+                    HotSearchBooksGroup(
+                        shelf = hotCatalog.booksAudiobooks,
+                        onOpenBook = onOpenBookDetail,
+                        onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
+                    )
                 }
-
-                BooksSearchBodyMode.TYPING_SUGGESTIONS -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                item(key = "cat_hot_songs") {
+                    HotSearchTracksGroup(
+                        shelf = hotCatalog.musicMainstream,
+                        activeTrackId = activeTrackId,
+                        resolvingHotTrackId = resolvingHotTrackId,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlayTrack = onPlayHotTrack,
+                        onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+                    )
+                }
+                item(key = "cat_hot_radio") {
+                    HotSearchTracksGroup(
+                        shelf = hotCatalog.musicRadio,
+                        activeTrackId = activeTrackId,
+                        resolvingHotTrackId = resolvingHotTrackId,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlayTrack = onPlayHotTrack,
+                        onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+                    )
+                }
+            }
+        },
+        typingSuggestionsContent = {
+            LazyColumn(
+                state = suggestionsListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "books_typing_quick_filters") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item(key = "books_typing_pills") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "SUBJECTS & AUTHORS",
-                                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.onSurfaceVariant
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    DOSTOY_TOPICS.forEach { topic ->
-                                        Box(
-                                            modifier = Modifier
-                                                .kissaTactilePress(pressedScale = 0.94f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(colors.surfaceContainer)
-                                                .clickable {
-                                                    onSelectTopic(topic.query, topic.filter)
-                                                    focusManager.clearFocus()
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                                        ) {
-                                            Text(
-                                                text = topic.title,
-                                                style = typo.uiMicro.copy(fontWeight = FontWeight.Medium),
-                                                color = colors.onSurface,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
+                        items(
+                            DostoyCatalogFilter.entries.filter { it != DostoyCatalogFilter.ALL },
+                            key = { "b_flt_${it.name}" }
+                        ) { tab ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerHigh)
+                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onSelectFilter(tab)
+                                        if (tab == DostoyCatalogFilter.MODERN) {
+                                            focusManager.clearFocus()
                                         }
                                     }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        items(
+                            BookLanguageFilter.entries.filter { it != BookLanguageFilter.ALL },
+                            key = { "b_lng_${it.name}" }
+                        ) { lang ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerHigh)
+                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .clickable { onSelectLanguage(lang) }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = lang.label,
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        item(key = "b_opds_chip") {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerHigh)
+                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        focusManager.clearFocus()
+                                        onOpenSourcesSettings()
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "OPDS",
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "books_typing_pills") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "SUBJECTS & AUTHORS",
+                            style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurfaceVariant
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(DOSTOY_TOPICS, key = { "b_topic_${it.title}" }) { topic ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surfaceContainer)
+                                        .clickable {
+                                            onSelectTopic(topic.query, topic.filter)
+                                            focusManager.clearFocus()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = topic.title,
+                                        style = typo.uiMicro.copy(fontWeight = FontWeight.Medium),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }
-
-                        item(key = "books_typing_header") {
-                            Text(
-                                text = "TRY SEARCHING",
-                                style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp)
-                            )
-                        }
-
-                        items(
-                            items = typingSuggestions,
-                            key = { "books_sug_${it.query}" }
-                        ) { suggestion ->
-                            SearchTypingSuggestionRow(
-                                suggestion = suggestion,
-                                onRunQuery = { q ->
-                                    onSelectTopic(q, filter)
-                                    focusManager.clearFocus()
-                                },
-                                onPrefillQuery = { q -> onQueryChange(q) }
-                            )
-                        }
-
-                        item(key = "books_typing_modern_jump") {
-                            SearchTypingSuggestionRow(
-                                suggestion = SearchQuerySuggestion(
-                                    query = "Browse Modern Essentials shelf",
-                                    tag = "MODERN",
-                                    isLiveAction = true
-                                ),
-                                onRunQuery = {
-                                    onSelectFilter(DostoyCatalogFilter.MODERN)
-                                    focusManager.clearFocus()
-                                },
-                                onPrefillQuery = {
-                                    onSelectFilter(DostoyCatalogFilter.MODERN)
-                                    focusManager.clearFocus()
-                                }
-                            )
-                        }
                     }
                 }
 
-                BooksSearchBodyMode.RESULTS -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                item(key = "books_typing_header") {
+                    Text(
+                        text = "TRY SEARCHING",
+                        style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
+                items(
+                    items = typingSuggestions,
+                    key = { "books_sug_${it.query}" }
+                ) { suggestion ->
+                    SearchTypingSuggestionRow(
+                        suggestion = suggestion,
+                        onRunQuery = { q ->
+                            onSelectTopic(q, filter)
+                            focusManager.clearFocus()
+                        },
+                        onPrefillQuery = { q -> onQueryChange(q) }
+                    )
+                }
+
+                item(key = "books_typing_ime_pad") {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
+                }
+            }
+        },
+        resultsContent = {
+            LazyColumn(
+                state = resultsListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                         if (trimmed.isEmpty()) {
                             if (filter == DostoyCatalogFilter.MODERN && modernBooks.isNotEmpty()) {
                                 item {
@@ -814,10 +840,11 @@ fun DostoyCatalogScreen(
                     }
                 }
             }
-        }
-                }
+            item(key = "books_results_ime_pad") {
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
             }
         }
     }
+    )
 }
 

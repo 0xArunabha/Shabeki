@@ -47,18 +47,24 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-/** Checks OS animator scale so shimmer, stagger, and scale growth respect reduced motion. */
+@Volatile
+private var cachedReduceMotionPref: Boolean? = null
+
+/** Checks OS animator scale once per process so staggered entrances and shimmer stay IPC-free. */
 @Composable
 fun rememberReduceMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
+    cachedReduceMotionPref?.let { return it }
+    val appContext = LocalContext.current.applicationContext
+    return remember(appContext) {
+        val resolved = runCatching {
             Settings.Global.getFloat(
-                context.contentResolver,
+                appContext.contentResolver,
                 Settings.Global.ANIMATOR_DURATION_SCALE,
                 1f
             ) == 0f
         }.getOrDefault(false)
+        cachedReduceMotionPref = resolved
+        resolved
     }
 }
 

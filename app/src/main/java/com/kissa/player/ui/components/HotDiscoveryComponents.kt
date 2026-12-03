@@ -1,5 +1,9 @@
 package com.kissa.player.ui.components
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,9 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
@@ -1399,6 +1408,238 @@ fun SearchScopeToggleBar(
     }
 }
 
+private val SearchGlideEasing = CubicBezierEasing(0.20f, 0.96f, 0.30f, 1.0f)
+
+/**
+ * Coordinates the Search focus choreography purely on GPU RenderNodes (`alpha` + `translationY`)
+ * while holding child scroll containers at stable measure constraints so focus/unfocus stays 60/120fps.
+ */
+@Composable
+fun SearchMotionShell(
+    isFocusedVisual: Boolean,
+    showResults: Boolean,
+    modifier: Modifier = Modifier,
+    headerContent: @Composable () -> Unit,
+    topChromeContent: @Composable () -> Unit,
+    resultFiltersContent: @Composable () -> Unit,
+    hotBrowseContent: @Composable () -> Unit,
+    typingSuggestionsContent: @Composable () -> Unit,
+    resultsContent: @Composable () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val reduceMotion = rememberReduceMotion()
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isFocusedVisual) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(90) else tween(durationMillis = 250, easing = SearchGlideEasing),
+        label = "searchFocusGlide"
+    )
+    val resultsProgress by animateFloatAsState(
+        targetValue = if (showResults) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(80) else tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        label = "searchResultsCrossfade"
+    )
+
+    val showHeader = focusProgress < 0.99f
+    val showHotLayer = focusProgress < 0.99f && resultsProgress < 0.99f
+    val showSuggestionsLayer = focusProgress > 0.01f && resultsProgress < 0.99f
+    val showResultsLayer = resultsProgress > 0.01f
+
+    val hotInteractive = !isFocusedVisual && !showResults
+    val suggestionsInteractive = isFocusedVisual && !showResults
+    val resultsInteractive = showResults
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.surface)
+    ) {
+        Layout(
+            contents = listOf(
+                {
+                    if (showHeader) {
+                        Box(
+                            modifier = if (isFocusedVisual) Modifier.clearAndSetSemantics {} else Modifier
+                        ) {
+                            headerContent()
+                        }
+                    }
+                },
+                {
+                    Box(modifier = Modifier.background(colors.surface)) {
+                        topChromeContent()
+                    }
+                },
+                {
+                    if (showResultsLayer) {
+                        Box(
+                            modifier = Modifier
+                                .background(colors.surface)
+                                .then(if (!resultsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
+                        ) {
+                            resultFiltersContent()
+                        }
+                    }
+                },
+                {
+                    if (showHotLayer) {
+                        SearchPaneContainer(interactive = hotInteractive) {
+                            hotBrowseContent()
+                        }
+                    }
+                },
+                {
+                    if (showSuggestionsLayer) {
+                        SearchPaneContainer(interactive = suggestionsInteractive) {
+                            typingSuggestionsContent()
+                        }
+                    }
+                },
+                {
+                    if (showResultsLayer) {
+                        SearchPaneContainer(interactive = resultsInteractive) {
+                            resultsContent()
+                        }
+                    }
+                }
+            )
+        ) { measurables, constraints ->
+            val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val width = constraints.maxWidth
+            val totalHeight = constraints.maxHeight
+            val topGapPx = 6.dp.roundToPx()
+
+            val headerPlaceables = measurables[0].map { it.measure(looseConstraints) }
+            val headerH = headerPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val topChromePlaceables = measurables[1].map { it.measure(looseConstraints) }
+            val topChromeH = topChromePlaceables.maxOfOrNull { it.height } ?: 0
+
+            val filterPlaceables = measurables[2].map { it.measure(looseConstraints) }
+            val filterH = filterPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val hotH = (totalHeight - headerH - topChromeH).coerceAtLeast(0)
+            val hotPlaceables = measurables[3].map {
+                it.measure(Constraints.fixed(width, hotH))
+            }
+
+            val suggestionsH = (totalHeight - topGapPx - topChromeH).coerceAtLeast(0)
+            val suggestionsPlaceables = measurables[4].map {
+                it.measure(Constraints.fixed(width, suggestionsH))
+            }
+
+            val topChromeY = (headerH + (topGapPx - headerH) * focusProgress).toInt()
+            val filterY = topChromeY + topChromeH
+            val resultsY = filterY + filterH
+            val resultsH = (totalHeight - resultsY).coerceAtLeast(0)
+            val resultsPlaceables = measurables[5].map {
+                it.measure(Constraints.fixed(width, resultsH))
+            }
+
+            layout(width, totalHeight) {
+                headerPlaceables.forEach { p ->
+                    val alphaVal = (1f - focusProgress * 1.65f).coerceIn(0f, 1f)
+                    val driftY = -headerH * 0.36f * focusProgress
+                    p.placeRelativeWithLayer(0, 0) {
+                        alpha = alphaVal
+                        translationY = driftY
+                    }
+                }
+
+                fun placeHot() {
+                    hotPlaceables.forEach { p ->
+                        val fade = ((1f - focusProgress * 1.8f).coerceIn(0f, 1f)) * (1f - resultsProgress)
+                        val driftY = -12.dp.toPx() * focusProgress
+                        p.placeRelativeWithLayer(0, headerH + topChromeH) {
+                            alpha = fade
+                            translationY = driftY
+                        }
+                    }
+                }
+
+                fun placeSuggestions() {
+                    suggestionsPlaceables.forEach { p ->
+                        val fade = (((focusProgress - 0.10f) / 0.90f).coerceIn(0f, 1f)) * (1f - resultsProgress)
+                        val slideY = (1f - focusProgress) * 52.dp.toPx()
+                        p.placeRelativeWithLayer(0, topGapPx + topChromeH) {
+                            alpha = fade
+                            translationY = slideY
+                        }
+                    }
+                }
+
+                fun placeResults() {
+                    resultsPlaceables.forEach { p ->
+                        val slideY = (1f - resultsProgress) * 14.dp.toPx()
+                        p.placeRelativeWithLayer(0, resultsY) {
+                            alpha = resultsProgress
+                            translationY = slideY
+                        }
+                    }
+                }
+
+                // Draw active pane last so it always wins hit-testing and fades cleanly over exiting panes
+                when {
+                    resultsInteractive -> {
+                        placeHot()
+                        placeSuggestions()
+                        placeResults()
+                    }
+                    suggestionsInteractive -> {
+                        placeHot()
+                        placeResults()
+                        placeSuggestions()
+                    }
+                    else -> {
+                        placeSuggestions()
+                        placeResults()
+                        placeHot()
+                    }
+                }
+
+                filterPlaceables.forEach { p ->
+                    val filterShiftY = -(1f - resultsProgress) * (filterH * 0.35f)
+                    p.placeRelativeWithLayer(0, filterY) {
+                        alpha = resultsProgress
+                        translationY = filterShiftY
+                    }
+                }
+
+                topChromePlaceables.forEach { p ->
+                    p.placeRelative(0, topChromeY)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPaneContainer(
+    interactive: Boolean,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (interactive) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clearAndSetSemantics {}
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                }
+            )
+    ) {
+        content()
+    }
+}
+
 data class SearchQuerySuggestion(
     val query: String,
     val tag: String = "",
@@ -1414,11 +1655,11 @@ fun SearchTypingSuggestionRow(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
+    val renderedQuery = remember(suggestion.query) { stylizeScriptText(suggestion.query, useSerif = false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .kissaTactilePress(pressedScale = 0.985f)
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button) { onRunQuery(suggestion.query) }
             .padding(horizontal = 6.dp, vertical = 10.dp),
@@ -1441,7 +1682,7 @@ fun SearchTypingSuggestionRow(
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                text = stylizeScriptText(suggestion.query, useSerif = false),
+                text = renderedQuery,
                 style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     .forScript(suggestion.query, useSerif = false),
                 color = colors.onSurface,
