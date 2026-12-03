@@ -537,4 +537,22 @@ class Phase5ReadinessTest {
         assertTrue(clearedNd.radioBrowserResults.isEmpty())
         assertEquals(1, clearedNd.navidromeResults.size)
     }
+
+    @Test
+    fun cacheLimitPolicySupportsUnlimitedAndLargerCaps() {
+        val policy = com.kissa.player.data.source.CacheLimitPolicy
+        assertEquals(2048, policy.DEFAULT_LIMIT_MB)
+        assertEquals(2048, KissaUiState().streamCacheLimitMb)
+        assertEquals(0, policy.normalizeLimitMb(0))
+        assertEquals(0, policy.normalizeLimitMb(-100))
+        assertEquals(16384, policy.normalizeLimitMb(16384))
+        assertEquals(policy.MAX_CAP_MB, policy.normalizeLimitMb(999_999))
+        assertTrue(policy.isUnlimited(0))
+        assertFalse(policy.isUnlimited(4096))
+        assertEquals(policy.UNLIMITED_SENTINEL_BYTES, policy.toLimitBytes(0))
+        assertEquals(2048L * 1024L * 1024L, policy.toLimitBytes(2048))
+        assertEquals("Unlimited", policy.formatCapLabel(0))
+        assertEquals("8 GB", policy.formatCapLabel(8192))
+        assertTrue(policy.PRESETS_MB.contains(policy.UNLIMITED_MB))
+    }
 }

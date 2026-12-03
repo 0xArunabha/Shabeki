@@ -58,6 +58,20 @@ class ModernBooksProvider(
         combined
     }
 
+    fun searchInstantMatches(request: BookSearchRequest): List<BookItem> {
+        if (request.filter == DostoyCatalogFilter.AUDIOBOOK) return emptyList()
+        val clean = request.query.trim()
+        if (clean.isEmpty()) return emptyList()
+        val rawMatches = findCuratedMatches(clean).map(::tagAsOpenLibrary)
+        val langFiltered = rawMatches.filter { book -> BookMergeEngine.matchesLanguageFilter(book, request.language) }
+        return when (request.filter) {
+            DostoyCatalogFilter.ALL,
+            DostoyCatalogFilter.MODERN -> langFiltered
+            DostoyCatalogFilter.EBOOK -> langFiltered.filter { it.hasInAppContent }
+            DostoyCatalogFilter.AUDIOBOOK -> emptyList()
+        }
+    }
+
     override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
         if (request.filter == DostoyCatalogFilter.AUDIOBOOK) {
             return@withContext BookSearchPage(sourceId, sourceName, emptyList(), hasMore = false)
@@ -136,7 +150,7 @@ class ModernBooksProvider(
 
     private suspend fun fetchTrendingModernBooks(limit: Int): List<BookItem> {
         val url = "$apiBaseUrl/trending/now.json?limit=$limit"
-        val body = executePoliteHttpGet(httpClient, url, sourceName).getOrNull() ?: return emptyList()
+        val body = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).getOrNull() ?: return emptyList()
         return runCatching {
             parseOpenLibraryWorksArray(
                 root = JSONObject(body),
@@ -157,7 +171,7 @@ class ModernBooksProvider(
         val langQuery = openLibraryLanguageParam(language)
         val fields = "key,title,author_name,first_publish_year,cover_i,ebook_access,language,first_sentence"
         val url = "$apiBaseUrl/search.json?q=$encoded$langQuery&limit=$pageSize&offset=$offset&fields=$fields"
-        return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 10L).mapCatching { body ->
+        return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).mapCatching { body ->
             parseOpenLibraryWorksArray(
                 root = JSONObject(body),
                 arrayKey = "docs",

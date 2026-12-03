@@ -7,6 +7,8 @@ import com.kissa.player.data.model.BookLanguageFilter
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.DostoyCatalogFilter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -55,26 +57,40 @@ class LibriVoxProvider(
         val titleUrl = "https://librivox.org/api/feed/audiobooks" +
             "?title=$encodedTitle&extended=1&format=json&limit=$pageSize&offset=$offset"
 
-        val titleRes = executePoliteHttpGet(httpClient, titleUrl, sourceName, callTimeoutSec = 10L)
-        var items = titleRes.getOrNull()?.let { body ->
-            runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
-        }.orEmpty()
-        var firstError: String? = titleRes.exceptionOrNull()?.message
+        var items: List<BookItem>
+        var firstError: String?
 
-        // If title search returned very few results on page 1, also check author field cleanly
-        if (page == 1 && items.size < 4 && firstError == null) {
+        if (page == 1 && clean.length >= 3) {
             val authorToken = clean.substringAfterLast(' ').ifBlank { clean }
             val encodedAuthor = URLEncoder.encode(authorToken, "UTF-8")
             val authorUrl = "https://librivox.org/api/feed/audiobooks" +
                 "?author=$encodedAuthor&extended=1&format=json&limit=$pageSize&offset=0"
-            val authorRes = executePoliteHttpGet(httpClient, authorUrl, sourceName, callTimeoutSec = 10L)
+
+            val pair = coroutineScope {
+                val titleDeferred = async { executePoliteHttpGet(httpClient, titleUrl, sourceName, callTimeoutSec = 6L) }
+                val authorDeferred = async { executePoliteHttpGet(httpClient, authorUrl, sourceName, callTimeoutSec = 6L) }
+                titleDeferred.await() to authorDeferred.await()
+            }
+            val titleRes = pair.first
+            val authorRes = pair.second
+            val titleItems = titleRes.getOrNull()?.let { body ->
+                runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
+            }.orEmpty()
             val authorItems = authorRes.getOrNull()?.let { body ->
                 runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
             }.orEmpty()
-            items = (items + authorItems).distinctBy { it.id }
-            if (items.isEmpty()) {
-                firstError = authorRes.exceptionOrNull()?.message
+            items = (titleItems + authorItems).distinctBy { it.id }
+            firstError = if (items.isEmpty()) {
+                titleRes.exceptionOrNull()?.message ?: authorRes.exceptionOrNull()?.message
+            } else {
+                null
             }
+        } else {
+            val titleRes = executePoliteHttpGet(httpClient, titleUrl, sourceName, callTimeoutSec = 6L)
+            items = titleRes.getOrNull()?.let { body ->
+                runCatching { parseSearchJson(JSONObject(body)) }.getOrDefault(emptyList())
+            }.orEmpty()
+            firstError = if (items.isEmpty()) titleRes.exceptionOrNull()?.message else null
         }
 
         val filtered = if (request.language == BookLanguageFilter.ALL) {

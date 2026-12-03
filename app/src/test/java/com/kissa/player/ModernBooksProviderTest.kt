@@ -196,4 +196,24 @@ class ModernBooksProviderTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun searchInstantMatchesReturnsCuratedBooksWithoutNetwork() {
+        val provider = ModernBooksProvider(baseUrl = "http://127.0.0.1:1")
+        val hits = provider.searchInstantMatches(
+            com.kissa.player.data.source.BookSearchRequest(
+                query = "atomic",
+                filter = com.kissa.player.data.model.DostoyCatalogFilter.ALL
+            )
+        )
+        assertTrue(hits.any { it.title == "Atomic Habits" })
+
+        val audioHits = provider.searchInstantMatches(
+            com.kissa.player.data.source.BookSearchRequest(
+                query = "atomic",
+                filter = com.kissa.player.data.model.DostoyCatalogFilter.AUDIOBOOK
+            )
+        )
+        assertTrue(audioHits.isEmpty())
+    }
 }

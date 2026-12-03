@@ -213,10 +213,10 @@ fun SearchScreen(
                     Text(
                         text = when (searchSourceTab) {
                             SearchCatalogSource.RADIO -> "Search Radio Browser or live FLAC radio..."
-                            SearchCatalogSource.ARCHIVE_ORG -> "Search full albums & FLAC on Archive.org..."
+                            SearchCatalogSource.ARCHIVE_ORG -> "Search Hi-Res 24-bit / 16-bit FLAC albums..."
                             SearchCatalogSource.YTM -> "Search YouTube Music catalog..."
                             SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search your Navidrome server..." else "Configure Navidrome in Settings -> Sources"
-                            SearchCatalogSource.ALL -> "Search YT Music, Archive albums, Navidrome, or Radio..."
+                            SearchCatalogSource.ALL -> "Search YT Music 1st, Hi-Res FLAC, or Radio..."
                         },
                         style = typo.body,
                         color = colors.outline,
@@ -466,6 +466,38 @@ fun SearchScreen(
             } else {
                 if (trimmed.isEmpty()) {
                     // Quick artist prompts (unbordered stoneware tiles)
+                    if (searchSourceTab != SearchCatalogSource.ARCHIVE_ORG) {
+                        item(key = "discover_quick_hires") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerLow)
+                                    .clickable { onSelectSourceTab(SearchCatalogSource.ARCHIVE_ORG) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "HI-RES 24-BIT / 16-BIT FLAC ARCHIVE",
+                                        style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.primary
+                                    )
+                                    Text(
+                                        text = "Switch to lossless full albums, etree concerts & classical masters",
+                                        style = typo.body.copy(fontSize = 12.sp),
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "HI-RES →",
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.primary
+                                )
+                            }
+                        }
+                    }
                     item(key = "discover_quick_artists") {
                         Row(
                             modifier = Modifier
@@ -552,7 +584,88 @@ fun SearchScreen(
                         }
                     }
                 } else {
-                    // Active query: Library matches, Archive.org 24-bit FLAC, YT Music, and Radio matches
+                    // Active query: YT Music 1st, Library matches, Hi-Res Archive (FLAC), Navidrome, and Radio matches
+                    if (searchSourceTab == SearchCatalogSource.ALL || searchSourceTab == SearchCatalogSource.YTM) {
+                        item(key = "search_ytm_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (searchSourceTab == SearchCatalogSource.ALL) {
+                                        "YOUTUBE MUSIC CATALOG · TOP MATCHES"
+                                    } else {
+                                        "YOUTUBE MUSIC CATALOG"
+                                    },
+                                    style = typo.uiMicro,
+                                    color = colors.primary
+                                )
+                                if (searchSourceTab == SearchCatalogSource.ALL) {
+                                    Text(
+                                        text = "HI-RES FLAC →",
+                                        style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.primary,
+                                        modifier = Modifier
+                                            .kissaTactilePress(pressedScale = 0.95f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.primary.copy(alpha = 0.12f))
+                                            .clickable { onSelectSourceTab(SearchCatalogSource.ARCHIVE_ORG) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        when {
+                            isSearchingYtm -> item(key = "search_ytm_loading") {
+                                SearchLoadingCard(message = "Searching YouTube Music...")
+                            }
+                            ytmResults.isEmpty() -> item(key = "search_ytm_empty") {
+                                SearchPromptCard(
+                                    message = "Tap FIND to query InnerTube for \"$trimmed\".",
+                                    actionLabel = "SEARCH",
+                                    onAction = onSubmitSearch
+                                )
+                            }
+                            else -> items(
+                                items = ytmResults,
+                                key = { "s_ytm_${it.id}" }
+                            ) { track ->
+                                val isSaved = savedYtmIds.contains(track.id)
+                                val vid = track.ytmVideoId
+                                val isCached = vid != null && vid in cachedVideoIds
+                                val isDownloading = vid != null && vid in downloadingVideoIds
+                                SearchCatalogResultRow(
+                                    track = track,
+                                    metaLabel = buildString {
+                                        append(formatTimecode(track.durationMs))
+                                        append(" · YT MUSIC")
+                                        if (isCached) append(" · OFFLINE")
+                                    },
+                                    isSaved = isSaved,
+                                    isActive = track.id == activeTrackId,
+                                    showOfflineAction = true,
+                                    isCachedOffline = isCached,
+                                    isDownloadingOffline = isDownloading,
+                                    resolveCoverResId = resolveCoverResId,
+                                    onSaveToggle = {
+                                        if (isSaved) onRemoveSavedYtmTrack(track.id) else onSaveYtmTrack(track)
+                                    },
+                                    onOfflineToggle = { onToggleOfflineYtm(track) },
+                                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                    isFavorite = track.id in favoriteIds,
+                                    onToggleFavorite = { onToggleFavorite(track.id) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onShareCard = { onShareTrackCard(track) },
+                                    onSpin = { onPlayYtmTrack(track) }
+                                )
+                            }
+                        }
+                    }
+
                     if (searchSourceTab == SearchCatalogSource.ALL && libraryMatches.isNotEmpty()) {
                         item(key = "search_local_header") {
                             Text(
@@ -582,11 +695,32 @@ fun SearchScreen(
 
                     if (searchSourceTab == SearchCatalogSource.ALL || searchSourceTab == SearchCatalogSource.ARCHIVE_ORG) {
                         item(key = "search_hires_header") {
-                            Text(
-                                text = "OPEN HI-RES ARCHIVE · ALBUMS & 24-BIT / 16-BIT FLAC",
-                                style = typo.uiMicro,
-                                color = colors.primary
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "OPEN HI-RES ARCHIVE · ALBUMS & 24-BIT / 16-BIT FLAC",
+                                    style = typo.uiMicro,
+                                    color = colors.primary
+                                )
+                                if (searchSourceTab == SearchCatalogSource.ALL) {
+                                    Text(
+                                        text = "MORE HI-RES →",
+                                        style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.primary,
+                                        modifier = Modifier
+                                            .kissaTactilePress(pressedScale = 0.95f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.primary.copy(alpha = 0.12f))
+                                            .clickable { onSelectSourceTab(SearchCatalogSource.ARCHIVE_ORG) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                         when {
                             isSearchingArchiveOrg -> item(key = "search_hires_loading") {
@@ -706,61 +840,6 @@ fun SearchScreen(
                         }
                     }
 
-                    if (searchSourceTab == SearchCatalogSource.ALL || searchSourceTab == SearchCatalogSource.YTM) {
-                        item(key = "search_ytm_header") {
-                            Text(
-                                text = "YOUTUBE MUSIC CATALOG",
-                                style = typo.uiMicro,
-                                color = colors.outline
-                            )
-                        }
-                        when {
-                            isSearchingYtm -> item(key = "search_ytm_loading") {
-                                SearchLoadingCard(message = "Searching YouTube Music...")
-                            }
-                            ytmResults.isEmpty() -> item(key = "search_ytm_empty") {
-                                SearchPromptCard(
-                                    message = "Tap FIND to query InnerTube for \"$trimmed\".",
-                                    actionLabel = "SEARCH",
-                                    onAction = onSubmitSearch
-                                )
-                            }
-                            else -> items(
-                                items = ytmResults,
-                                key = { "s_ytm_${it.id}" }
-                            ) { track ->
-                                val isSaved = savedYtmIds.contains(track.id)
-                                val vid = track.ytmVideoId
-                                val isCached = vid != null && vid in cachedVideoIds
-                                val isDownloading = vid != null && vid in downloadingVideoIds
-                                SearchCatalogResultRow(
-                                    track = track,
-                                    metaLabel = buildString {
-                                        append(formatTimecode(track.durationMs))
-                                        append(" · YT MUSIC")
-                                        if (isCached) append(" · OFFLINE")
-                                    },
-                                    isSaved = isSaved,
-                                    isActive = track.id == activeTrackId,
-                                    showOfflineAction = true,
-                                    isCachedOffline = isCached,
-                                    isDownloadingOffline = isDownloading,
-                                    resolveCoverResId = resolveCoverResId,
-                                    onSaveToggle = {
-                                        if (isSaved) onRemoveSavedYtmTrack(track.id) else onSaveYtmTrack(track)
-                                    },
-                                    onOfflineToggle = { onToggleOfflineYtm(track) },
-                                    onAddToPlaylist = { onAddToPlaylist(track) },
-                                    isFavorite = track.id in favoriteIds,
-                                    onToggleFavorite = { onToggleFavorite(track.id) },
-                                    onPlayNext = { onPlayNext(track) },
-                                    onAddToQueue = { onAddToQueue(track) },
-                                    onShareCard = { onShareTrackCard(track) },
-                                    onSpin = { onPlayYtmTrack(track) }
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

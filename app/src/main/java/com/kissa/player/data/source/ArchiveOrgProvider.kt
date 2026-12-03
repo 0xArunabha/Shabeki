@@ -50,10 +50,25 @@ class ArchiveOrgProvider(
         results
     }
 
-    override suspend fun search(query: String): List<Track> = withContext(Dispatchers.IO) {
+    private val searchHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .callTimeout(6L, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val metadataHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .callTimeout(5L, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    override suspend fun search(query: String): List<Track> = search(query, maxItems = 8)
+
+    suspend fun search(query: String, maxItems: Int = 8): List<Track> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
-        val cacheKey = clean.lowercase()
+        val effectiveItems = maxItems.coerceIn(1, 12)
+        val cacheKey = "${clean.lowercase()}:$effectiveItems"
         searchCache[cacheKey]?.let { return@withContext it }
 
         val escaped = clean
@@ -67,7 +82,7 @@ class ArchiveOrgProvider(
 
         val tracks = executeArchiveSearch(
             rawLucasQuery = lucene,
-            maxItems = 8,
+            maxItems = effectiveItems,
             tracksPerItem = Int.MAX_VALUE,
             totalLimit = 120
         )
@@ -86,7 +101,12 @@ class ArchiveOrgProvider(
         )
         val cached = metadataCache[identifier]
         if (!cached.isNullOrEmpty()) return@withContext Result.success(cached)
-        executePoliteHttpGet(httpClient, "https://archive.org/metadata/$identifier", "Archive.org")
+        executePoliteHttpGet(
+            httpClient = httpClient,
+            url = "https://archive.org/metadata/$identifier",
+            sourceName = "Archive.org",
+            callTimeoutSec = 5L
+        )
             .mapCatching { body ->
                 val tracks = parseArchiveMetadataJson(doc, JSONObject(body))
                 if (tracks.isNotEmpty()) metadataCache[identifier] = tracks
@@ -109,7 +129,7 @@ class ArchiveOrgProvider(
                 .url(url)
                 .header("User-Agent", USER_AGENT)
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            searchHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList<ArchiveSearchDoc>()
                 val body = resp.body?.string() ?: return@runCatching emptyList<ArchiveSearchDoc>()
                 parseSearchDocs(JSONObject(body))
@@ -133,7 +153,7 @@ class ArchiveOrgProvider(
                 .url("https://archive.org/metadata/${doc.identifier}")
                 .header("User-Agent", USER_AGENT)
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            metadataHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList<Track>()
                 val body = resp.body?.string() ?: return@runCatching emptyList<Track>()
                 parseArchiveMetadataJson(doc, JSONObject(body))

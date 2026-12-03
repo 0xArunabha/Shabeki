@@ -36,6 +36,7 @@ import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.LastSessionMode
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PageTurnStyle
@@ -280,7 +281,7 @@ class KissaRepository(
     }
 
     val streamCacheLimitMbFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->
-        (prefs[streamCacheLimitMbKey] ?: 512).coerceIn(64, 4096)
+        CacheLimitPolicy.normalizeLimitMb(prefs[streamCacheLimitMbKey] ?: CacheLimitPolicy.DEFAULT_LIMIT_MB)
     }
 
     val wifiOnlyDownloadsFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->

@@ -46,7 +46,7 @@ class NavidromeProvider(
             )
         }
         val url = buildEndpointUrl(config, "ping.view")
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull() ?: return@withContext Result.failure(
             bodyRes.exceptionOrNull() ?: IllegalStateException("Navidrome unreachable")
         )
@@ -72,7 +72,7 @@ class NavidromeProvider(
             return@withContext NavidromeSearchResult(errorMessage = "Public Navidrome server must use https://")
         }
         val url = buildEndpointUrl(cfg, "getAlbumList2.view", mapOf("type" to "newest", "size" to limit.toString()))
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull()
             ?: return@withContext NavidromeSearchResult(errorMessage = bodyRes.exceptionOrNull()?.message)
         runCatching {
@@ -117,7 +117,7 @@ class NavidromeProvider(
                 "artistCount" to "6"
             )
         )
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull()
             ?: return@withContext NavidromeSearchResult(errorMessage = bodyRes.exceptionOrNull()?.message)
 
@@ -137,7 +137,7 @@ class NavidromeProvider(
         }
         val cleanId = albumId.removePrefix("nd_alb_").trim()
         val url = buildEndpointUrl(cfg, "getAlbum.view", mapOf("id" to cleanId))
-        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME)
+        val bodyRes = executePoliteHttpGet(httpClient, url, SOURCE_NAME, callTimeoutSec = 5L)
         val body = bodyRes.getOrNull()
             ?: return@withContext Result.failure(bodyRes.exceptionOrNull() ?: IllegalStateException("Navidrome unreachable"))
         runCatching { parseAlbumResponse(JSONObject(body), cfg) }

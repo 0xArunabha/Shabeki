@@ -46,7 +46,7 @@ class GutendexProvider(
         val langParam = gutendexLanguageParam(request.language)
         val url = "https://gutendex.com/books?search=$encoded$langParam&page=$page"
 
-        val res = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 10L)
+        val res = executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L)
         val body = res.getOrNull()
         if (body == null) {
             return@withContext BookSearchPage(

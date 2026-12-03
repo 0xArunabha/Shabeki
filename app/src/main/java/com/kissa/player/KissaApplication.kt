@@ -80,6 +80,7 @@ class AppContainer(private val app: Application) {
             maxRequests = 32
             maxRequestsPerHost = 12
         })
+        .cache(okhttp3.Cache(File(app.cacheDir, "shabeki_http_cache"), 16L * 1024L * 1024L))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
@@ -96,7 +97,7 @@ class AppContainer(private val app: Application) {
         private set
 
     @Volatile
-    var currentStreamCacheLimitMb: Int = 512
+    var currentStreamCacheLimitMb: Int = com.kissa.player.data.source.CacheLimitPolicy.DEFAULT_LIMIT_MB
         private set
 
     @Volatile
@@ -168,11 +169,12 @@ class AppContainer(private val app: Application) {
     val streamCacheDir = File(app.cacheDir, "shabeki_stream_cache")
 
     val streamCache: SimpleCache by lazy {
-        val initialMb = currentStreamCacheLimitMb.coerceIn(64, 4096)
         streamCacheDir.mkdirs()
         SimpleCache(
             streamCacheDir,
-            LeastRecentlyUsedCacheEvictor(initialMb.toLong() * 1024L * 1024L),
+            // Unified eviction is managed dynamically by enforceUnifiedCacheLimit so raising
+            // the cap (or choosing Unlimited) applies immediately without an app restart.
+            LeastRecentlyUsedCacheEvictor(com.kissa.player.data.source.CacheLimitPolicy.UNLIMITED_SENTINEL_BYTES),
             StandaloneDatabaseProvider(app)
         )
     }
@@ -192,9 +194,10 @@ class AppContainer(private val app: Application) {
         }
         appScope.launch {
             repository.streamCacheLimitMbFlow.collect { limitMb ->
-                currentStreamCacheLimitMb = limitMb
-                ytmCacheManager.updateLimitBytes(limitMb.toLong() * 1024L * 1024L)
-                enforceUnifiedCacheLimit(limitMb)
+                val normalized = com.kissa.player.data.source.CacheLimitPolicy.normalizeLimitMb(limitMb)
+                currentStreamCacheLimitMb = normalized
+                ytmCacheManager.updateLimitBytes(com.kissa.player.data.source.CacheLimitPolicy.toLimitBytes(normalized))
+                enforceUnifiedCacheLimit(normalized)
             }
         }
         appScope.launch {
@@ -221,7 +224,8 @@ class AppContainer(private val app: Application) {
         protectedKey: String? = null
     ): Unit = withContext(Dispatchers.IO) {
         cacheTrimMutex.withLock {
-            val capBytes = limitMb.coerceIn(64, 4096).toLong() * 1024L * 1024L
+            if (com.kissa.player.data.source.CacheLimitPolicy.isUnlimited(limitMb)) return@withLock
+            val capBytes = com.kissa.player.data.source.CacheLimitPolicy.toLimitBytes(limitMb)
             val allEntries = mutableListOf<CacheEntryRecord>()
 
             runCatching {

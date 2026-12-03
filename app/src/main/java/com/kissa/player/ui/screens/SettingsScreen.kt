@@ -89,6 +89,7 @@ import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
@@ -491,7 +492,7 @@ private fun SettingsOverviewBody(
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "Downloads & Storage",
-                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB / $streamCacheLimitMb MB cap · ${if (wifiOnlyDownloads) "Wi-Fi only" else "All networks"}",
+                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB / ${com.kissa.player.data.source.CacheLimitPolicy.formatCapLabel(streamCacheLimitMb)}${if (com.kissa.player.data.source.CacheLimitPolicy.isUnlimited(streamCacheLimitMb)) "" else " cap"} · ${if (wifiOnlyDownloads) "Wi-Fi only" else "All networks"}",
                     onClick = { onSelectSection(SettingsSection.DOWNLOADS) }
                 )
                 KissaLedgerDivider()
@@ -942,8 +943,9 @@ private fun SettingsDownloadsBody(
     val bookMb = cachedBooksBytes / (1024f * 1024f)
     val totalUsedBytes = streamCacheUsedBytes + cacheSummary.usedBytes + cachedBooksBytes
     val totalUsedMb = totalUsedBytes / (1024f * 1024f)
+    val isUnlimitedCache = com.kissa.player.data.source.CacheLimitPolicy.isUnlimited(streamCacheLimitMb)
     val unifiedCapMb = streamCacheLimitMb.coerceAtLeast(1)
-    val unifiedFraction = (totalUsedMb / unifiedCapMb).coerceIn(0f, 1f)
+    val unifiedFraction = if (isUnlimitedCache) 0f else (totalUsedMb / unifiedCapMb).coerceIn(0f, 1f)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1059,14 +1061,22 @@ private fun SettingsDownloadsBody(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("CACHE LIMIT · STREAMED & DOWNLOADED", style = typo.uiMicro, color = colors.onSurface)
-                        val capText = if (unifiedCapMb >= 1024) "${unifiedCapMb / 1024} GB" else "$unifiedCapMb MB"
+                        val capText = CacheLimitPolicy.formatCapLabel(streamCacheLimitMb)
                         Text(
-                            text = String.format(
-                                java.util.Locale.US,
-                                "%.1f MB used / %s cap · oldest files removed first",
-                                totalUsedMb,
-                                capText
-                            ),
+                            text = if (isUnlimitedCache) {
+                                String.format(
+                                    java.util.Locale.US,
+                                    "%.1f MB used · Unlimited cache (no auto-eviction)",
+                                    totalUsedMb
+                                )
+                            } else {
+                                String.format(
+                                    java.util.Locale.US,
+                                    "%.1f MB used / %s cap · oldest files removed first",
+                                    totalUsedMb,
+                                    capText
+                                )
+                            },
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
                         )
@@ -1130,9 +1140,9 @@ private fun SettingsDownloadsBody(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(256, 512, 1024, 2048, 4096).forEach { capMb ->
+                    CacheLimitPolicy.PRESETS_MB.forEach { capMb ->
                         val selected = streamCacheLimitMb == capMb
-                        val capLabel = if (capMb >= 1024) "${capMb / 1024} GB" else "$capMb MB"
+                        val capLabel = CacheLimitPolicy.formatCapLabel(capMb)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))

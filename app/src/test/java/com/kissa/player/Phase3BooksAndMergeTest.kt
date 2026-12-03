@@ -625,4 +625,143 @@ class Phase3BooksAndMergeTest {
         assertTrue(directCatalog.items.isEmpty())
         assertTrue(directCatalog.errorMessage?.contains("401") == true)
     }
+
+    @Test
+    fun archiveBooksSkipsBroadFallbackWhenFocusedSearchHasItemAndLibriVoxQueriesAuthorConcurrently() {
+        val archiveRequests = java.util.concurrent.atomic.AtomicInteger(0)
+        val archiveProvider = ArchiveBooksProvider(
+            httpClient = mockHttpClient { req ->
+                val url = req.url.toString()
+                if (url.contains("advancedsearch.php")) {
+                    archiveRequests.incrementAndGet()
+                    val json = """
+                        {
+                          "response": {
+                            "docs": [
+                              {
+                                "identifier": "single_focused_hit",
+                                "title": "White Nights",
+                                "creator": "Fyodor Dostoevsky",
+                                "year": "2020",
+                                "language": "eng"
+                              }
+                            ]
+                          }
+                        }
+                    """.trimIndent()
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(json.toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(404)
+                        .message("Not Found")
+                        .body("{}".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+        )
+        val abPage = runBlocking {
+            archiveProvider.search(BookSearchRequest(query = "white nights", filter = DostoyCatalogFilter.AUDIOBOOK))
+        }
+        assertEquals(1, abPage.items.size)
+        // Focused search already returned 1 item -> must NOT fire a redundant broad fallback search!
+        assertEquals(1, archiveRequests.get())
+
+        val seenLibriVoxUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val libriVoxProvider = LibriVoxProvider(
+            httpClient = mockHttpClient { req ->
+                val url = req.url.toString()
+                seenLibriVoxUrls.add(url)
+                val body = if (url.contains("author=")) {
+                    """{"books":[{"id":"902","title":"Notes from Underground","authors":[{"first_name":"Fyodor","last_name":"Dostoevsky"}],"language":"English","totaltime":"04:00:00","url_rss":"https://librivox.org/rss/902"}]}"""
+                } else {
+                    """{"books":[{"id":"901","title":"Crime and Punishment","authors":[{"first_name":"Fyodor","last_name":"Dostoevsky"}],"language":"English","totaltime":"12:00:00","url_rss":"https://librivox.org/rss/901"}]}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+        )
+        val lvPage = runBlocking {
+            libriVoxProvider.search(BookSearchRequest(query = "dostoevsky", filter = DostoyCatalogFilter.AUDIOBOOK))
+        }
+        assertEquals(2, lvPage.items.size)
+        assertTrue(seenLibriVoxUrls.any { it.contains("title=") })
+        assertTrue(seenLibriVoxUrls.any { it.contains("author=") })
+    }
+
+    @Test
+    fun opdsWarmUpCachesSearchTemplateAndRepeatSearchUsesCache() {
+        val opdsHits = java.util.concurrent.atomic.AtomicInteger(0)
+        val feed = OpdsFeedConfig(
+            id = "opds_warm",
+            title = "Warm OPDS",
+            url = "https://opds.example.org/catalog",
+            enabled = true,
+            isPreset = false
+        )
+        val atomRoot = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" />
+              <entry>
+                <title>Notes from Underground</title>
+                <author><name>Fyodor Dostoevsky</name></author>
+                <id>warm-1</id>
+                <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/books/1.epub" />
+              </entry>
+            </feed>
+        """.trimIndent()
+        val openSearchXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+              <Url type="application/atom+xml;profile=opds-catalog" template="/search?q={searchTerms}" />
+            </OpenSearchDescription>
+        """.trimIndent()
+        val provider = OpdsBooksProvider(
+            httpClient = mockHttpClient { req ->
+                opdsHits.incrementAndGet()
+                val url = req.url.toString()
+                val body = if (url.contains("opensearch.xml")) openSearchXml else atomRoot
+                val ctype = if (url.contains("opensearch")) "application/opensearchdescription+xml" else "application/atom+xml"
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody(ctype.toMediaType()))
+                    .build()
+            },
+            feedsProvider = { listOf(feed) }
+        )
+
+        runBlocking { provider.warmUpFeeds() }
+        val callsAfterWarmup = opdsHits.get()
+        assertEquals(2, callsAfterWarmup)
+
+        // Searching must hit /search?q=notes directly (skipping root + opensearch discovery)
+        val firstSearch = runBlocking {
+            provider.search(BookSearchRequest(query = "notes", filter = DostoyCatalogFilter.EBOOK))
+        }
+        assertEquals(1, firstSearch.items.size)
+        assertEquals(callsAfterWarmup + 1, opdsHits.get())
+
+        // Repeat search within TTL hits in-memory OPDS searchCache with zero extra HTTP calls
+        val cachedSearch = runBlocking {
+            provider.search(BookSearchRequest(query = "notes", filter = DostoyCatalogFilter.EBOOK))
+        }
+        assertEquals(firstSearch.items, cachedSearch.items)
+        assertEquals(callsAfterWarmup + 1, opdsHits.get())
+    }
 }

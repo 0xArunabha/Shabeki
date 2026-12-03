@@ -38,6 +38,12 @@ class YouTubeMusicProvider(
     override val sourceType: SourceType = SourceType.YTM
 
     private val streamCache = ConcurrentHashMap<String, ResolvedYtmStream>()
+    private val searchCache = ConcurrentHashMap<String, CachedYtmSearch>()
+
+    private data class CachedYtmSearch(
+        val tracks: List<Track>,
+        val cachedAtMs: Long
+    )
 
     @Volatile
     private var cachedVisitorData: String? = null
@@ -47,11 +53,25 @@ class YouTubeMusicProvider(
 
     override suspend fun loadCatalog(): List<Track> = emptyList()
 
+    private val searchHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .callTimeout(SEARCH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
+
     override suspend fun search(query: String): List<Track> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext emptyList()
+        val cacheKey = trimmed.lowercase(java.util.Locale.ROOT)
+        val nowMs = System.currentTimeMillis()
+        searchCache[cacheKey]?.let { cached ->
+            if (nowMs - cached.cachedAtMs <= SEARCH_CACHE_TTL_MS) {
+                return@withContext cached.tracks
+            }
+            searchCache.remove(cacheKey)
+        }
 
-        runCatching {
+        val tracks = runCatching {
             val payload = JSONObject().apply {
                 put("context", webRemixContext())
                 put("query", trimmed)
@@ -66,12 +86,21 @@ class YouTubeMusicProvider(
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
-            httpClient.newCall(req).execute().use { resp ->
+            searchHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext emptyList()
                 val body = resp.body?.string() ?: return@withContext emptyList()
                 parseSearchTracks(JSONObject(body))
             }
         }.getOrDefault(emptyList())
+
+        if (tracks.isNotEmpty()) {
+            if (searchCache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+                val oldestKey = searchCache.entries.minByOrNull { it.value.cachedAtMs }?.key
+                if (oldestKey != null) searchCache.remove(oldestKey)
+            }
+            searchCache[cacheKey] = CachedYtmSearch(tracks = tracks, cachedAtMs = nowMs)
+        }
+        tracks
     }
 
     fun resolvedCodecFor(videoId: String): String? = streamCache[videoId]?.codecLabel
@@ -547,6 +576,9 @@ class YouTubeMusicProvider(
 
     companion object {
         private const val FRESH_CACHE_WINDOW_MS = 5 * 60 * 1000L
+        private const val SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val MAX_SEARCH_CACHE_ENTRIES = 64
+        private const val SEARCH_TIMEOUT_SECONDS = 6L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val VISITOR_DATA_REGEX = Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)"""")
         private val CLEN_REGEX = Regex("""[?&]clen=(\d+)""")

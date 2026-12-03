@@ -148,6 +148,7 @@ internal class KissaBooksCoordinator(
 
     fun refreshFeaturedBooks() {
         scope.launch {
+            launch { opdsProvider.warmUpFeeds() }
             uiState.update { it.copy(isLoadingFeaturedBooks = true) }
             coroutineScope {
                 val modernJob = async { modernBooksProvider.loadModernEssentials() }
@@ -173,7 +174,7 @@ internal class KissaBooksCoordinator(
         bookSearchJob?.cancel()
         if (query.trim().length >= 2) {
             bookSearchJob = scope.launch {
-                delay(480L)
+                delay(260L)
                 searchBooks()
             }
         } else {
@@ -213,29 +214,48 @@ internal class KissaBooksCoordinator(
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         bookSearchJob?.cancel()
+
+        val activeFilter = uiState.value.bookSearchFilter
+        val activeLanguage = uiState.value.bookSearchLanguage
+        val instantRequest = BookSearchRequest(
+            query = trimmed,
+            filter = activeFilter,
+            language = activeLanguage,
+            page = 1,
+            pageSize = 24
+        )
+        val savedMatches = savedBooks.value.filter { book ->
+            book.title.contains(trimmed, ignoreCase = true) ||
+                book.author.contains(trimmed, ignoreCase = true)
+        }
+        val instantCurated = modernBooksProvider.searchInstantMatches(instantRequest)
+        val instantSeed = (savedMatches + instantCurated.map(::hydrateWithSavedBook)).distinctBy { it.id }
+        val instantMerged = BookMergeEngine.mergeAndFilter(
+            items = instantSeed,
+            filter = activeFilter,
+            languageFilter = activeLanguage
+        )
+
         synchronized(searchStateLock) {
             rawSearchItems.clear()
+            rawSearchItems.addAll(instantSeed)
             nextPageBySource.clear()
             errorsBySource.clear()
         }
 
-        val activeFilter = uiState.value.bookSearchFilter
-        val activeLanguage = uiState.value.bookSearchLanguage
+        val providers = selectProvidersForFilter(activeFilter)
         uiState.update {
             it.copy(
                 bookSearchQuery = query,
-                isSearchingBooks = true,
+                bookSearchResults = instantMerged,
+                isSearchingBooks = providers.isNotEmpty(),
                 isLoadingMoreBooks = false,
                 bookSearchHasMore = false,
                 bookSearchErrors = emptyList()
             )
         }
 
-        val providers = selectProvidersForFilter(activeFilter)
-        if (providers.isEmpty()) {
-            uiState.update { it.copy(isSearchingBooks = false) }
-            return
-        }
+        if (providers.isEmpty()) return
         bookSearchJob = scope.launch {
             streamProviderSearchPages(
                 providerPages = providers.map { it to 1 },

@@ -31,6 +31,9 @@ class RadioBrowserProvider(
 
     private val searchCache = ConcurrentHashMap<String, RadioSearchResult>()
 
+    @Volatile
+    private var preferredMirrorIndex: Int = 0
+
     override suspend fun loadCatalog(): List<Track> = loadTopStations().tracks
 
     suspend fun loadTopStations(limit: Int = 24): RadioSearchResult = withContext(Dispatchers.IO) {
@@ -70,12 +73,21 @@ class RadioBrowserProvider(
 
     private suspend fun queryMirrors(pathAndQuery: String): RadioSearchResult {
         var lastError: String? = null
-        for (host in MIRROR_HOSTS) {
-            val res = executePoliteHttpGet(httpClient, "$host$pathAndQuery", "Radio Browser")
+        val startIndex = preferredMirrorIndex.coerceIn(0, MIRROR_HOSTS.lastIndex)
+        for (offset in MIRROR_HOSTS.indices) {
+            val idx = (startIndex + offset) % MIRROR_HOSTS.size
+            val host = MIRROR_HOSTS[idx]
+            val res = executePoliteHttpGet(
+                httpClient = httpClient,
+                url = "$host$pathAndQuery",
+                sourceName = "Radio Browser",
+                callTimeoutSec = 5L
+            )
             val body = res.getOrNull()
             if (body != null) {
                 val parsed = runCatching { parseStationsJson(JSONArray(body)) }
                 if (parsed.isSuccess) {
+                    preferredMirrorIndex = idx
                     return RadioSearchResult(tracks = parsed.getOrThrow())
                 } else {
                     lastError = "Radio Browser returned unreadable station data"

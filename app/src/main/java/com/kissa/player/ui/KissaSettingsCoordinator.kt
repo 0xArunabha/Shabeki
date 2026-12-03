@@ -20,6 +20,7 @@ import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
@@ -247,9 +248,9 @@ internal class KissaSettingsCoordinator(
     }
 
     fun setStreamCacheLimitMb(limitMb: Int) {
-        val clamped = limitMb.coerceIn(64, 4096)
-        uiState.update { it.copy(streamCacheLimitMb = clamped) }
-        scope.launch { repository.setStreamCacheLimitMb(clamped) }
+        val normalized = CacheLimitPolicy.normalizeLimitMb(limitMb)
+        uiState.update { it.copy(streamCacheLimitMb = normalized) }
+        scope.launch { repository.setStreamCacheLimitMb(normalized) }
     }
 
     fun setWifiOnlyDownloads(enabled: Boolean) {

@@ -43,6 +43,7 @@ import com.kissa.player.data.model.SurfaceMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReporter
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.PlaylistShareCodec
@@ -610,14 +611,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSearchSourceTab(source: SearchCatalogSource) {
-        _uiState.update { it.copy(searchSourceTab = source) }
-        if (source == SearchCatalogSource.RADIO && _uiState.value.discoverQuery.isBlank() && _uiState.value.radioBrowserResults.isEmpty()) {
-            musicCoordinator.loadTopRadioBrowser()
-        } else if (source == SearchCatalogSource.NAVIDROME && _uiState.value.discoverQuery.isBlank() && _uiState.value.navidromeResults.isEmpty()) {
-            musicCoordinator.searchYouTubeMusic("")
-        } else if (_uiState.value.discoverQuery.trim().length >= 2) {
-            musicCoordinator.searchYouTubeMusic(_uiState.value.discoverQuery)
-        }
+        musicCoordinator.setSearchSourceTab(source)
     }
 
     // ── Music Playback, Search, Playlists & Caching ─────────────
@@ -719,10 +713,10 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { showStatusMessage("No app available to share image") }
     }
     fun setStreamCacheLimitMb(limitMb: Int) {
-        val clamped = limitMb.coerceIn(64, 4096)
-        settingsCoordinator.setStreamCacheLimitMb(clamped)
+        val normalized = CacheLimitPolicy.normalizeLimitMb(limitMb)
+        settingsCoordinator.setStreamCacheLimitMb(normalized)
         viewModelScope.launch {
-            container.enforceUnifiedCacheLimit(clamped)
+            container.enforceUnifiedCacheLimit(normalized)
             val booksList = repository.savedBooksFlow.first()
             booksCoordinator.refreshOfflineBookSet(booksList)
             _uiState.update {

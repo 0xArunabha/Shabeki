@@ -48,6 +48,44 @@ class OpdsBooksProvider(
     )
 
     private val searchTemplateCache = ConcurrentHashMap<String, String>()
+    private val searchCache = ConcurrentHashMap<String, CachedOpdsSearch>()
+
+    private data class CachedOpdsSearch(
+        val page: BookSearchPage,
+        val cachedAtMs: Long
+    )
+
+    suspend fun warmUpFeeds() = withContext(Dispatchers.IO) {
+        val enabled = feedsProvider().filter { it.enabled && it.url.isNotBlank() }
+        if (enabled.isEmpty()) return@withContext
+        coroutineScope {
+            enabled.map { feed ->
+                async {
+                    if (searchTemplateCache.containsKey(feed.url)) return@async
+                    val feedLabel = feed.title.ifBlank { SOURCE_NAME }
+                    val rootBody = executePoliteHttpGet(httpClient, feed.url, feedLabel, callTimeoutSec = 6L).getOrNull()
+                        ?: return@async
+                    val parsed = parseFeedResponse(rootBody, feed.url, feedLabel) ?: return@async
+                    var resolvedTemplate = parsed.searchTemplateUrl
+                    val descUrl = parsed.opdsSearchDescUrl
+                    if (resolvedTemplate == null && !descUrl.isNullOrBlank()) {
+                        val osBody = executePoliteHttpGet(
+                            httpClient,
+                            descUrl,
+                            feedLabel,
+                            callTimeoutSec = 6L
+                        ).getOrNull()
+                        if (!osBody.isNullOrBlank()) {
+                            resolvedTemplate = parseOpenSearchTemplate(osBody, descUrl)
+                        }
+                    }
+                    resolvedTemplate?.takeIf { it.isNotBlank() }?.let { tmpl ->
+                        searchTemplateCache[feed.url] = tmpl
+                    }
+                }
+            }.awaitAll()
+        }
+    }
     private val pageNextUrls = ConcurrentHashMap<String, Map<String, String>>()
 
     override suspend fun search(request: BookSearchRequest): BookSearchPage = withContext(Dispatchers.IO) {
@@ -60,9 +98,16 @@ class OpdsBooksProvider(
             return@withContext BookSearchPage(sourceId, sourceName, emptyList(), hasMore = false)
         }
         val page = request.page.coerceAtLeast(1)
-        val cacheKey = "${clean.lowercase(Locale.ROOT)}|${request.language.name}|${enabledFeeds.joinToString(",") { it.url }}"
+        val cacheKey = "${clean.lowercase(Locale.ROOT)}|${request.language.name}|$page|${enabledFeeds.joinToString(",") { it.url }}"
+        val nowMs = System.currentTimeMillis()
+        searchCache[cacheKey]?.let { cached ->
+            if (nowMs - cached.cachedAtMs <= OPDS_SEARCH_CACHE_TTL_MS) {
+                return@withContext cached.page
+            }
+            searchCache.remove(cacheKey)
+        }
 
-        coroutineScope {
+        val resultPage = coroutineScope {
             val perFeed = enabledFeeds.map { feed ->
                 async {
                     querySingleFeed(
@@ -90,6 +135,14 @@ class OpdsBooksProvider(
                 errorMessage = errorMsg
             )
         }
+        if (resultPage.errorMessage == null && (resultPage.items.isNotEmpty() || clean.isNotBlank())) {
+            if (searchCache.size >= MAX_OPDS_SEARCH_CACHE_ENTRIES) {
+                val oldestKey = searchCache.entries.minByOrNull { it.value.cachedAtMs }?.key
+                if (oldestKey != null) searchCache.remove(oldestKey)
+            }
+            searchCache[cacheKey] = CachedOpdsSearch(page = resultPage, cachedAtMs = nowMs)
+        }
+        resultPage
     }
 
     /** Loads initial catalog entries from one enabled OPDS feed for quick verification or browsing. */
@@ -110,7 +163,7 @@ class OpdsBooksProvider(
         if (page > 1) {
             val nextTarget = nextMap[feed.id]
                 ?: return BookSearchPage(sourceId, feedLabel, emptyList(), hasMore = false)
-            val bodyRes = executePoliteHttpGet(httpClient, nextTarget, feedLabel, callTimeoutSec = 10L)
+            val bodyRes = executePoliteHttpGet(httpClient, nextTarget, feedLabel, callTimeoutSec = 6L)
             val body = bodyRes.getOrNull()
                 ?: return BookSearchPage(
                     sourceId = sourceId,
@@ -140,7 +193,7 @@ class OpdsBooksProvider(
             }
         }
 
-        val rootRes = executePoliteHttpGet(httpClient, feed.url, feedLabel, callTimeoutSec = 10L)
+        val rootRes = executePoliteHttpGet(httpClient, feed.url, feedLabel, callTimeoutSec = 6L)
         val rootBody = rootRes.getOrNull()
             ?: return BookSearchPage(
                 sourceId = sourceId,
@@ -152,7 +205,7 @@ class OpdsBooksProvider(
 
         var resolvedTemplate = rootParsed.searchTemplateUrl
         if (resolvedTemplate == null && !rootParsed.opdsSearchDescUrl.isNullOrBlank()) {
-            val osBody = executePoliteHttpGet(httpClient, rootParsed.opdsSearchDescUrl, feedLabel, callTimeoutSec = 10L).getOrNull()
+            val osBody = executePoliteHttpGet(httpClient, rootParsed.opdsSearchDescUrl, feedLabel, callTimeoutSec = 6L).getOrNull()
             if (osBody != null) {
                 resolvedTemplate = parseOpenSearchTemplate(osBody, rootParsed.opdsSearchDescUrl)
             }
@@ -202,7 +255,7 @@ class OpdsBooksProvider(
         pageCacheKey: String,
         page: Int
     ): BookSearchPage {
-        val bodyRes = executePoliteHttpGet(httpClient, targetUrl, feedLabel, callTimeoutSec = 10L)
+        val bodyRes = executePoliteHttpGet(httpClient, targetUrl, feedLabel, callTimeoutSec = 6L)
         val body = bodyRes.getOrNull()
             ?: return BookSearchPage(
                 sourceId = sourceId,
@@ -253,6 +306,8 @@ class OpdsBooksProvider(
     companion object {
         const val SOURCE_ID = "opds"
         const val SOURCE_NAME = "OPDS Catalog"
+        private const val OPDS_SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val MAX_OPDS_SEARCH_CACHE_ENTRIES = 48
 
         val DEFAULT_PRESET_FEEDS: List<OpdsFeedConfig> = listOf(
             OpdsFeedConfig(

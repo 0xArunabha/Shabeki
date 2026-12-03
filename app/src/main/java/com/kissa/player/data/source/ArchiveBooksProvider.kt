@@ -128,9 +128,9 @@ class ArchiveBooksProvider(
         val langClause = archiveLanguageClause(language)
         val focusedQuery = """(title:($escapedQuery) OR creator:($escapedQuery)) AND mediatype:audio AND collection:(librivoxaudio OR audio_bookspoetry)$langClause AND -access-restricted-item:true"""
         val broadQuery = """($escapedQuery) AND mediatype:audio AND collection:(librivoxaudio OR audio_bookspoetry)$langClause AND -access-restricted-item:true"""
-        var results = searchAudiobooksWithQuery(focusedQuery, maxItems = maxItems, page = page, eagerMetadataLimit = 6)
-        if (page == 1 && results.errorMessage == null && results.items.size < 3) {
-            val broad = searchAudiobooksWithQuery(broadQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 6)
+        var results = searchAudiobooksWithQuery(focusedQuery, maxItems = maxItems, page = page, eagerMetadataLimit = 4)
+        if (page == 1 && results.errorMessage == null && results.items.isEmpty()) {
+            val broad = searchAudiobooksWithQuery(broadQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 4)
             if (broad.items.size > results.items.size) {
                 results = broad.copy(items = (results.items + broad.items).distinctBy { it.id })
             }
@@ -150,9 +150,9 @@ class ArchiveBooksProvider(
         val langClause = archiveLanguageClause(language)
         val focusedQuery = """(title:($escapedQuery) OR creator:($escapedQuery)) AND mediatype:texts AND format:("EPUB" OR "DjVuTXT" OR "Text")$langClause AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
         val broadQuery = """($escapedQuery) AND mediatype:texts AND format:("EPUB" OR "DjVuTXT" OR "Text")$langClause AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
-        var results = searchEbooksWithQuery(focusedQuery, maxItems = maxItems, page = page, eagerMetadataLimit = 6)
-        if (page == 1 && results.errorMessage == null && results.items.size < 3) {
-            val broad = searchEbooksWithQuery(broadQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 6)
+        var results = searchEbooksWithQuery(focusedQuery, maxItems = maxItems, page = page, eagerMetadataLimit = 4)
+        if (page == 1 && results.errorMessage == null && results.items.isEmpty()) {
+            val broad = searchEbooksWithQuery(broadQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 4)
             if (broad.items.size > results.items.size) {
                 results = broad.copy(items = (results.items + broad.items).distinctBy { it.id })
             }
@@ -244,7 +244,7 @@ class ArchiveBooksProvider(
             httpClient = httpClient,
             url = "https://archive.org/metadata/$archiveId",
             sourceName = sourceName,
-            callTimeoutSec = 15L
+            callTimeoutSec = 6L
         )
         val body = metaRes.getOrNull()
             ?: return@withContext BookDetailsResult(book, errorMessage = metaRes.exceptionOrNull()?.message)
@@ -277,7 +277,7 @@ class ArchiveBooksProvider(
         val url = "https://archive.org/advancedsearch.php?q=$encoded" +
             "&fl[]=identifier,title,creator,year,date,language,downloads" +
             "&sort[]=downloads+desc&rows=$maxItems&page=$page&output=json"
-        return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 12L).mapCatching { body ->
+        return executePoliteHttpGet(httpClient, url, sourceName, callTimeoutSec = 6L).mapCatching { body ->
             parseBookSearchDocs(JSONObject(body))
         }
     }
