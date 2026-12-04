@@ -3,6 +3,7 @@ package com.kissa.player
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.EpubTextParser
+import com.kissa.player.data.source.LocalMediaProvider
 import com.kissa.player.data.source.newSecureXmlDocumentBuilderFactory
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -368,5 +369,25 @@ class ArchiveBooksAndEpubTest {
         assertTrue(parsed.chapters[0].bodyParagraphs.any { it.contains("Bistritz.") })
         assertEquals("II", parsed.chapters[1].title)
         assertTrue(parsed.chapters[1].bodyParagraphs.any { it.contains("5 May.") })
+    }
+
+    @Test
+    fun curatedOpenSourceGenreShelvesContainValidEpubsAndMojibakeTagsRepairCleanly() {
+        ArchiveBooksProvider.Companion.OpenSourceBookGenre.entries.forEach { genre ->
+            val items = ArchiveBooksProvider.curatedGenreShelf(genre)
+            assertTrue("Expected non-empty shelf for ${genre.title}", items.isNotEmpty())
+            items.forEach { book ->
+                assertTrue("Expected epub format on ${book.title}", book.sourceFormat == "EPUB")
+                assertTrue("Expected archiveId on ${book.title}", !book.archiveId.isNullOrBlank())
+                assertTrue("Expected cover URL on ${book.title}", !book.coverUri.isNullOrBlank())
+            }
+        }
+
+        assertEquals(
+            "+-=÷× (TOUR COLLECTION)",
+            LocalMediaProvider.repairUtf8Mojibake("+-=Ã·Ã— (TOUR COLLECTION)")
+        )
+        assertEquals("আমার সোনার বাংলা", LocalMediaProvider.repairUtf8Mojibake("আমার সোনার বাংলা"))
+        assertEquals("Bill Evans", LocalMediaProvider.repairUtf8Mojibake("Bill Evans"))
     }
 }

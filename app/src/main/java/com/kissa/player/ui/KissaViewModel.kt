@@ -567,6 +567,16 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            _uiState.map { KissaSettingsCoordinator.isBusyInDeckOrReader(it) }
+                .distinctUntilChanged()
+                .collect { busy ->
+                    if (!busy) {
+                        settingsCoordinator.maybeRevealPendingUpdatePrompt()
+                    }
+                }
+        }
+
+        viewModelScope.launch {
             combine(
                 listeningLogs,
                 savedBooks,

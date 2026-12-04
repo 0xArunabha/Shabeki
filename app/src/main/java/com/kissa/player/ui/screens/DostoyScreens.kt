@@ -49,6 +49,7 @@ import com.kissa.player.ui.components.kissaShimmer
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import com.kissa.player.ui.theme.NewsreaderFamily
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
 
@@ -220,7 +221,7 @@ fun DostoyRoomShell(
 
 @Composable
 internal fun DostoyShelfHeader(
-    eyebrow: String,
+    @Suppress("UNUSED_PARAMETER") eyebrow: String,
     title: String,
     actionLabel: String,
     onActionClick: () -> Unit
@@ -233,18 +234,19 @@ internal fun DostoyShelfHeader(
             .fillMaxWidth()
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = eyebrow, style = typo.uiMicro, color = colors.outline)
-            Text(
-                text = stylizeScriptText(title, useSerif = true),
-                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(title, useSerif = true),
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = stylizeScriptText(title, useSerif = true),
+            style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily, fontSize = 21.sp, lineHeight = 26.sp)
+                .forScript(title, useSerif = true),
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
         Row(
             modifier = Modifier
                 .kissaTactilePress(pressedScale = 0.94f)
@@ -253,7 +255,11 @@ internal fun DostoyShelfHeader(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = actionLabel, style = typo.uiMicro, color = colors.primary)
+            Text(
+                text = actionLabel,
+                style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                color = colors.primary
+            )
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,

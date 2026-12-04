@@ -196,8 +196,12 @@ internal fun SearchLibraryRow(
                 )
             }
             Spacer(Modifier.width(6.dp))
+            val liveStreamLabel = track.codecLabel.ifBlank { track.sideCode }
+                .takeIf { it.isNotBlank() && !it.equals("AUDIO", ignoreCase = true) }
+                ?.let { "LIVE ${it.uppercase()}" }
+                ?: "LIVE RADIO"
             Text(
-                text = if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs),
+                text = if (track.isLiveStream) liveStreamLabel else formatTimecode(track.durationMs),
                 style = typo.monoMicro,
                 color = colors.onSurfaceVariant
             )

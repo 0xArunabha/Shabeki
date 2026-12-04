@@ -3,6 +3,7 @@ package com.kissa.player
 import com.kissa.player.data.source.AppUpdateCheckOutcome
 import com.kissa.player.data.source.AppUpdateManager
 import com.kissa.player.data.source.AppUpdateRelease
+import com.kissa.player.ui.KissaSettingsCoordinator
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -295,5 +296,65 @@ class AppUpdateManagerTest {
             server.stop(0)
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun updateNotesStripGithubBoilerplateAndSnoozeExpiresAfter24Hours() {
+        val raw = """
+            ## What's Changed
+            * Diagonal corner page curl by @0xArunabha in https://github.com/0xArunabha/Shabeki/pull/12
+            * Refined rough paper cards
+            **Full Changelog**: https://github.com/0xArunabha/Shabeki/compare/v1.2.1...v1.2.2
+        """.trimIndent()
+        val formatted = AppUpdateManager.formatReleaseNotes(raw)
+        assertFalse(formatted.contains("What's Changed"))
+        assertFalse(formatted.contains("Full Changelog"))
+        assertFalse(formatted.contains("https://github.com"))
+        assertTrue(formatted.contains("• Diagonal corner page curl"))
+        assertTrue(formatted.contains("• Refined rough paper cards"))
+
+        val t0 = 1_750_000_000_000L
+        assertFalse(
+            KissaSettingsCoordinator.shouldAutoPromptRelease(
+                userInitiated = false,
+                candidateVersion = "1.2.2",
+                dismissedVersion = "",
+                snoozedAtMs = 0L,
+                nowMs = t0,
+                isBusyInDeckOrReader = true
+            )
+        )
+        assertTrue(
+            KissaSettingsCoordinator.shouldAutoPromptRelease(
+                userInitiated = false,
+                candidateVersion = "1.2.2",
+                dismissedVersion = "",
+                snoozedAtMs = 0L,
+                nowMs = t0,
+                isBusyInDeckOrReader = false
+            )
+        )
+        // Snoozed < 24h stays quiet
+        assertFalse(
+            KissaSettingsCoordinator.shouldAutoPromptRelease(
+                userInitiated = false,
+                candidateVersion = "1.2.2",
+                dismissedVersion = "1.2.2",
+                snoozedAtMs = t0,
+                nowMs = t0 + 3_600_000L,
+                isBusyInDeckOrReader = false
+            )
+        )
+        // After 24h snooze expires and auto-prompts again
+        assertTrue(
+            KissaSettingsCoordinator.shouldAutoPromptRelease(
+                userInitiated = false,
+                candidateVersion = "1.2.2",
+                dismissedVersion = "1.2.2",
+                snoozedAtMs = t0,
+                nowMs = t0 + KissaSettingsCoordinator.AUTO_UPDATE_SNOOZE_MS + 1_000L,
+                isBusyInDeckOrReader = false
+            )
+        )
     }
 }

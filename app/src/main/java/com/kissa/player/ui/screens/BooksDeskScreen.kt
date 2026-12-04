@@ -47,9 +47,11 @@ import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.TasteGroup
 import com.kissa.player.data.model.TastePreferences
-import com.kissa.player.ui.components.HotBooksShelf
+import com.kissa.player.data.source.ArchiveBooksProvider
+import com.kissa.player.data.source.ArchiveBooksProvider.Companion.OpenSourceBookGenre
 import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.kissaTactilePress
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -87,8 +89,52 @@ internal fun DostoyDeskScreen(
         sortedProgress.firstNotNullOfOrNull { p -> savedBooks.firstOrNull { it.id == p.bookId } }
             ?: savedBooks.firstOrNull()
     }
+    val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
+    val genreOrder = remember(hotCatalog.activeBookChipId) {
+        when (hotCatalog.activeBookChipId) {
+            "b_poetry" -> listOf(
+                OpenSourceBookGenre.POETRY,
+                OpenSourceBookGenre.SHORT_STORIES,
+                OpenSourceBookGenre.NOVELS,
+                OpenSourceBookGenre.PHILOSOPHY_ESSAYS
+            )
+            "b_philosophy" -> listOf(
+                OpenSourceBookGenre.PHILOSOPHY_ESSAYS,
+                OpenSourceBookGenre.NOVELS,
+                OpenSourceBookGenre.POETRY,
+                OpenSourceBookGenre.SHORT_STORIES
+            )
+            "b_mystery" -> listOf(
+                OpenSourceBookGenre.SHORT_STORIES,
+                OpenSourceBookGenre.NOVELS,
+                OpenSourceBookGenre.POETRY,
+                OpenSourceBookGenre.PHILOSOPHY_ESSAYS
+            )
+            else -> listOf(
+                OpenSourceBookGenre.NOVELS,
+                OpenSourceBookGenre.POETRY,
+                OpenSourceBookGenre.SHORT_STORIES,
+                OpenSourceBookGenre.PHILOSOPHY_ESSAYS
+            )
+        }
+    }
+    val genreShelves = remember(genreOrder, savedById) {
+        genreOrder.map { genre ->
+            val hydrated = ArchiveBooksProvider.curatedGenreShelf(genre)
+                .map { item -> savedById[item.id] ?: item }
+            genre to hydrated
+        }
+    }
+    val audiobooksToShow = remember(hotCatalog.booksAudiobooks.items, featuredAudiobooks, savedById) {
+        val raw = hotCatalog.booksAudiobooks.items.map { it.item }.ifEmpty { featuredAudiobooks }
+        raw.map { savedById[it.id] ?: it }
+    }
+    val recentBooksToShow = remember(hotCatalog.booksPersonal.items, savedById) {
+        hotCatalog.booksPersonal.items.map { savedById[it.item.id] ?: it.item }
+    }
+
     val heroBook = recentResumeBook
-        ?: hotCatalog.booksEbooks.items.firstOrNull()?.item
+        ?: genreShelves.firstOrNull()?.second?.firstOrNull()
         ?: featuredEbooks.firstOrNull()
         ?: modernBooks.firstOrNull()
 
@@ -135,34 +181,91 @@ internal fun DostoyDeskScreen(
             )
         }
 
-        // 3. Hot ebooks (Open Library trending + Gutendex + Archive)
-        item(key = "dostoy_hot_ebooks") {
-            HotBooksShelf(
-                shelf = hotCatalog.booksEbooks,
-                onOpenBook = onOpenBookDetail,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
-            )
+        // 3-6. Curated Open-Source Genre Rows (Novels, Poetry, Short Stories, Philosophy & Essays)
+        genreShelves.forEach { (genre, shelfBooks) ->
+            item(key = "dostoy_genre_${genre.name}") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DostoyShelfHeader(
+                        eyebrow = "OPEN-SOURCE EPUBS",
+                        title = genre.title,
+                        actionLabel = "Explore",
+                        onActionClick = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) }
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(shelfBooks, key = { "genre_${genre.name}_${it.id}" }) { book ->
+                            DostoyBookCard(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isOffline = book.id in offlineBookIds,
+                                measuredWpm = measuredWpm,
+                                onClick = { onOpenBookDetail(book) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // 4. Hot audiobooks (LibriVox sorted by downloads)
-        item(key = "dostoy_hot_audiobooks") {
-            HotBooksShelf(
-                shelf = hotCatalog.booksAudiobooks,
-                onOpenBook = onOpenBookDetail,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
-            )
+        // 7. Spoken Word Audiobooks (LibriVox, clean sleeves without pink flame / #rank overlays)
+        if (audiobooksToShow.isNotEmpty()) {
+            item(key = "dostoy_audiobooks_shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DostoyShelfHeader(
+                        eyebrow = "LIBRIVOX",
+                        title = "Audiobooks",
+                        actionLabel = "Explore",
+                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(audiobooksToShow, key = { "desk_ab_${it.id}" }) { book ->
+                            DostoyBookCard(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isOffline = book.id in offlineBookIds,
+                                measuredWpm = measuredWpm,
+                                onClick = { onOpenBookDetail(book) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // 5. Your own hot (offline personal most read this month)
-        item(key = "dostoy_hot_personal") {
-            HotBooksShelf(
-                shelf = hotCatalog.booksPersonal,
-                onOpenBook = onOpenBookDetail,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
-            )
+        // 8. Most Read on This Phone (only when user has reading history)
+        if (recentBooksToShow.isNotEmpty()) {
+            item(key = "dostoy_recent_reads") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DostoyShelfHeader(
+                        eyebrow = "ON THIS DEVICE",
+                        title = "Most Read",
+                        actionLabel = "See all",
+                        onActionClick = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(recentBooksToShow, key = { "desk_rec_${it.id}" }) { book ->
+                            DostoyBookCard(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isOffline = book.id in offlineBookIds,
+                                measuredWpm = measuredWpm,
+                                onClick = { onOpenBookDetail(book) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // 6. Compact Local Import Banner
+        // 9. Compact Local Import Banner
         item(key = "dostoy_import_banner") {
             Row(
                 modifier = Modifier
@@ -171,6 +274,7 @@ internal fun DostoyDeskScreen(
                     .kissaTactilePress(pressedScale = 0.97f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
+                    .paperGrainBackground(alpha = 0.05f)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") {
                         onImportLocalBook()
@@ -222,6 +326,7 @@ internal fun DostoyDeskScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainer)
+                            .paperGrainBackground(alpha = 0.045f)
                             .clickable { onOpenQuickTopic(topic.query, topic.filter) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -251,73 +356,17 @@ internal fun DostoyDeskScreen(
                 DostoyShelfHeader(
                     eyebrow = "CONTEMPORARY · OPEN LIBRARY",
                     title = "Modern Essentials",
-                    actionLabel = "EXPLORE",
+                    actionLabel = "Explore",
                     onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
                 )
                 if (isLoadingFeatured && modernBooks.isEmpty()) {
-                    DostoyLoadingStrip("Gathering contemporary bestsellers & Open Library picks...")
+                    DostoyLoadingStrip("Gathering contemporary picks...")
                 } else {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(modernBooks, key = { "desk_mod_${it.id}" }) { book ->
-                            DostoyBookCard(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                measuredWpm = measuredWpm,
-                                onClick = { onOpenBookDetail(book) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // LibriVox Audiobooks Fallback Shelf (only shown if Hot Audiobooks failed/empty)
-        if (!hotCatalog.booksAudiobooks.isLoading && hotCatalog.booksAudiobooks.items.isEmpty() && featuredAudiobooks.isNotEmpty()) {
-            item(key = "dostoy_audiobooks_shelf") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DostoyShelfHeader(
-                        eyebrow = "LIBRIVOX · SPOKEN WORD",
-                        title = "Audiobooks",
-                        actionLabel = "SEARCH",
-                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(featuredAudiobooks, key = { "desk_ab_${it.id}" }) { book ->
-                            DostoyBookCard(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                measuredWpm = measuredWpm,
-                                onClick = { onOpenBookDetail(book) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Open E-Books Fallback Shelf (only shown if Hot Ebooks failed/empty)
-        if (!hotCatalog.booksEbooks.isLoading && hotCatalog.booksEbooks.items.isEmpty() && featuredEbooks.isNotEmpty()) {
-            item(key = "dostoy_ebooks_shelf") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DostoyShelfHeader(
-                        eyebrow = "INTERNET ARCHIVE · EPUB & TEXT",
-                        title = "Literary Editions",
-                        actionLabel = "EXPLORE",
-                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.EBOOK) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(featuredEbooks, key = { "desk_eb_${it.id}" }) { book ->
                             DostoyBookCard(
                                 book = book,
                                 progress = bookProgressMap[book.id],
@@ -351,18 +400,16 @@ private fun BooksHeroCard(
     val eyebrow = when {
         book == null -> "READING ROOM"
         progress?.isFinished == true -> "FINISHED ✓"
-        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> buildString {
-            append("CONTINUE LISTENING · CH. ${(progress?.chapterIndex ?: 0) + 1}")
-            if (timeLeft != null) append(" · $timeLeft")
-        }
-        isResume -> buildString {
-            append(if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK")
-            if (timeLeft != null) append(" · $timeLeft")
-        }
-        else -> "PICK FOR YOUR DESK"
+        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "CONTINUE LISTENING · CH. ${(progress?.chapterIndex ?: 0) + 1}"
+        isResume -> if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK"
+        else -> "OPEN-SOURCE CLASSIC"
     }
     val headline = book?.title ?: "Open a book from the catalog"
-    val subline = book?.author ?: "Browse public-domain EPUBs, Bengali classics & audiobooks"
+    val subline = when {
+        book == null -> "Browse open-source EPUBs, poetry & audiobooks"
+        isResume && timeLeft != null -> "${book.author} · $timeLeft"
+        else -> book.author
+    }
     val ctaLabel = when {
         book == null -> "Browse Catalog"
         isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Resume audio"
@@ -374,7 +421,7 @@ private fun BooksHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .heightIn(min = 196.dp)
+            .heightIn(min = 180.dp)
             .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
             .clip(cardShape)
             .background(
@@ -382,9 +429,10 @@ private fun BooksHeroCard(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
             )
+            .paperGrainBackground(alpha = 0.085f, forceDarkContrast = true)
             .border(
                 1.dp,
-                if (colors.isDark) colors.primary.copy(alpha = 0.30f) else colors.outlineVariant.copy(alpha = 0.28f),
+                colors.heroInk.copy(alpha = 0.14f),
                 cardShape
             )
             .clickable(role = Role.Button, onClick = onCardClick)
@@ -452,10 +500,10 @@ private fun BooksHeroCard(
                 Row(
                     modifier = Modifier
                         .kissaTactilePress(pressedScale = 0.94f, enableHaptic = true)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(colors.heroBtnBg)
                         .clickable(role = Role.Button, onClick = onPrimaryAction)
-                        .padding(horizontal = 15.dp, vertical = 9.dp),
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {

@@ -127,9 +127,10 @@ fun TasteFilterStrip(
             Row(
                 modifier = Modifier
                     .kissaTactilePress(pressedScale = 0.96f, enableHaptic = true)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceContainerHigh)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), CircleShape)
+                    .paperGrainBackground(alpha = 0.045f)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button, onClickLabel = "Edit home interests") {
                         onEditInterests()
                     }
@@ -161,16 +162,17 @@ private fun TasteFilterChipPill(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    val bg = if (selected) colors.onSurface else colors.surfaceContainerLowest
-    val fg = if (selected) colors.surface else colors.onSurface
-    val borderColor = if (selected) colors.onSurface else colors.outlineVariant
+    val bg = if (selected) colors.primaryContainer else colors.surfaceContainerLow
+    val fg = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val borderColor = if (selected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.65f)
 
     Box(
         modifier = Modifier
             .kissaTactilePress(pressedScale = 0.96f, enableHaptic = true)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .border(1.dp, borderColor, CircleShape)
+            .paperGrainBackground(alpha = 0.045f)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
@@ -318,12 +320,6 @@ fun HotMusicShelf(
                                 contentDescription = track.title,
                                 targetSizePx = 280
                             )
-                            HotRankBadge(
-                                rank = entry.rank,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(7.dp)
-                            )
                             if (isResolvingHere) {
                                 Box(
                                     modifier = Modifier
@@ -467,12 +463,6 @@ fun HotBooksShelf(
                                 book = book,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            HotRankBadge(
-                                rank = entry.rank,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(6.dp)
-                            )
                             if (book.mediaType == BookMediaType.AUDIOBOOK) {
                                 Row(
                                     modifier = Modifier
@@ -552,8 +542,8 @@ private fun HotShelfHeader(
                 Icon(
                     imageVector = Icons.Rounded.LocalFireDepartment,
                     contentDescription = null,
-                    tint = colors.hotFlame,
-                    modifier = Modifier.size(20.dp)
+                    tint = colors.primary,
+                    modifier = Modifier.size(19.dp)
                 )
                 Text(
                     text = title,
@@ -671,13 +661,6 @@ fun HotSearchTracksGroup(
                                 contentDescription = track.title,
                                 targetSizePx = 150
                             )
-                            HotRankBadge(
-                                rank = entry.rank,
-                                compact = true,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(2.dp)
-                            )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -791,13 +774,6 @@ fun HotSearchBooksGroup(
                                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                         ) {
                             BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
-                            HotRankBadge(
-                                rank = entry.rank,
-                                compact = true,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(2.dp)
-                            )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -857,7 +833,7 @@ private fun HotCompactGroupHeader(
                 Icon(
                     imageVector = Icons.Rounded.LocalFireDepartment,
                     contentDescription = null,
-                    tint = colors.hotFlame,
+                    tint = colors.primary,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
@@ -975,8 +951,8 @@ fun HotSeeAllSheet(
                     Icon(
                         imageVector = Icons.Rounded.LocalFireDepartment,
                         contentDescription = null,
-                        tint = colors.hotFlame,
-                        modifier = Modifier.size(22.dp)
+                        tint = colors.primary,
+                        modifier = Modifier.size(21.dp)
                     )
                     Column {
                         Text(
@@ -1026,18 +1002,24 @@ fun HotSeeAllSheet(
                     val isPlayingHere = track.id == activeTrackId
                     val isResolving = track.id == resolvingHotTrackId
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .kissaTactilePress(pressedScale = 0.98f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isPlayingHere) colors.surfaceContainerHigh else colors.surfaceContainerLow)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .clickable(role = Role.Button) { onPlayTrack(track, trackQueue) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HotRankBadge(rank = entry.rank, compact = true)
-                        Spacer(Modifier.width(10.dp))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kissaTactilePress(pressedScale = 0.98f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isPlayingHere) colors.surfaceContainerHigh else colors.surfaceContainerLow)
+                        .paperGrainBackground(alpha = 0.045f)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) { onPlayTrack(track, trackQueue) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = entry.rank.toString().padStart(2, '0'),
+                        style = typo.monoBold,
+                        color = colors.outline,
+                        modifier = Modifier.width(24.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -1101,21 +1083,27 @@ fun HotSeeAllSheet(
                 items(bookItems, key = { "all_b_${it.rank}_${it.item.id}" }) { entry ->
                     val book = entry.item
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .kissaTactilePress(pressedScale = 0.98f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.surfaceContainerLow)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .clickable(role = Role.Button) {
-                                onDismiss()
-                                onOpenBook(book)
-                            }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HotRankBadge(rank = entry.rank, compact = true)
-                        Spacer(Modifier.width(10.dp))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kissaTactilePress(pressedScale = 0.98f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceContainerLow)
+                        .paperGrainBackground(alpha = 0.045f)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) {
+                            onDismiss()
+                            onOpenBook(book)
+                        }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = entry.rank.toString().padStart(2, '0'),
+                        style = typo.monoBold,
+                        color = colors.outline,
+                        modifier = Modifier.width(24.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .width(38.dp)

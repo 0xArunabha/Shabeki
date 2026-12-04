@@ -2,7 +2,9 @@ package com.kissa.player.ui.reader
 
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -38,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -54,13 +58,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -430,12 +439,20 @@ private fun TurningPages(
         }
     }
 
+    var curlAnchorY by remember { mutableFloatStateOf(0.80f) }
+
     fun turn(step: Int) {
         if (activeSelection != null) onUpdateSelection(null)
         latestReadingStarted()
         val target = (pagerState.currentPage + step).coerceIn(0, total - 1)
         scope.launch {
-            pagerState.animateScrollToPage(target, animationSpec = tween(420, easing = FastOutSlowInEasing))
+            pagerState.animateScrollToPage(
+                target,
+                animationSpec = tween(
+                    durationMillis = if (prefs.turnStyle == PageTurnStyle.CURL) 480 else 420,
+                    easing = CubicBezierEasing(0.22f, 0.85f, 0.30f, 1.0f)
+                )
+            )
         }
     }
 
@@ -443,6 +460,7 @@ private fun TurningPages(
         val delta = state.requestedTurnDelta
         if (delta != 0) {
             state.requestedTurnDelta = 0
+            curlAnchorY = 0.80f
             turn(delta)
         }
     }
@@ -451,10 +469,31 @@ private fun TurningPages(
         state = pagerState,
         userScrollEnabled = activeSelection == null,
         beyondViewportPageCount = 1,
-        modifier = Modifier.fillMaxSize()
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = pagerState,
+            snapAnimationSpec = spring(dampingRatio = 0.90f, stiffness = 360f)
+        ),
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pt = event.changes.firstOrNull()
+                        if (pt != null && size.height > 0 &&
+                            (event.type == PointerEventType.Press || event.type == PointerEventType.Move)
+                        ) {
+                            curlAnchorY = (pt.position.y / size.height.toFloat()).coerceIn(0.14f, 0.86f)
+                        }
+                    }
+                }
+            }
     ) { pagerPage ->
         val turnStyle = prefs.turnStyle
         val stacked = turnStyle == PageTurnStyle.FLIP || turnStyle == PageTurnStyle.CURL
+        val curlFrontPath = remember { Path() }
+        val curlFlapPath = remember { Path() }
+        val curlShadowPath = remember { Path() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -485,46 +524,160 @@ private fun TurningPages(
                         }
                         PageTurnStyle.CURL -> {
                             if (turned > 0f && turned < 1f) {
-                                val visibleRight = (size.width * (1f - turned)).coerceIn(0f, size.width)
-                                clipRect(left = 0f, top = 0f, right = visibleRight, bottom = size.height) {
+                                val geom = computePageCurlGeometry(
+                                    progress = turned,
+                                    width = size.width,
+                                    height = size.height,
+                                    anchorYFraction = curlAnchorY,
+                                    maxCurlWidthPx = 68.dp.toPx()
+                                )
+                                curlFrontPath.reset()
+                                curlFrontPath.moveTo(-size.width, 0f)
+                                curlFrontPath.lineTo(geom.topCreaseX, 0f)
+                                curlFrontPath.lineTo(geom.bottomCreaseX, size.height)
+                                curlFrontPath.lineTo(-size.width, size.height)
+                                curlFrontPath.close()
+
+                                clipPath(curlFrontPath) {
                                     this@drawWithContent.drawContent()
                                 }
-                                // Rolled paper curl crest at the lifted trailing edge (pure 2D gradients for 60fps).
-                                val archFactor = kotlin.math.sin(turned * Math.PI).toFloat()
-                                val curlW = (52.dp.toPx() * (0.25f + 0.75f * archFactor)).coerceAtMost(visibleRight)
-                                if (curlW > 1f) {
-                                    val curlLeft = (visibleRight - curlW).coerceAtLeast(0f)
-                                    drawRect(
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = 0.08f),
-                                                palette.barBg.copy(alpha = 0.92f),
-                                                Color.White.copy(alpha = 0.22f),
-                                                Color.Black.copy(alpha = 0.14f)
+
+                                // Soft curved underside paper roll along the diagonal peel crease.
+                                val wFlap = geom.flapWidth
+                                if (wFlap > 1f) {
+                                    val bulge = wFlap * 0.24f
+                                    val ctrlY = curlAnchorY.coerceIn(0.16f, 0.84f) * size.height
+                                    val ctrlCreaseX = geom.topCreaseX +
+                                        (geom.bottomCreaseX - geom.topCreaseX) * (ctrlY / size.height.coerceAtLeast(1f))
+                                    curlFlapPath.reset()
+                                    curlFlapPath.moveTo(geom.topCreaseX, 0f)
+                                    curlFlapPath.lineTo(
+                                        geom.topCreaseX + geom.normalX * (wFlap * 0.86f),
+                                        geom.normalY * (wFlap * 0.86f)
+                                    )
+                                    curlFlapPath.quadraticTo(
+                                        ctrlCreaseX + geom.normalX * (wFlap + bulge),
+                                        ctrlY + geom.normalY * (wFlap + bulge),
+                                        geom.bottomCreaseX + geom.normalX * (wFlap * 0.86f),
+                                        size.height + geom.normalY * (wFlap * 0.86f)
+                                    )
+                                    curlFlapPath.lineTo(geom.bottomCreaseX, size.height)
+                                    curlFlapPath.close()
+
+                                    val midY = size.height * 0.5f
+                                    val isBrightPaper = palette.pageBg.luminance() > 0.4f
+                                    val backPaper = lerp(
+                                        palette.pageBg,
+                                        palette.barBg,
+                                        if (isBrightPaper) 0.36f else 0.52f
+                                    )
+                                    // Soft drop shadow cast by the curled outer lip onto the turning front sheet.
+                                    val lipShadowPx = 11.dp.toPx() * (0.25f + 0.75f * geom.archFactor)
+                                    val outerTopX = geom.topCreaseX + geom.normalX * (wFlap * 0.86f)
+                                    val outerTopY = geom.normalY * (wFlap * 0.86f)
+                                    val outerBottomX = geom.bottomCreaseX + geom.normalX * (wFlap * 0.86f)
+                                    val outerBottomY = size.height + geom.normalY * (wFlap * 0.86f)
+                                    val lipPath = Path().apply {
+                                        moveTo(outerTopX, outerTopY)
+                                        quadraticTo(
+                                            ctrlCreaseX + geom.normalX * (wFlap + bulge),
+                                            ctrlY + geom.normalY * (wFlap + bulge),
+                                            outerBottomX,
+                                            outerBottomY
+                                        )
+                                        lineTo(
+                                            outerBottomX + geom.normalX * lipShadowPx,
+                                            outerBottomY + geom.normalY * lipShadowPx
+                                        )
+                                        quadraticTo(
+                                            ctrlCreaseX + geom.normalX * (wFlap + bulge + lipShadowPx),
+                                            ctrlY + geom.normalY * (wFlap + bulge + lipShadowPx),
+                                            outerTopX + geom.normalX * lipShadowPx,
+                                            outerTopY + geom.normalY * lipShadowPx
+                                        )
+                                        close()
+                                    }
+                                    drawPath(
+                                        path = lipPath,
+                                        brush = Brush.linearGradient(
+                                            0.0f to Color.Black.copy(alpha = if (isBrightPaper) 0.14f else 0.32f),
+                                            1.0f to Color.Transparent,
+                                            start = Offset(
+                                                geom.midCreaseX + geom.normalX * (wFlap + bulge),
+                                                midY + geom.normalY * (wFlap + bulge)
                                             ),
-                                            startX = curlLeft,
-                                            endX = visibleRight
-                                        ),
-                                        topLeft = Offset(curlLeft, 0f),
-                                        size = androidx.compose.ui.geometry.Size(visibleRight - curlLeft, size.height)
+                                            end = Offset(
+                                                geom.midCreaseX + geom.normalX * (wFlap + bulge + lipShadowPx),
+                                                midY + geom.normalY * (wFlap + bulge + lipShadowPx)
+                                            )
+                                        )
+                                    )
+                                    // Solid opaque paper back prevents underlying page ink from showing through the curl.
+                                    drawPath(path = curlFlapPath, color = backPaper)
+                                    val sheen = if (isBrightPaper) {
+                                        Color.White.copy(alpha = 0.46f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.15f)
+                                    }
+                                    drawPath(
+                                        path = curlFlapPath,
+                                        brush = Brush.linearGradient(
+                                            0.00f to Color.Black.copy(alpha = if (isBrightPaper) 0.10f else 0.24f),
+                                            0.18f to Color.Black.copy(alpha = if (isBrightPaper) 0.04f else 0.12f),
+                                            0.42f to Color.Transparent,
+                                            0.72f to sheen,
+                                            0.93f to Color.Black.copy(alpha = if (isBrightPaper) 0.12f else 0.24f),
+                                            1.00f to Color.Black.copy(alpha = if (isBrightPaper) 0.26f else 0.40f),
+                                            start = Offset(
+                                                geom.midCreaseX + geom.normalX * (wFlap + bulge),
+                                                midY + geom.normalY * (wFlap + bulge)
+                                            ),
+                                            end = Offset(geom.midCreaseX, midY)
+                                        )
                                     )
                                 }
                             } else {
                                 drawContent()
-                                // Cast shadow onto the next page as it is uncovered beneath the curl.
+                                // Cast shadow onto the next uncovered page right along the diagonal fold.
                                 if (turned < 0f && turned > -1f) {
-                                    val seamX = (-turned * size.width).coerceIn(0f, size.width)
-                                    val shadowW = 28.dp.toPx()
-                                    drawRect(
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent),
-                                            startX = seamX,
-                                            endX = seamX + shadowW
-                                        ),
-                                        topLeft = Offset(seamX, 0f),
-                                        size = androidx.compose.ui.geometry.Size(shadowW, size.height)
+                                    val geom = computePageCurlGeometry(
+                                        progress = 1f + turned,
+                                        width = size.width,
+                                        height = size.height,
+                                        anchorYFraction = curlAnchorY,
+                                        maxCurlWidthPx = 68.dp.toPx()
                                     )
+                                    val shadowW = 40.dp.toPx() * (0.20f + 0.80f * geom.archFactor)
+                                    val shadowAlpha = (0.28f * (0.25f + 0.75f * geom.archFactor)).coerceIn(0f, 0.30f)
+                                    if (shadowW > 1f && shadowAlpha > 0.01f) {
+                                        curlShadowPath.reset()
+                                        curlShadowPath.moveTo(geom.topCreaseX - 2f, 0f)
+                                        curlShadowPath.lineTo(
+                                            geom.topCreaseX - geom.normalX * shadowW,
+                                            -geom.normalY * shadowW
+                                        )
+                                        curlShadowPath.lineTo(
+                                            geom.bottomCreaseX - geom.normalX * shadowW,
+                                            size.height - geom.normalY * shadowW
+                                        )
+                                        curlShadowPath.lineTo(geom.bottomCreaseX - 2f, size.height)
+                                        curlShadowPath.close()
+
+                                        val midY = size.height * 0.5f
+                                        drawPath(
+                                            path = curlShadowPath,
+                                            brush = Brush.linearGradient(
+                                                0.00f to Color.Black.copy(alpha = shadowAlpha),
+                                                0.45f to Color.Black.copy(alpha = shadowAlpha * 0.38f),
+                                                1.00f to Color.Transparent,
+                                                start = Offset(geom.midCreaseX, midY),
+                                                end = Offset(
+                                                    geom.midCreaseX - geom.normalX * shadowW,
+                                                    midY - geom.normalY * shadowW
+                                                )
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1195,4 +1348,46 @@ private fun ChapterButton(label: String, palette: ReaderPalette, onClick: () -> 
     ) {
         Text(label, style = RUNNING_STYLE.copy(fontSize = 14.sp), color = palette.inkPrimary)
     }
+}
+
+internal data class PageCurlGeometry(
+    val topCreaseX: Float,
+    val bottomCreaseX: Float,
+    val midCreaseX: Float,
+    val flapWidth: Float,
+    val archFactor: Float,
+    val normalX: Float,
+    val normalY: Float
+)
+
+internal fun computePageCurlGeometry(
+    progress: Float,
+    width: Float,
+    height: Float,
+    anchorYFraction: Float,
+    maxCurlWidthPx: Float
+): PageCurlGeometry {
+    val u = progress.coerceIn(0f, 1f)
+    val midX = width * (1f - u)
+    val arch = kotlin.math.sin(u * Math.PI).toFloat().coerceAtLeast(0f)
+    val rawTilt = (anchorYFraction.coerceIn(0.10f, 0.90f) - 0.5f) * 2f
+    val biasedTilt = if (kotlin.math.abs(rawTilt) < 0.16f) 0.24f else rawTilt
+    val skew = biasedTilt * arch * (width * 0.22f)
+    val topX = midX + skew
+    val botX = midX - skew
+    val dx = botX - topX
+    val dy = height.coerceAtLeast(1f)
+    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+    val nx = -dy / len
+    val ny = dx / len
+    val flapW = maxCurlWidthPx * (0.22f + 0.78f * arch)
+    return PageCurlGeometry(
+        topCreaseX = topX,
+        bottomCreaseX = botX,
+        midCreaseX = midX,
+        flapWidth = flapW,
+        archFactor = arch,
+        normalX = nx,
+        normalY = ny
+    )
 }

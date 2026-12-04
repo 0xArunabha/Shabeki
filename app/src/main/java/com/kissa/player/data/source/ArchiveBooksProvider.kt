@@ -85,10 +85,19 @@ class ArchiveBooksProvider(
             " AND language:(eng OR English)"
         }
         val topicClause = cleanTopic?.let { " AND (${sanitizeLuceneQuery(it)})" }.orEmpty()
-        val targetedQuery = """collection:(gutenberg OR opensource) AND mediatype:texts AND format:"EPUB"$langClause$topicClause AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
+        val collections = if (prefersBengali) {
+            "collection:(gutenberg OR standardebooks OR bengalipublicdomain)"
+        } else {
+            "collection:(gutenberg OR standardebooks)"
+        }
+        val targetedQuery = """$collections AND mediatype:texts AND format:"EPUB"$langClause$topicClause AND -collection:inlibrary AND -collection:printdisabled AND -access-restricted-item:true"""
         var loaded = searchEbooksWithQuery(targetedQuery, maxItems = maxItems, page = 1, eagerMetadataLimit = 3).items
+            .filterNot { it.author.equals("Archive Author", ignoreCase = true) }
         if (loaded.isEmpty() && (cleanTopic != null || prefersBengali)) {
             loaded = loadFeaturedEbooks()
+        }
+        if (loaded.isEmpty()) {
+            loaded = curatedGenreShelf(OpenSourceBookGenre.NOVELS)
         }
         if (loaded.isNotEmpty()) {
             ebookCache[key] = BookSearchPage(sourceId, sourceName, loaded)
@@ -346,6 +355,87 @@ class ArchiveBooksProvider(
         const val SOURCE_NAME = "Archive.org"
         private const val FEATURED_AUDIO_KEY = "__featured_audiobooks__"
         private const val FEATURED_EBOOK_KEY = "__featured_ebooks__"
+
+        enum class OpenSourceBookGenre(
+            val title: String,
+            val searchQuery: String,
+            val catalogFilter: DostoyCatalogFilter = DostoyCatalogFilter.EBOOK
+        ) {
+            POETRY("Poetry", "poetry"),
+            NOVELS("Novels", "Dostoevsky Dickens Austen classic", DostoyCatalogFilter.EBOOK),
+            SHORT_STORIES("Short Stories", "short stories Chekhov Joyce"),
+            PHILOSOPHY_ESSAYS("Philosophy & Essays", "philosophy Marcus Aurelius Thoreau")
+        }
+
+        fun curatedGenreShelf(genre: OpenSourceBookGenre): List<BookItem> {
+            val specs = when (genre) {
+                OpenSourceBookGenre.POETRY -> CURATED_POETRY
+                OpenSourceBookGenre.NOVELS -> CURATED_NOVELS
+                OpenSourceBookGenre.SHORT_STORIES -> CURATED_SHORT_STORIES
+                OpenSourceBookGenre.PHILOSOPHY_ESSAYS -> CURATED_PHILOSOPHY
+            }
+            return specs.map { spec ->
+                buildEbookStub(
+                    BookSearchDoc(
+                        identifier = spec.archiveId,
+                        title = spec.title,
+                        author = spec.author,
+                        yearLabel = spec.yearLabel,
+                        language = spec.language
+                    )
+                )
+            }
+        }
+
+        private data class CuratedOpenSourceBook(
+            val archiveId: String,
+            val title: String,
+            val author: String,
+            val yearLabel: String,
+            val language: String = "English"
+        )
+
+        private val CURATED_POETRY = listOf(
+            CuratedOpenSourceBook("gitanjalisongoff00tagouoft", "Gitanjali (Song Offerings)", "Rabindranath Tagore", "1913"),
+            CuratedOpenSourceBook("walt-whitman_leaves-of-grass", "Leaves of Grass", "Walt Whitman", "1855"),
+            CuratedOpenSourceBook("poemsofwilliambl00blak", "Poems of William Blake", "William Blake", "1789"),
+            CuratedOpenSourceBook("poemsbyjohnkeats00keat", "Poems of John Keats", "John Keats", "1820"),
+            CuratedOpenSourceBook("TheCollectedPoemsOfWBYeats", "Collected Poems", "W. B. Yeats", "1910"),
+            CuratedOpenSourceBook("theravenillustra45484gut", "The Raven Illustrated", "Edgar Allan Poe", "1845"),
+            CuratedOpenSourceBook("shakespearessonn00shakrich", "Shakespeare's Sonnets", "William Shakespeare", "1609"),
+            CuratedOpenSourceBook("achildsgardenofv25608gut", "A Child's Garden of Verses", "Robert Louis Stevenson", "1885")
+        )
+
+        private val CURATED_NOVELS = listOf(
+            CuratedOpenSourceBook("jane-austen_pride-and-prejudice", "Pride and Prejudice", "Jane Austen", "1813"),
+            CuratedOpenSourceBook("bram-stoker_dracula", "Dracula", "Bram Stoker", "1897"),
+            CuratedOpenSourceBook("mary-shelley_frankenstein", "Frankenstein", "Mary Shelley", "1818"),
+            CuratedOpenSourceBook("oscar-wilde_the-picture-of-dorian-gray", "The Picture of Dorian Gray", "Oscar Wilde", "1890"),
+            CuratedOpenSourceBook("joseph-conrad_heart-of-darkness", "Heart of Darkness", "Joseph Conrad", "1899"),
+            CuratedOpenSourceBook("h-g-wells_the-time-machine", "The Time Machine", "H. G. Wells", "1895"),
+            CuratedOpenSourceBook("robert-louis-stevenson_treasure-island", "Treasure Island", "Robert Louis Stevenson", "1883"),
+            CuratedOpenSourceBook("thebrotherskaram28054gut", "The Brothers Karamazov", "Fyodor Dostoevsky", "1880")
+        )
+
+        private val CURATED_SHORT_STORIES = listOf(
+            CuratedOpenSourceBook("anton-chekhov_short-fiction_constance-garnett", "Short Fiction", "Anton Chekhov", "1886"),
+            CuratedOpenSourceBook("james-joyce_dubliners", "Dubliners", "James Joyce", "1914"),
+            CuratedOpenSourceBook("arthur-conan-doyle_the-memoirs-of-sherlock-holmes", "The Memoirs of Sherlock Holmes", "Arthur Conan Doyle", "1893"),
+            CuratedOpenSourceBook("the-metamorphosis", "The Metamorphosis", "Franz Kafka", "1915"),
+            CuratedOpenSourceBook("storiesfromtagor00tago", "Stories from Tagore", "Rabindranath Tagore", "1918"),
+            CuratedOpenSourceBook("henry-james_the-turn-of-the-screw", "The Turn of the Screw", "Henry James", "1898"),
+            CuratedOpenSourceBook("philip-k-dick_short-fiction", "Short Fiction", "Philip K. Dick", "1953"),
+            CuratedOpenSourceBook("arthur-machen_short-fiction", "Short Fiction", "Arthur Machen", "1895")
+        )
+
+        private val CURATED_PHILOSOPHY = listOf(
+            CuratedOpenSourceBook("marcus-aurelius_meditations_george-long", "Meditations", "Marcus Aurelius", "180"),
+            CuratedOpenSourceBook("seneca-dialogues-aubrey-stewart", "Dialogues", "Seneca", "65"),
+            CuratedOpenSourceBook("epictetus_the-enchiridion_elizabeth-carter", "The Enchiridion", "Epictetus", "125"),
+            CuratedOpenSourceBook("laozi_tao-te-ching", "Tao Te Ching", "Laozi", "Classic"),
+            CuratedOpenSourceBook("henry-david-thoreau_walden", "Walden", "Henry David Thoreau", "1854"),
+            CuratedOpenSourceBook("friedrich-nietzsche_beyond-good-and-evil_helen-zimmern", "Beyond Good and Evil", "Friedrich Nietzsche", "1886")
+        )
 
         private fun archiveLanguageClause(language: BookLanguageFilter): String = when (language) {
             BookLanguageFilter.ALL -> ""

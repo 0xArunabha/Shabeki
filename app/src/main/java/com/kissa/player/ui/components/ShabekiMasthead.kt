@@ -88,6 +88,7 @@ fun ShabekiMasthead(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.surface)
+            .paperGrainBackground(alpha = 0.045f)
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
@@ -209,6 +210,8 @@ fun ShabekiRoomSwitch(
             .height(38.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surfaceContainer)
+            .paperGrainBackground(alpha = 0.045f)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
             .padding(3.dp)
     ) {
         val count = ShabekiRoom.entries.size

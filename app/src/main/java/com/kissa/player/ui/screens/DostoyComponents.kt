@@ -68,6 +68,7 @@ import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -117,6 +118,7 @@ private fun BookSpineFallback(
     Row(
         modifier = modifier
             .background(colors.surfaceContainerHigh)
+            .paperGrainBackground(alpha = 0.06f)
     ) {
         Box(
             modifier = Modifier

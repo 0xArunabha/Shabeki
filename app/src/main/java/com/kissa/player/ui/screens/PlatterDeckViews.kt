@@ -89,6 +89,7 @@ import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.kissaTactilePress
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -431,22 +432,25 @@ internal fun MonolithSleeveDeck(
         }
     }
 
+    val hasRealLyrics = activeLine != null
     Column(
         modifier = Modifier
-            .widthIn(max = 352.dp)
+            .widthIn(max = 340.dp)
             .fillMaxWidth()
-            .aspectRatio(1f)
+            .then(
+                if (hasRealLyrics) Modifier else Modifier.padding(horizontal = 4.dp)
+            )
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainer)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .paperGrainBackground(alpha = 0.065f)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.58f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .padding(bottom = 10.dp)
+                .aspectRatio(if (hasRealLyrics) 1.24f else 1.12f)
                 .pointerInput(track?.id) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -474,8 +478,8 @@ internal fun MonolithSleeveDeck(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .offset { androidx.compose.ui.unit.IntOffset(peekingDiscOffset.roundToPx(), 0) }
-                    .padding(end = 4.dp)
-                    .size(196.dp)
+                    .padding(end = 6.dp)
+                    .size(204.dp)
                     .graphicsLayer { rotationZ = vinylAngle }
             ) {
                 val c = Offset(size.width / 2f, size.height / 2f)
@@ -501,7 +505,7 @@ internal fun MonolithSleeveDeck(
                 )
             }
 
-            // Heavyweight Cardstock Sleeve with Japanese Obi Strip (animated track change + swipe follow)
+            // Heavyweight Cardstock Sleeve with side Japanese OBI band beside art (never covering cover text)
             AnimatedContent(
                 targetState = track,
                 contentKey = { it?.id ?: "" },
@@ -520,96 +524,99 @@ internal fun MonolithSleeveDeck(
                 },
                 label = "sleeveArtworkSwap"
             ) { renderedTrack ->
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .aspectRatio(1f)
-                        .shadow(6.dp, RoundedCornerShape(4.dp))
-                        .clip(RoundedCornerShape(4.dp))
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                        .shadow(6.dp, RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                 ) {
-                    TrackCoverImage(
-                        track = renderedTrack,
-                        resolveCoverResId = resolveCoverResId,
-                        contentDescription = renderedTrack?.album ?: "Album Sleeve"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.22f))
-                    )
                     Column(
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
                             .fillMaxHeight()
-                            .width(24.dp)
-                            .background(colors.primary)
+                            .width(20.dp)
+                            .background(colors.primaryContainer)
+                            .paperGrainBackground(alpha = 0.055f)
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "L\nT\nD",
-                            style = typo.monoBold.copy(fontSize = 12.sp, lineHeight = 13.sp),
-                            color = colors.onPrimary
+                            style = typo.monoBold.copy(fontSize = 10.sp, lineHeight = 11.sp),
+                            color = colors.onPrimaryContainer
                         )
                         Text(
                             text = renderedTrack?.sideCode ?: "A1",
-                            style = typo.monoMicro,
-                            color = colors.onPrimary
+                            style = typo.monoMicro.copy(fontSize = 10.sp),
+                            color = colors.onPrimaryContainer
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f)
+                    ) {
+                        TrackCoverImage(
+                            track = renderedTrack,
+                            resolveCoverResId = resolveCoverResId,
+                            contentDescription = renderedTrack?.album ?: "Album Sleeve"
                         )
                     }
                 }
             }
         }
 
-        // Inline Synced Lyric Strip at bottom of Monolith Sleeve (animated line transition + EQ meter)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .kissaTactilePress(pressedScale = 0.98f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainerLow)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                .clickable(onClick = onOpenLinerNotes)
-                .padding(horizontal = 12.dp, vertical = 9.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Only surface live lyrics bar on the sleeve when actual synced/unsynced lyrics are present.
+        if (hasRealLyrics) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .kissaTactilePress(pressedScale = 0.98f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainerLow)
+                    .paperGrainBackground(alpha = 0.045f)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenLinerNotes)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = if (isUnsyncedOnly) "SLEEVE LYRICS · NOT SYNCED" else "SLEEVE LYRICS",
-                    style = typo.uiMicro,
-                    color = colors.primary
-                )
-                if (isPlaying) {
-                    AnimatedEqualizerBars(
-                        isPlaying = true,
-                        color = colors.primary,
-                        barCount = 3,
-                        modifier = Modifier.size(width = 13.dp, height = 10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isUnsyncedOnly) "LYRICS" else "SYNCED LYRICS",
+                        style = typo.uiMicro,
+                        color = colors.primary
+                    )
+                    if (isPlaying) {
+                        AnimatedEqualizerBars(
+                            isPlaying = true,
+                            color = colors.primary,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 13.dp, height = 10.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                val sleeveLine = activeLine!!.text
+                AnimatedContent(
+                    targetState = sleeveLine,
+                    transitionSpec = {
+                        (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                            (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
+                    },
+                    label = "sleeveLyricLine"
+                ) { line ->
+                    Text(
+                        text = stylizeScriptText(line, useSerif = true),
+                        style = typo.editorialSubhead.copy(fontSize = 14.sp, fontStyle = FontStyle.Italic).forScript(line, useSerif = true),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            val sleeveLine = activeLine?.text ?: (track?.linerNote?.ifBlank { "Pure instrumental pressing" } ?: "Tap to open liner notes")
-            AnimatedContent(
-                targetState = sleeveLine,
-                transitionSpec = {
-                    (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
-                        (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
-                },
-                label = "sleeveLyricLine"
-            ) { line ->
-                Text(
-                    text = stylizeScriptText(line, useSerif = true),
-                    style = typo.editorialSubhead.copy(fontSize = 15.sp, fontStyle = FontStyle.Italic).forScript(line, useSerif = true),
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

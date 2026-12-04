@@ -61,6 +61,7 @@ import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaTactilePress
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -352,7 +353,7 @@ fun LoungeScreen(
                     LoungeShelfHeader(
                         eyebrow = "RECENT CUTS",
                         title = "Jump Back In",
-                        actionLabel = "LOGBOOK",
+                        actionLabel = "Logbook",
                         onActionClick = onOpenLogbook
                     )
                     LazyRow(
@@ -381,7 +382,7 @@ fun LoungeScreen(
                     LoungeShelfHeader(
                         eyebrow = "FROM THIS DEVICE",
                         title = "Local Pressings",
-                        actionLabel = "ALL (${localCrates.size})",
+                        actionLabel = "All (${localCrates.size})",
                         onActionClick = { onOpenCrateSection(CrateFilter.LOCAL, CrateViewMode.ALBUMS) }
                     )
                     LazyRow(
@@ -408,7 +409,7 @@ fun LoungeScreen(
                     LoungeShelfHeader(
                         eyebrow = "DIRECT HTTPS FLAC · LIVE",
                         title = "Lossless FLAC Radio",
-                        actionLabel = "STATIONS",
+                        actionLabel = "Stations",
                         onActionClick = { onOpenMoodSearch("", SearchCatalogSource.RADIO) }
                     )
                     LazyRow(
@@ -438,7 +439,7 @@ fun LoungeScreen(
                     LoungeShelfHeader(
                         eyebrow = "INTERNET ARCHIVE · 24-BIT & 16-BIT FLAC",
                         title = "Open Hi-Res Pressings",
-                        actionLabel = "EXPLORE",
+                        actionLabel = "Explore",
                         onActionClick = { onOpenMoodSearch("24bit concert", SearchCatalogSource.ARCHIVE_ORG) }
                     )
                     LazyRow(
@@ -469,7 +470,7 @@ fun LoungeScreen(
                     LoungeShelfHeader(
                         eyebrow = "HI-RES CRATE",
                         title = "Saved Hi-Res FLAC",
-                        actionLabel = "OPEN CRATE",
+                        actionLabel = "Open crate",
                         onActionClick = { onOpenCrateSection(CrateFilter.HI_RES, CrateViewMode.SONGS) }
                     )
                     LazyRow(
@@ -499,7 +500,7 @@ fun LoungeScreen(
                     LoungeShelfHeader(
                         eyebrow = "STREAM ARCHIVE",
                         title = "Saved YT Music",
-                        actionLabel = "OPEN CRATE",
+                        actionLabel = "Open crate",
                         onActionClick = { onOpenCrateSection(CrateFilter.YTM, CrateViewMode.SONGS) }
                     )
                     LazyRow(
@@ -547,23 +548,23 @@ private fun LoungeHeroCard(
     }
     val headline = track?.title ?: "Start with something warm"
     val subline = when {
-        track != null -> listOf(track.artist, track.codecLabel)
+        track != null -> listOf(track.artist, track.formatShort.ifBlank { track.codecLabel })
             .filter { it.isNotBlank() }
             .joinToString(" · ")
-        else -> "Spin Hot picks, live FLAC radio, or local folders."
+        else -> "Spin picks, live FLAC radio, or local folders."
     }
     val ctaText = when {
         track != null && isPlaying -> "Pause"
         track != null && !isStarter -> "Resume"
         track != null -> "Play"
-        else -> "Browse Hot"
+        else -> "Browse"
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .heightIn(min = 196.dp)
+            .heightIn(min = 180.dp)
             .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
             .clip(cardShape)
             .background(
@@ -571,9 +572,10 @@ private fun LoungeHeroCard(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
             )
+            .paperGrainBackground(alpha = 0.085f, forceDarkContrast = true)
             .border(
                 1.dp,
-                if (colors.isDark) colors.primary.copy(alpha = 0.30f) else colors.outlineVariant.copy(alpha = 0.28f),
+                colors.heroInk.copy(alpha = 0.14f),
                 cardShape
             )
             .clickable(role = Role.Button, onClick = onCardClick)
@@ -642,10 +644,10 @@ private fun LoungeHeroCard(
                 Row(
                     modifier = Modifier
                         .kissaTactilePress(pressedScale = 0.94f, enableHaptic = true)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(colors.heroBtnBg)
                         .clickable(role = Role.Button, onClick = onPrimaryAction)
-                        .padding(horizontal = 15.dp, vertical = 9.dp),
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -795,8 +797,12 @@ private fun RadioStationSleeveCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
+                val streamTag = station.codecLabel.ifBlank { station.sideCode }
+                    .takeIf { it.isNotBlank() && !it.equals("AUDIO", ignoreCase = true) }
+                    ?.let { "LIVE ${it.uppercase()}" }
+                    ?: "LIVE RADIO"
                 Text(
-                    text = "LIVE FLAC",
+                    text = streamTag,
                     style = typo.monoMicro,
                     color = Color.White.copy(alpha = 0.72f)
                 )
@@ -822,7 +828,7 @@ private fun RadioStationSleeveCard(
 
 @Composable
 private fun LoungeShelfHeader(
-    eyebrow: String,
+    @Suppress("UNUSED_PARAMETER") eyebrow: String,
     title: String,
     actionLabel: String,
     onActionClick: () -> Unit
@@ -835,24 +841,22 @@ private fun LoungeShelfHeader(
             .fillMaxWidth()
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = eyebrow,
-                style = typo.uiMicro,
-                color = colors.outline
-            )
-            Text(
-                text = stylizeScriptText(title, useSerif = true),
-                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(title, useSerif = true),
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = stylizeScriptText(title, useSerif = true),
+            style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily, fontSize = 21.sp, lineHeight = 26.sp)
+                .forScript(title, useSerif = true),
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
         Row(
             modifier = Modifier
+                .kissaTactilePress(pressedScale = 0.94f)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onActionClick)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -860,7 +864,7 @@ private fun LoungeShelfHeader(
         ) {
             Text(
                 text = actionLabel,
-                style = typo.uiMicro,
+                style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.primary
             )
             Icon(
@@ -937,7 +941,11 @@ private fun SquareTrackCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        val badgeText = badgeOverride ?: if (track.isLiveStream) "LIVE FLAC" else formatTimecode(track.durationMs)
+        val liveBadgeText = track.codecLabel.ifBlank { track.sideCode }
+            .takeIf { it.isNotBlank() && !it.equals("AUDIO", ignoreCase = true) }
+            ?.let { "LIVE ${it.uppercase()}" }
+            ?: "LIVE RADIO"
+        val badgeText = badgeOverride ?: if (track.isLiveStream) liveBadgeText else formatTimecode(track.durationMs)
         val metaSub = "${track.artist} · $badgeText"
         Text(
             text = stylizeScriptText(metaSub),

@@ -402,7 +402,7 @@ data class ReaderPrefs(
     val spacing: ReaderSpacing = ReaderSpacing.NORMAL,
     val margin: ReaderMargin = ReaderMargin.NORMAL,
     val layout: ReaderLayout = ReaderLayout.PAGES,
-    val turnStyle: PageTurnStyle = PageTurnStyle.FLIP,
+    val turnStyle: PageTurnStyle = PageTurnStyle.CURL,
     val justify: Boolean = true,
     val keepScreenOn: Boolean = true,
     /** -1f uses system brightness; 0.05f..1.0f overrides window screen brightness inside reader. */
@@ -718,18 +718,18 @@ data class HotCatalogState(
     ),
     val booksEbooks: HotShelf<BookItem> = HotShelf(
         key = "hot_ebooks",
-        title = "Hot ebooks",
-        sourceLine = "Trending this week · Open Library, Gutendex & Archive"
+        title = "Open-Source Classics",
+        sourceLine = "Standard eBooks & Project Gutenberg editions"
     ),
     val booksAudiobooks: HotShelf<BookItem> = HotShelf(
         key = "hot_audiobooks",
-        title = "Hot audiobooks",
-        sourceLine = "Most downloaded · LibriVox on Internet Archive"
+        title = "Spoken Word Audiobooks",
+        sourceLine = "LibriVox recordings · Internet Archive"
     ),
     val booksPersonal: HotShelf<BookItem> = HotShelf(
         key = "hot_own_books",
-        title = "Your own hot",
-        sourceLine = "Most read this month · On this phone"
+        title = "Most Read on Phone",
+        sourceLine = "Your books this month · On this device"
     ),
     val musicQuickPicks: HotShelf<Track> = HotShelf(
         key = "rec_quick_picks",

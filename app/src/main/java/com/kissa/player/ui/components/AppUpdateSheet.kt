@@ -137,6 +137,7 @@ fun AppUpdateOverlay(
                     .widthIn(max = 520.dp)
                     .clip(sheetShape)
                     .background(colors.surfaceContainerLowest)
+                    .paperGrainBackground(alpha = 0.055f)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), sheetShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -144,11 +145,6 @@ fun AppUpdateOverlay(
                         onClick = {}
                     )
             ) {
-                PaperGrainOverlay(
-                    modifier = Modifier.matchParentSize(),
-                    alpha = 0.028f
-                )
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -277,6 +273,7 @@ fun AppUpdateOverlay(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(colors.surfaceContainerLow)
+                                .paperGrainBackground(alpha = 0.045f)
                                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)

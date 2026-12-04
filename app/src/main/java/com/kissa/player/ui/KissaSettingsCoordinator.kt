@@ -52,6 +52,9 @@ internal class KissaSettingsCoordinator(
 ) {
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    @Volatile
+    private var pendingAutoPromptVersion: String? = null
+
     fun selectTab(tab: MainDestination) {
         uiState.update {
             it.copy(
@@ -423,13 +426,17 @@ internal class KissaSettingsCoordinator(
         uiState.update { it.copy(statusBanner = null, undoNotRecommendedTrackId = null) }
     }
 
-    fun maybeAutoCheckAppUpdate() {
+    fun maybeAutoCheckAppUpdate(forceImmediate: Boolean = false) {
         val current = uiState.value.appUpdate
         if (current.phase == AppUpdatePhase.CHECKING || current.phase == AppUpdatePhase.DOWNLOADING) return
         scope.launch {
-            val lastCheckMs = repository.lastUpdateCheckMsFlow.first()
-            val twelveHoursMs = 12L * 60L * 60L * 1000L
-            if (System.currentTimeMillis() - lastCheckMs < twelveHoursMs) return@launch
+            if (!forceImmediate) {
+                val lastCheckMs = repository.lastUpdateCheckMsFlow.first()
+                if (System.currentTimeMillis() - lastCheckMs < AUTO_UPDATE_CHECK_INTERVAL_MS) {
+                    maybeRevealPendingUpdatePrompt()
+                    return@launch
+                }
+            }
             checkForAppUpdate(userInitiated = false)
         }
     }
@@ -445,6 +452,7 @@ internal class KissaSettingsCoordinator(
         updateCheckJob?.cancel()
         updateCheckJob = scope.launch {
             if (userInitiated) {
+                pendingAutoPromptVersion = null
                 uiState.update {
                     it.copy(
                         appUpdate = it.appUpdate.copy(
@@ -466,18 +474,30 @@ internal class KissaSettingsCoordinator(
                     val cached = appUpdateManager.existingDownloadedFile(release.versionName, release.sizeBytes)
                     val canInstall = appUpdateManager.canRequestPackageInstalls()
                     val dismissedVersion = repository.dismissedUpdateVersionFlow.first()
+                    val snoozedAtMs = repository.snoozedUpdateAtMsFlow.first()
                     val snap = uiState.value
-                    val isBusyInDeckOrReader = snap.showWelcomeOnboarding ||
-                        snap.activeReadingBook != null ||
-                        snap.isPlatterExpanded ||
-                        snap.isAudiobookDeckExpanded
-                    val shouldShowSheet = userInitiated ||
-                        (dismissedVersion != release.versionName && !isBusyInDeckOrReader)
+                    val isBusy = isBusyInDeckOrReader(snap)
+                    val canPrompt = shouldAutoPromptRelease(
+                        userInitiated = userInitiated,
+                        candidateVersion = release.versionName,
+                        dismissedVersion = dismissedVersion,
+                        snoozedAtMs = snoozedAtMs,
+                        nowMs = System.currentTimeMillis(),
+                        isBusyInDeckOrReader = isBusy
+                    )
+                    if (!userInitiated && !canPrompt && isBusy &&
+                        !isVersionSnoozed(release.versionName, dismissedVersion, snoozedAtMs, System.currentTimeMillis())
+                    ) {
+                        // Hold the prompt until onboarding / reader / expanded deck closes instead of dropping it for 4h.
+                        pendingAutoPromptVersion = release.versionName
+                    } else if (canPrompt) {
+                        pendingAutoPromptVersion = null
+                    }
 
                     uiState.update {
                         it.copy(
                             appUpdate = it.appUpdate.copy(
-                                isSheetVisible = shouldShowSheet || it.appUpdate.isSheetVisible,
+                                isSheetVisible = canPrompt || it.appUpdate.isSheetVisible,
                                 phase = when {
                                     cached == null -> AppUpdatePhase.AVAILABLE
                                     canInstall -> AppUpdatePhase.READY_TO_INSTALL
@@ -495,6 +515,7 @@ internal class KissaSettingsCoordinator(
                     }
                 }
                 AppUpdateCheckOutcome.UpToDate -> {
+                    pendingAutoPromptVersion = null
                     if (userInitiated) {
                         uiState.update {
                             it.copy(
@@ -523,6 +544,25 @@ internal class KissaSettingsCoordinator(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    fun maybeRevealPendingUpdatePrompt() {
+        val pendingVer = pendingAutoPromptVersion ?: return
+        val snap = uiState.value
+        val release = snap.appUpdate.release ?: return
+        if (release.versionName != pendingVer || snap.appUpdate.isSheetVisible || isBusyInDeckOrReader(snap)) return
+        scope.launch {
+            val dismissedVersion = repository.dismissedUpdateVersionFlow.first()
+            val snoozedAtMs = repository.snoozedUpdateAtMsFlow.first()
+            if (!isVersionSnoozed(release.versionName, dismissedVersion, snoozedAtMs, System.currentTimeMillis()) &&
+                !isBusyInDeckOrReader(uiState.value)
+            ) {
+                pendingAutoPromptVersion = null
+                uiState.update {
+                    it.copy(appUpdate = it.appUpdate.copy(isSheetVisible = true))
                 }
             }
         }
@@ -560,6 +600,7 @@ internal class KissaSettingsCoordinator(
 
     fun dismissAppUpdateSheet(snoozeThisVersion: Boolean = false) {
         val release = uiState.value.appUpdate.release
+        pendingAutoPromptVersion = null
         uiState.update {
             it.copy(
                 appUpdate = it.appUpdate.copy(
@@ -570,7 +611,7 @@ internal class KissaSettingsCoordinator(
         }
         if (snoozeThisVersion && release != null) {
             scope.launch {
-                repository.setDismissedUpdateVersion(release.versionName)
+                repository.setDismissedUpdateVersion(release.versionName, System.currentTimeMillis())
             }
         }
     }
@@ -685,7 +726,10 @@ internal class KissaSettingsCoordinator(
 
     fun onAppResumedForUpdate() {
         val state = uiState.value.appUpdate
-        if (state.downloadedFilePath == null && state.phase != AppUpdatePhase.PERMISSION_REQUIRED) return
+        if (state.downloadedFilePath == null && state.phase != AppUpdatePhase.PERMISSION_REQUIRED) {
+            maybeAutoCheckAppUpdate()
+            return
+        }
         val canInstall = appUpdateManager.canRequestPackageInstalls()
         if (!canInstall) {
             uiState.update {
@@ -726,6 +770,41 @@ internal class KissaSettingsCoordinator(
                     )
                 )
             }
+        }
+    }
+
+    companion object {
+        internal const val AUTO_UPDATE_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L
+        internal const val AUTO_UPDATE_SNOOZE_MS = 24L * 60L * 60L * 1000L
+
+        internal fun isBusyInDeckOrReader(snap: KissaUiState): Boolean =
+            snap.showWelcomeOnboarding ||
+                snap.activeReadingBook != null ||
+                snap.isPlatterExpanded ||
+                snap.isAudiobookDeckExpanded
+
+        internal fun isVersionSnoozed(
+            candidateVersion: String,
+            dismissedVersion: String,
+            snoozedAtMs: Long,
+            nowMs: Long
+        ): Boolean {
+            if (dismissedVersion != candidateVersion || candidateVersion.isBlank()) return false
+            if (snoozedAtMs <= 0L) return false
+            return (nowMs - snoozedAtMs) in 0L until AUTO_UPDATE_SNOOZE_MS
+        }
+
+        internal fun shouldAutoPromptRelease(
+            userInitiated: Boolean,
+            candidateVersion: String,
+            dismissedVersion: String,
+            snoozedAtMs: Long,
+            nowMs: Long,
+            isBusyInDeckOrReader: Boolean
+        ): Boolean {
+            if (userInitiated) return true
+            if (isBusyInDeckOrReader) return false
+            return !isVersionSnoozed(candidateVersion, dismissedVersion, snoozedAtMs, nowMs)
         }
     }
 }

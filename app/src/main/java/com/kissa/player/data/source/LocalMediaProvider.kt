@@ -13,6 +13,9 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.io.File
 
 class LocalMediaProvider(private val context: Context) : MusicProvider {
@@ -83,10 +86,11 @@ class LocalMediaProvider(private val context: Context) : MusicProvider {
                 var index = 1
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Untitled Track"
-                    val artist = cursor.getString(artistCol)?.takeIf { it != "<unknown>" && it.isNotBlank() }
+                    val title = cursor.getString(titleCol)?.let(::repairUtf8Mojibake)?.takeIf { it.isNotBlank() }
+                        ?: "Untitled Track"
+                    val artist = cursor.getString(artistCol)?.let(::repairUtf8Mojibake)?.takeIf { it != "<unknown>" && it.isNotBlank() }
                         ?: "Unknown Artist"
-                    val album = cursor.getString(albumCol)?.takeIf { it != "<unknown>" && it.isNotBlank() }
+                    val album = cursor.getString(albumCol)?.let(::repairUtf8Mojibake)?.takeIf { it != "<unknown>" && it.isNotBlank() }
                         ?: "Device Folder"
                     val albumId = cursor.getLong(albumIdCol)
                     val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)
@@ -219,6 +223,21 @@ class LocalMediaProvider(private val context: Context) : MusicProvider {
     )
 
     companion object {
+        /** Repairs ID3 tags stored as UTF-8 bytes misread through Windows-1252 / Latin-1 (e.g. "+-=Ã·Ã—" -> "+-=÷×"). */
+        internal fun repairUtf8Mojibake(raw: String): String {
+            if (raw.none { it in '\u00C2'..'\u00F4' }) return raw
+            val cp1252 = Charset.forName("windows-1252")
+            if (!cp1252.newEncoder().canEncode(raw)) return raw
+            return runCatching {
+                val bytes = raw.toByteArray(cp1252)
+                val decoder = Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                val decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString()
+                if (decoded != raw) decoded else raw
+            }.getOrDefault(raw)
+        }
+
         fun parseLosslessHeader(bytes: ByteArray, length: Int = bytes.size): LosslessHeaderInfo? {
             if (length < 26) return null
             // FLAC signature "fLaC" followed by STREAMINFO (type 0)

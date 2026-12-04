@@ -121,8 +121,11 @@ class HotChartsProvider(
                         )
                     }
                 }
+                val schemaVersion = root.optInt("schemaVersion", 1)
                 val bkObj = root.optJSONObject("books")
                 bkObj?.keys()?.forEach { key ->
+                    // Discard legacy pre-v2 ebooks cache that included uncurated Archive uploads.
+                    if (schemaVersion < 2 && key.startsWith("ebooks_")) return@forEach
                     val b = bkObj.optJSONObject(key) ?: return@forEach
                     val arr = b.optJSONArray("items") ?: return@forEach
                     val list = buildList {
@@ -167,6 +170,7 @@ class HotChartsProvider(
                         put("items", arr)
                     })
                 }
+                root.put("schemaVersion", 2)
                 root.put("tracks", trObj)
                 root.put("books", bkObj)
                 cacheFile.writeText(root.toString(), Charsets.UTF_8)
@@ -208,7 +212,7 @@ class HotChartsProvider(
         val bucket = booksCache["ebooks_$chipId"] ?: return null
         return HotShelf(
             key = "hot_ebooks",
-            title = "Hot ebooks",
+            title = "Open-Source Classics",
             sourceLine = bucket.sourceLine,
             items = bucket.books.toRanked()
         )
@@ -218,7 +222,7 @@ class HotChartsProvider(
         val bucket = booksCache["audiobooks_$chipId"] ?: return null
         return HotShelf(
             key = "hot_audiobooks",
-            title = "Hot audiobooks",
+            title = "Spoken Word Audiobooks",
             sourceLine = bucket.sourceLine,
             items = bucket.books.toRanked()
         )
@@ -412,19 +416,19 @@ class HotChartsProvider(
             }
         }
         val sourceLine = if (chipInterest == TasteInterest.BOOKS_BENGALI) {
-            "Bengali classics & downloads · Gutendex & Internet Archive"
+            "Bengali classics · Gutenberg, Standard eBooks & Archive"
         } else {
-            "Trending & most downloaded · Open Library, Gutendex & Archive"
+            "Curated public-domain EPUBs · Standard eBooks & Gutenberg"
         }
 
         if (books.isNotEmpty()) {
             booksCache[key] = CachedBooksBucket(sourceLine, books, now)
             persistToDisk()
-            HotShelf("hot_ebooks", "Hot ebooks", sourceLine, books.toRanked())
+            HotShelf("hot_ebooks", "Open-Source Classics", sourceLine, books.toRanked())
         } else if (cached != null && cached.books.isNotEmpty()) {
-            HotShelf("hot_ebooks", "Hot ebooks", cached.sourceLine, cached.books.toRanked())
+            HotShelf("hot_ebooks", "Open-Source Classics", cached.sourceLine, cached.books.toRanked())
         } else {
-            HotShelf("hot_ebooks", "Hot ebooks", sourceLine, emptyList())
+            HotShelf("hot_ebooks", "Open-Source Classics", sourceLine, emptyList())
         }
     }
 
@@ -439,21 +443,21 @@ class HotChartsProvider(
         val now = System.currentTimeMillis()
         val cached = booksCache[key]
         if (!forceRefresh && cached != null && now - cached.savedAtMs < CACHE_TTL_MS && cached.books.isNotEmpty()) {
-            return@withContext HotShelf("hot_audiobooks", "Hot audiobooks", cached.sourceLine, cached.books.toRanked())
+            return@withContext HotShelf("hot_audiobooks", "Spoken Word Audiobooks", cached.sourceLine, cached.books.toRanked())
         }
         val isBengali = chipInterest == TasteInterest.BOOKS_BENGALI ||
             (chipInterest == null && TasteInterest.BOOKS_BENGALI.id in tastes.selectedIds)
         val topic = chipInterest?.takeIf { it != TasteInterest.BOOKS_BENGALI }?.label?.lowercase(Locale.ROOT)
         val books = archiveBooksProvider.loadHotAudiobooks(topic = topic, prefersBengali = isBengali, maxItems = 12)
-        val sourceLine = "Most downloaded · LibriVox on Internet Archive"
+        val sourceLine = "LibriVox recordings · Internet Archive"
         if (books.isNotEmpty()) {
             booksCache[key] = CachedBooksBucket(sourceLine, books, now)
             persistToDisk()
-            HotShelf("hot_audiobooks", "Hot audiobooks", sourceLine, books.toRanked())
+            HotShelf("hot_audiobooks", "Spoken Word Audiobooks", sourceLine, books.toRanked())
         } else if (cached != null && cached.books.isNotEmpty()) {
-            HotShelf("hot_audiobooks", "Hot audiobooks", cached.sourceLine, cached.books.toRanked())
+            HotShelf("hot_audiobooks", "Spoken Word Audiobooks", cached.sourceLine, cached.books.toRanked())
         } else {
-            HotShelf("hot_audiobooks", "Hot audiobooks", sourceLine, emptyList())
+            HotShelf("hot_audiobooks", "Spoken Word Audiobooks", sourceLine, emptyList())
         }
     }
 

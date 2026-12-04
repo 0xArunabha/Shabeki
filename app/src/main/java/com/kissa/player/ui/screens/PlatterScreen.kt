@@ -88,6 +88,7 @@ import com.kissa.player.ui.components.AnimatedHeartIcon
 import com.kissa.player.ui.components.RulerSeekbar
 import com.kissa.player.ui.components.TurntableDeck
 import com.kissa.player.ui.components.kissaTactilePress
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -184,6 +185,7 @@ fun PlatterScreen(
             .graphicsLayer { translationY = animatedPullY }
             .background(colors.surface)
             .background(backdropBrush)
+            .paperGrainBackground(alpha = 0.055f)
             .clickable(
                 enabled = false,
                 onClick = {}
@@ -233,47 +235,49 @@ fun PlatterScreen(
                 )
             }
 
-            // Minimal Option B Platter Header (Collapse · PLATTER · NOW PLAYING · View toggle)
+            // Balanced Platter Header (Collapse · NOW PLAYING · intrinsic View toggle)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (onClosePlatter != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .kissaTactilePress(pressedScale = 0.90f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surfaceContainer)
-                                .border(
-                                    1.dp,
-                                    colors.outlineVariant.copy(alpha = 0.45f),
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = "Collapse Now Playing",
-                                    onClick = onClosePlatter
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Collapse Now Playing",
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(20.dp)
+                if (onClosePlatter != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .kissaTactilePress(pressedScale = 0.90f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainer)
+                            .paperGrainBackground(alpha = 0.045f)
+                            .border(
+                                1.dp,
+                                colors.outlineVariant.copy(alpha = 0.50f),
+                                RoundedCornerShape(10.dp)
                             )
-                        }
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Collapse Now Playing",
+                                onClick = onClosePlatter
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Collapse Now Playing",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
+                } else {
+                    Spacer(modifier = Modifier.size(40.dp))
                 }
 
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
                     AnimatedContent(
                         targetState = playback.isPlaying,
@@ -297,59 +301,61 @@ fun PlatterScreen(
                         }
                     }
                     Text(
-                        text = "PLATTER · NOW PLAYING",
+                        text = "NOW PLAYING",
                         style = typo.uiMicro,
                         color = colors.primary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false
                     )
                 }
 
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    val toggleLabel = if (deckMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
-                    Row(
-                        modifier = Modifier
-                            .kissaTactilePress(pressedScale = 0.94f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainerHigh)
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Switch to $toggleLabel view",
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleDeckMode()
-                                }
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        AnimatedContent(
-                            targetState = deckMode,
-                            transitionSpec = {
-                                (scaleIn(initialScale = 0.84f, animationSpec = tween(180)) + fadeIn(tween(180))) togetherWith
-                                    (scaleOut(targetScale = 0.84f, animationSpec = tween(120)) + fadeOut(tween(120)))
-                            },
-                            label = "deckToggleChip"
-                        ) { currentMode ->
-                            val chipLabel = if (currentMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (currentMode == PlatterDeckMode.SLEEVE) Icons.Outlined.Album else Icons.Outlined.PhotoLibrary,
-                                    contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = chipLabel,
-                                    style = typo.bodyMedium.copy(fontSize = 12.sp),
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                val toggleLabel = if (deckMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
+                Row(
+                    modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.94f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .paperGrainBackground(alpha = 0.045f)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Switch to $toggleLabel view",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleDeckMode()
                             }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = deckMode,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.84f, animationSpec = tween(180)) + fadeIn(tween(180))) togetherWith
+                                (scaleOut(targetScale = 0.84f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                        },
+                        label = "deckToggleChip"
+                    ) { currentMode ->
+                        val chipLabel = if (currentMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (currentMode == PlatterDeckMode.SLEEVE) Icons.Outlined.Album else Icons.Outlined.PhotoLibrary,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = chipLabel,
+                                style = typo.bodyMedium.copy(fontSize = 12.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -444,123 +450,136 @@ fun PlatterScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Clean Metadata + Telemetry Strip + Heart row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AnimatedContent(
-                targetState = track,
-                contentKey = { it?.id ?: "" },
-                modifier = Modifier.weight(1f),
-                transitionSpec = {
-                    (slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(220))) togetherWith
-                        (slideOutVertically(tween(150)) { -it / 6 } + fadeOut(tween(150)))
-                },
-                label = "platterMetadataTransition"
-            ) { renderedTrack ->
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val trackTitle = renderedTrack?.title ?: "No Track Loaded"
-                    Text(
-                        text = stylizeScriptText(trackTitle, useSerif = true),
-                        style = typo.trackHeadline.forScript(trackTitle, useSerif = true),
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val artistLine = if (renderedTrack != null) {
-                        listOf(renderedTrack.artist, renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist })
-                            .filterNotNull()
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · ")
-                    } else {
-                        "Shabeki Quartet"
+        // Clean Metadata + Heart/Menu row, with full-width telemetry below so "SIDE ..." never truncates
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnimatedContent(
+                    targetState = track,
+                    contentKey = { it?.id ?: "" },
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = {
+                        (slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(220))) togetherWith
+                            (slideOutVertically(tween(150)) { -it / 6 } + fadeOut(tween(150)))
+                    },
+                    label = "platterMetadataTransition"
+                ) { renderedTrack ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val trackTitle = renderedTrack?.title ?: "No Track Loaded"
+                        Text(
+                            text = stylizeScriptText(trackTitle, useSerif = true),
+                            style = typo.trackHeadline.forScript(trackTitle, useSerif = true),
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val artistLine = if (renderedTrack != null) {
+                            listOf(renderedTrack.artist, renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist })
+                                .filterNotNull()
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                        } else {
+                            "Shabeki Quartet"
+                        }
+                        val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) " · Buffering" else ""
+                        Text(
+                            text = stylizeScriptText(fullArtistLine),
+                            style = typo.body.forScript(fullArtistLine),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) " · Buffering" else ""
-                    Text(
-                        text = stylizeScriptText(fullArtistLine),
-                        style = typo.body.forScript(fullArtistLine),
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                }
+                if (track != null) {
+                    Spacer(Modifier.width(10.dp))
+                    val heartBg by animateColorAsState(
+                        targetValue = if (isFavorite) colors.primaryContainer else colors.surfaceContainer,
+                        animationSpec = tween(220),
+                        label = "platterHeartBg"
                     )
-                    if (renderedTrack != null) {
-                        val queueIdx = playback.queue.indexOfFirst { it.id == renderedTrack.id }
-                        val trackNumberText = if (playback.queue.size > 1 && queueIdx >= 0) {
-                            "NO. ${(queueIdx + 1).toString().padStart(2, '0')}/${playback.queue.size.toString().padStart(2, '0')}"
-                        } else {
-                            null
-                        }
-                        val formatTag = if (renderedTrack.isLiveStream) {
-                            "LIVE FLAC"
-                        } else {
-                            renderedTrack.codecLabel.ifBlank { renderedTrack.formatShort.ifBlank { "AUDIO" } }
-                        }
-                        val sideText = renderedTrack.sideCode.takeIf { it.isNotBlank() }?.let { "SIDE $it" }
-                        PlatterSpecLedger(
-                            trackNumberText = trackNumberText,
-                            formatTag = formatTag,
-                            isLiveStream = renderedTrack.isLiveStream,
-                            sideText = sideText
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .kissaTactilePress(pressedScale = 0.88f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(heartBg)
+                            .border(
+                                1.dp,
+                                if (isFavorite) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant.copy(alpha = 0.45f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = if (isFavorite) "Remove from favorites" else "Save to favorites",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleFavorite()
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedHeartIcon(
+                            isFavorite = isFavorite,
+                            activeTint = colors.primary,
+                            inactiveTint = colors.onSurfaceVariant,
+                            size = 20.dp
+                        )
+                    }
+                    if (onStartRadio != null || onNotRecommended != null) {
+                        Spacer(Modifier.width(4.dp))
+                        com.kissa.player.ui.components.KissaTrackOverflowMenu(
+                            isFavorite = isFavorite,
+                            onToggleFavorite = onToggleFavorite,
+                            onAddToPlaylist = onAddToPlaylist,
+                            onShareCard = onShareTrackCard,
+                            offlineActionLabel = if (onToggleOffline != null) {
+                                when {
+                                    isDownloadingOffline -> "Stop download"
+                                    isCachedOffline -> "Remove offline file"
+                                    else -> "Download offline"
+                                }
+                            } else null,
+                            onToggleOffline = onToggleOffline,
+                            onStartRadio = if (!track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK) onStartRadio else null,
+                            onNotRecommended = if (track.sourceType != SourceType.AUDIOBOOK) onNotRecommended else null
                         )
                     }
                 }
             }
             if (track != null) {
-                Spacer(Modifier.width(10.dp))
-                val heartBg by animateColorAsState(
-                    targetValue = if (isFavorite) colors.primaryContainer else colors.surfaceContainer,
-                    animationSpec = tween(220),
-                    label = "platterHeartBg"
+                val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
+                val trackNumberText = if (playback.queue.size > 1 && queueIdx >= 0) {
+                    "NO. ${(queueIdx + 1).toString().padStart(2, '0')}/${playback.queue.size.toString().padStart(2, '0')}"
+                } else {
+                    null
+                }
+                val streamCodec = track.codecLabel
+                    .takeIf { it.isNotBlank() }
+                    ?: track.sideCode.takeIf { it.isNotBlank() }
+                val formatTag = if (track.isLiveStream) {
+                    if (streamCodec != null && !streamCodec.equals("AUDIO", ignoreCase = true)) {
+                        "LIVE ${streamCodec.uppercase()}"
+                    } else {
+                        "LIVE RADIO"
+                    }
+                } else {
+                    track.codecLabel.ifBlank { track.formatShort.ifBlank { "AUDIO" } }
+                }
+                val sideText = track.sideCode
+                    .takeIf {
+                        it.isNotBlank() && (!track.isLiveStream || !formatTag.endsWith(it, ignoreCase = true))
+                    }
+                    ?.let { "SIDE $it" }
+                PlatterSpecLedger(
+                    trackNumberText = trackNumberText,
+                    formatTag = formatTag,
+                    isLiveStream = track.isLiveStream,
+                    sideText = sideText
                 )
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .kissaTactilePress(pressedScale = 0.88f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(heartBg)
-                        .border(
-                            1.dp,
-                            if (isFavorite) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant.copy(alpha = 0.45f),
-                            RoundedCornerShape(10.dp)
-                        )
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = if (isFavorite) "Remove from favorites" else "Save to favorites",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onToggleFavorite()
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedHeartIcon(
-                        isFavorite = isFavorite,
-                        activeTint = colors.primary,
-                        inactiveTint = colors.onSurfaceVariant,
-                        size = 20.dp
-                    )
-                }
-                if (onStartRadio != null || onNotRecommended != null) {
-                    Spacer(Modifier.width(4.dp))
-                    com.kissa.player.ui.components.KissaTrackOverflowMenu(
-                        isFavorite = isFavorite,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onAddToPlaylist,
-                        onShareCard = onShareTrackCard,
-                        offlineActionLabel = if (onToggleOffline != null) {
-                            when {
-                                isDownloadingOffline -> "Stop download"
-                                isCachedOffline -> "Remove offline file"
-                                else -> "Download offline"
-                            }
-                        } else null,
-                        onToggleOffline = onToggleOffline,
-                        onStartRadio = if (!track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK) onStartRadio else null,
-                        onNotRecommended = if (track.sourceType != SourceType.AUDIOBOOK) onNotRecommended else null
-                    )
-                }
             }
         }
 
@@ -765,7 +784,7 @@ fun PlatterScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // ONE "More" row holding Equaliser · Sleep · Speed · Lyrics · Queue
         Column(
@@ -773,6 +792,7 @@ fun PlatterScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surfaceContainerLow)
+                .paperGrainBackground(alpha = 0.05f)
                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)

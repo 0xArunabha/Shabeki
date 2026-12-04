@@ -110,6 +110,7 @@ fun MiniPlatterStrip(
             .fillMaxWidth()
             .graphicsLayer { translationY = animatedSwipeY }
             .background(colors.surfaceContainerLow)
+            .paperGrainBackground(alpha = 0.045f)
             .pointerInput(track.id) {
                 detectDragGestures(
                     onDragStart = {

@@ -107,6 +107,7 @@ class KissaRepository(
     private val readerMarginKey = stringPreferencesKey("reader_margin")
     private val readerLayoutKey = stringPreferencesKey("reader_layout")
     private val readerTurnKey = stringPreferencesKey("reader_page_turn")
+    private val readerCurlDefaultMigratedKey = booleanPreferencesKey("reader_curl_default_migrated_v1")
     private val readerJustifyKey = booleanPreferencesKey("reader_justify")
     private val readerAwakeKey = booleanPreferencesKey("reader_keep_awake")
     private val readerBrightnessKey = floatPreferencesKey("reader_brightness")
@@ -125,6 +126,7 @@ class KissaRepository(
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
     private val lastUpdateCheckMsKey = longPreferencesKey("last_update_check_ms_v1")
     private val dismissedUpdateVersionKey = stringPreferencesKey("dismissed_update_version_v1")
+    private val snoozedUpdateAtMsKey = longPreferencesKey("snoozed_update_at_ms_v1")
     private val tastePreferencesJsonKey = stringPreferencesKey("taste_preferences_v1")
     private val tasteDefaultsMigratedV2Key = booleanPreferencesKey("taste_defaults_v2_migrated")
     private val recentMusicSearchesKey = stringPreferencesKey("recent_music_searches_v1")
@@ -410,6 +412,10 @@ class KissaRepository(
         prefs[dismissedUpdateVersionKey].orEmpty()
     }
 
+    val snoozedUpdateAtMsFlow: Flow<Long> = context.kissaPrefs.data.map { prefs ->
+        prefs[snoozedUpdateAtMsKey] ?: 0L
+    }
+
     suspend fun setWifiOnlyDownloads(enabled: Boolean) {
         context.kissaPrefs.edit { it[wifiOnlyDownloadsKey] = enabled }
     }
@@ -422,10 +428,15 @@ class KissaRepository(
         context.kissaPrefs.edit { it[lastUpdateCheckMsKey] = timestampMs }
     }
 
-    suspend fun setDismissedUpdateVersion(versionName: String) {
+    suspend fun setDismissedUpdateVersion(versionName: String, snoozedAtMs: Long = System.currentTimeMillis()) {
         context.kissaPrefs.edit {
-            if (versionName.isBlank()) it.remove(dismissedUpdateVersionKey)
-            else it[dismissedUpdateVersionKey] = versionName
+            if (versionName.isBlank()) {
+                it.remove(dismissedUpdateVersionKey)
+                it.remove(snoozedUpdateAtMsKey)
+            } else {
+                it[dismissedUpdateVersionKey] = versionName
+                it[snoozedUpdateAtMsKey] = snoozedAtMs
+            }
         }
     }
 
@@ -616,12 +627,18 @@ class KissaRepository(
 
     val readerPrefsFlow: Flow<ReaderPrefs> = context.kissaPrefs.data.map { prefs ->
         val defaults = ReaderPrefs()
+        val storedTurn = PageTurnStyle.entries.firstOrNull { it.name == prefs[readerTurnKey] }
+        val resolvedTurn = if (prefs[readerCurlDefaultMigratedKey] != true && (storedTurn == null || storedTurn == PageTurnStyle.FLIP)) {
+            PageTurnStyle.CURL
+        } else {
+            storedTurn ?: defaults.turnStyle
+        }
         ReaderPrefs(
             font = ReaderFont.entries.firstOrNull { it.name == prefs[readerFontKey] } ?: defaults.font,
             spacing = ReaderSpacing.entries.firstOrNull { it.name == prefs[readerSpacingKey] } ?: defaults.spacing,
             margin = ReaderMargin.entries.firstOrNull { it.name == prefs[readerMarginKey] } ?: defaults.margin,
             layout = ReaderLayout.entries.firstOrNull { it.name == prefs[readerLayoutKey] } ?: defaults.layout,
-            turnStyle = PageTurnStyle.entries.firstOrNull { it.name == prefs[readerTurnKey] } ?: defaults.turnStyle,
+            turnStyle = resolvedTurn,
             justify = prefs[readerJustifyKey] ?: defaults.justify,
             keepScreenOn = prefs[readerAwakeKey] ?: defaults.keepScreenOn,
             brightness = (prefs[readerBrightnessKey] ?: defaults.brightness),
@@ -633,6 +650,7 @@ class KissaRepository(
 
     suspend fun setReaderPrefs(value: ReaderPrefs) {
         context.kissaPrefs.edit {
+            it[readerCurlDefaultMigratedKey] = true
             it[readerFontKey] = value.font.name
             it[readerSpacingKey] = value.spacing.name
             it[readerMarginKey] = value.margin.name

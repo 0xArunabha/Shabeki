@@ -7,6 +7,7 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DailyReadingStat
+import com.kissa.player.data.model.PageTurnStyle
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.source.DictionaryProvider
 import com.kissa.player.data.source.EpubTextParser
@@ -14,6 +15,7 @@ import com.kissa.player.data.source.formatBatchImportSummary
 import com.kissa.player.data.source.inferLocalBookFormat
 import com.kissa.player.ui.reader.MeasuredBlock
 import com.kissa.player.ui.reader.computeMeasuredSampleWpm
+import com.kissa.player.ui.reader.computePageCurlGeometry
 import com.kissa.player.ui.reader.computeReaderTextMetrics
 import com.kissa.player.ui.reader.containsBengaliScript
 import com.kissa.player.ui.reader.findSentenceIndexForPosition
@@ -554,5 +556,43 @@ class ReaderTest {
 
         assertTrue("Expected >= 1000 pages across book, got $totalPages", totalPages >= 1000)
         assertTrue("Pagination took ${paginateElapsedMs}ms (expected < 5000ms)", paginateElapsedMs < 5_000L)
+    }
+
+    @Test
+    fun pageCurlIsDefaultTurnStyleAndDiagonalFoldGeometryIsValid() {
+        assertEquals(PageTurnStyle.CURL, ReaderPrefs().turnStyle)
+
+        val start = computePageCurlGeometry(
+            progress = 0f,
+            width = 1000f,
+            height = 2000f,
+            anchorYFraction = 0.85f,
+            maxCurlWidthPx = 180f
+        )
+        assertEquals(1000f, start.topCreaseX, 0.01f)
+        assertEquals(1000f, start.bottomCreaseX, 0.01f)
+        assertEquals(0f, start.archFactor, 0.001f)
+
+        val midBottomGrab = computePageCurlGeometry(
+            progress = 0.5f,
+            width = 1000f,
+            height = 2000f,
+            anchorYFraction = 0.85f,
+            maxCurlWidthPx = 180f
+        )
+        assertTrue(midBottomGrab.bottomCreaseX < midBottomGrab.topCreaseX)
+        assertTrue(midBottomGrab.normalX < 0f)
+        assertTrue(midBottomGrab.flapWidth > 100f)
+
+        val end = computePageCurlGeometry(
+            progress = 1f,
+            width = 1000f,
+            height = 2000f,
+            anchorYFraction = 0.85f,
+            maxCurlWidthPx = 180f
+        )
+        assertEquals(0f, end.topCreaseX, 0.01f)
+        assertEquals(0f, end.bottomCreaseX, 0.01f)
+        assertTrue(end.archFactor < 0.001f)
     }
 }

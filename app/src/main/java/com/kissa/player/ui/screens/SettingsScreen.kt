@@ -33,11 +33,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Wifi
@@ -45,9 +50,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -95,6 +103,7 @@ import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -207,6 +216,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
+            .paperGrainBackground(alpha = 0.05f)
     ) {
         // Consume stray taps on blank areas without intercepting child controls or TalkBack focus.
         Box(
@@ -465,159 +475,198 @@ private fun SettingsOverviewBody(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Settings", style = typo.crateDisplay, color = colors.onSurface)
-                Text(
-                    text = "One quiet place for audio, books & backups",
-                    style = typo.body,
-                    color = colors.onSurfaceVariant
+            Text(
+                text = "Choose how Shabeki looks, sounds, reads & stores files.",
+                style = typo.body,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+
+        // Group 1: Appearance & Home Interests (placed right at top for instant reach)
+        item {
+            SettingsGroupSection(label = "APPEARANCE & HOME") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Theme",
+                        style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SurfaceMode.entries.forEach { mode ->
+                            val active = mode == surfaceMode
+                            val label = when (mode) {
+                                SurfaceMode.AUTO -> "Auto"
+                                SurfaceMode.DAYLIGHT_STONE -> "Day"
+                                SurfaceMode.KILN_CHARCOAL -> "Night"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) colors.primary else colors.surfaceContainer)
+                                    .clickable(role = Role.RadioButton, onClickLabel = "Set theme to $label") {
+                                        onSelectSurfaceMode(mode)
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                                    color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (sleepTimerOption != SleepTimerOption.OFF) {
+                        KissaLedgerDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val rem = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
+                                "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')} left"
+                            } else sleepTimerOption.label
+                            Text("Sleep timer · $rem", style = typo.body.copy(fontSize = 12.5.sp), color = colors.primary)
+                            Text(
+                                text = "Turn off",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = colors.error,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = Role.Button, onClickLabel = "Turn off sleep timer") {
+                                        onSetSleepTimer(SleepTimerOption.OFF)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                KissaLedgerDivider()
+                SettingsHubRow(
+                    title = "Home Tastes & Interests",
+                    subtitle = if (tasteCount > 0) "$tasteCount topics picked for your home feed" else "Pick music & book genres you enjoy",
+                    icon = Icons.Rounded.Tune,
+                    onClick = onEditInterests
                 )
             }
         }
 
-        // Unified Option B card list
+        // Group 2: Audio & Reading
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            ) {
+            SettingsGroupSection(label = "AUDIO & READING") {
                 SettingsHubRow(
-                    title = "Home Tastes & Interests",
-                    subtitle = "$tasteCount genres, languages & radio styles picked",
-                    onClick = onEditInterests
-                )
-                KissaLedgerDivider()
-                SettingsHubRow(
-                    title = "Acoustics & Equaliser",
-                    subtitle = "${acoustics.presetName} · ${acoustics.mixerBehaviorLabel}",
-                    badge = if (acoustics.usbBitPerfectActive) "BIT-PERFECT" else if (acoustics.eqEnabled) "EQ ON" else "OFF",
+                    title = "Sound & Equaliser",
+                    subtitle = "${acoustics.presetName} · ${if (acoustics.eqEnabled) "EQ on" else "EQ off"}",
+                    icon = Icons.Outlined.GraphicEq,
+                    badge = if (acoustics.usbBitPerfectActive) "DIRECT USB" else if (acoustics.eqEnabled) "ON" else "OFF",
                     onClick = { onSelectSection(SettingsSection.ACOUSTICS) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Reader Defaults",
-                    subtitle = "${readerTheme.label} · ${readerFontSizeSp}sp · $measuredWpm wpm · ${readingSummary.todayMinutes}m today",
+                    title = "Reading Defaults",
+                    subtitle = "${readerTheme.label} page · ${readerFontSizeSp}sp · ${readingSummary.todayMinutes}m read today",
+                    icon = Icons.Outlined.AutoStories,
                     onClick = { onSelectSection(SettingsSection.READER) }
                 )
-                KissaLedgerDivider()
-                val enabledFeeds = opdsFeeds.count { it.enabled }
-                val navidromeLive = navidromeConfig.isConfigured && navidromeConfig.enabled
+            }
+        }
+
+        // Group 3: Sources, Downloads & Backups
+        item {
+            val enabledFeeds = opdsFeeds.count { it.enabled }
+            val navidromeLive = navidromeConfig.isConfigured && navidromeConfig.enabled
+            val capSuffix = if (CacheLimitPolicy.isUnlimited(streamCacheLimitMb)) "" else " cap"
+            val capText = CacheLimitPolicy.formatCapLabel(streamCacheLimitMb) + capSuffix
+            SettingsGroupSection(label = "SOURCES, STORAGE & BACKUPS") {
                 SettingsHubRow(
-                    title = "Catalogs & Servers",
-                    subtitle = "$enabledFeeds OPDS ${if (enabledFeeds == 1) "feed" else "feeds"} · ${if (navidromeLive) "Navidrome connected" else "Navidrome not set"}",
+                    title = "Book Sources & Servers",
+                    subtitle = "$enabledFeeds online ${if (enabledFeeds == 1) "source" else "sources"} · ${if (navidromeLive) "Server connected" else "No private server"}",
+                    icon = Icons.Outlined.Bookmarks,
                     badge = if (navidromeLive) "ONLINE" else null,
                     onClick = { onSelectSection(SettingsSection.SOURCES) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "Downloads & Storage",
-                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB / ${com.kissa.player.data.source.CacheLimitPolicy.formatCapLabel(streamCacheLimitMb)}${if (com.kissa.player.data.source.CacheLimitPolicy.isUnlimited(streamCacheLimitMb)) "" else " cap"} · ${if (wifiOnlyDownloads) "Wi-Fi only" else "All networks"}",
+                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB / $capText · ${if (wifiOnlyDownloads) "Wi-Fi only" else "Wi-Fi & mobile"}",
+                    icon = Icons.Outlined.FileDownload,
                     onClick = { onSelectSection(SettingsSection.DOWNLOADS) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Backup & Restore",
-                    subtitle = "$playlistCount playlists · $favoriteCount favorites · highlights JSON",
+                    title = "Backups",
+                    subtitle = "$playlistCount playlists · $favoriteCount favorites · bookmarks & highlights",
+                    icon = Icons.Outlined.FileUpload,
                     onClick = { onSelectSection(SettingsSection.BACKUP) }
                 )
-                KissaLedgerDivider()
+            }
+        }
+
+        // Group 4: Activity & Updates
+        item {
+            SettingsGroupSection(label = "ACTIVITY & APP") {
                 SettingsHubRow(
-                    title = "Listening Logbook",
-                    subtitle = "${logs.size} spins · ${totalListenMin}m logged",
+                    title = "Listening History",
+                    subtitle = "${logs.size} plays · ${totalListenMin}m listened",
+                    icon = Icons.Rounded.History,
                     onClick = { onSelectSection(SettingsSection.LOGBOOK) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Monthly Ledger",
-                    subtitle = "Month summary · top artists · reading streak & share card",
+                    title = "Monthly Summary",
+                    subtitle = "Top artists, reading streak & share card",
+                    icon = Icons.Outlined.LibraryMusic,
                     onClick = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "About Shabeki",
                     subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Updates & licences",
+                    icon = Icons.Outlined.Album,
                     badge = appUpdate.release?.let { "NEW v${it.versionName}" },
                     onClick = { onSelectSection(SettingsSection.ABOUT) }
                 )
             }
         }
+    }
+}
 
-        // App Surface quick switcher right on Overview (Option B)
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "App Surface",
-                    style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.onSurface
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SurfaceMode.entries.forEach { mode ->
-                        val active = mode == surfaceMode
-                        val label = when (mode) {
-                            SurfaceMode.AUTO -> "Auto"
-                            SurfaceMode.DAYLIGHT_STONE -> "Day"
-                            SurfaceMode.KILN_CHARCOAL -> "Night"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(if (active) colors.primary else colors.surfaceContainer)
-                                .clickable(role = Role.RadioButton, onClickLabel = "Set surface to $label") {
-                                    onSelectSurfaceMode(mode)
-                                }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                if (sleepTimerOption != SleepTimerOption.OFF) {
-                    KissaLedgerDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val rem = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
-                            "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')} remaining"
-                        } else sleepTimerOption.label
-                        Text("Shared Sleep Timer · $rem", style = typo.body.copy(fontSize = 12.sp), color = colors.primary)
-                        Text(
-                            text = "TURN OFF",
-                            style = typo.uiMicro,
-                            color = colors.error,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(role = Role.Button, onClickLabel = "Turn off sleep timer") {
-                                    onSetSleepTimer(SleepTimerOption.OFF)
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
+@Composable
+private fun SettingsGroupSection(
+    label: String,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(
+            text = label,
+            style = typo.uiMicro,
+            color = colors.outline,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceContainerLow)
+                .paperGrainBackground(alpha = 0.05f)
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+        ) {
+            content()
         }
     }
 }
@@ -626,6 +675,7 @@ private fun SettingsOverviewBody(
 private fun SettingsHubRow(
     title: String,
     subtitle: String,
+    icon: ImageVector? = null,
     badge: String? = null,
     onClick: () -> Unit
 ) {
@@ -637,8 +687,24 @@ private fun SettingsHubRow(
             .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.surfaceContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
