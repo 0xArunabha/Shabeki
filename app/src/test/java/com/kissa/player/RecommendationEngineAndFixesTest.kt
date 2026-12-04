@@ -116,10 +116,19 @@ class RecommendationEngineAndFixesTest {
             gutendexProvider = GutendexProvider(client)
         )
 
+        val noMusicTastes = TastePreferences(selectedIds = setOf("b_classics", "r_chill"))
+        val globalShelf = runBlocking {
+            provider.loadHotMainstream(chipInterest = null, tastes = noMusicTastes, forceRefresh = true)
+        }
+        assertEquals(0, ytmCalls.get())
+        assertEquals(0, appleCalls.get())
+        assertEquals(1, globalShelf.items.size)
+        assertEquals("So What", globalShelf.items.first().item.title)
+
         val shelf = runBlocking {
             provider.loadHotMainstream(chipInterest = null, tastes = defaults, forceRefresh = true)
         }
-        assertEquals(0, ytmCalls.get())
+        assertTrue(ytmCalls.get() > 0)
         assertEquals(0, appleCalls.get())
         assertEquals(1, shelf.items.size)
         assertEquals("So What", shelf.items.first().item.title)

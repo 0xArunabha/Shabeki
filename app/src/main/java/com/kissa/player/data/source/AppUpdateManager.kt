@@ -1,6 +1,9 @@
 package com.kissa.player.data.source
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -8,6 +11,7 @@ import androidx.core.content.FileProvider
 import com.kissa.player.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
@@ -27,8 +31,19 @@ data class AppUpdateRelease(
     val notes: String,
     val downloadUrl: String,
     val assetName: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val htmlUrl: String = ""
 )
+
+sealed interface InstallerLaunchOutcome {
+    data object Launched : InstallerLaunchOutcome
+    data class Failed(val userMessage: String) : InstallerLaunchOutcome
+}
+
+internal class NonRetryableUpdateDownloadException(
+    message: String,
+    val isMissingReleaseAsset: Boolean = false
+) : IOException(message)
 
 enum class AppUpdatePhase {
     IDLE,
@@ -78,7 +93,10 @@ class AppUpdateManager(
 
     private val downloadClient: OkHttpClient by lazy {
         httpClient.newBuilder()
-            .readTimeout(60, TimeUnit.SECONDS)
+            .cache(null)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 
@@ -116,19 +134,55 @@ class AppUpdateManager(
     fun canRequestPackageInstalls(): Boolean =
         runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
 
-    fun launchInstaller(apkFile: File): Boolean {
-        return runCatching {
+    fun launchInstaller(apkFile: File, launcherContext: Context? = null): Boolean =
+        launchInstallerWithReason(apkFile, launcherContext) is InstallerLaunchOutcome.Launched
+
+    fun launchInstallerWithReason(apkFile: File, launcherContext: Context? = null): InstallerLaunchOutcome {
+        return try {
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
                 apkFile
             )
+            val activity = unwrapActivity(launcherContext)
+            val host = activity ?: context
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, APK_MIME_TYPE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (activity == null) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
-            context.startActivity(intent)
+            host.startActivity(intent)
+            InstallerLaunchOutcome.Launched
+        } catch (_: ActivityNotFoundException) {
+            InstallerLaunchOutcome.Failed(
+                "No Android installer could open this package. Use Download in Browser below to install directly."
+            )
+        } catch (_: SecurityException) {
+            InstallerLaunchOutcome.Failed(
+                "Android blocked opening the installer automatically. Tap Try Again, or use Download in Browser below."
+            )
+        } catch (err: Throwable) {
+            InstallerLaunchOutcome.Failed(
+                "Couldn't open the installer (${err.javaClass.simpleName}). Tap Try Again, or use Download in Browser below."
+            )
+        }
+    }
+
+    fun openReleaseInBrowser(release: AppUpdateRelease?, launcherContext: Context? = null): Boolean {
+        val targetUrl = release?.htmlUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: release?.downloadUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: LATEST_RELEASE_WEB_URL
+        return runCatching {
+            val activity = unwrapActivity(launcherContext)
+            val host = activity ?: context
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                if (activity == null) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            host.startActivity(intent)
             true
         }.getOrDefault(false)
     }
@@ -153,8 +207,11 @@ class AppUpdateManager(
             "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
         const val RELEASES_LIST_API_URL =
             "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=10"
+        const val LATEST_RELEASE_WEB_URL =
+            "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
         private const val UPDATES_DIR_NAME = "app_updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+        private const val MAX_DOWNLOAD_ATTEMPTS = 3
         private val NO_STORE_CACHE_CONTROL = CacheControl.Builder()
             .noCache()
             .noStore()
@@ -278,72 +335,184 @@ class AppUpdateManager(
                 runCatching { targetFile.delete() }
             }
 
-            // Remove older cached editions so update cache stays small.
+            val partFileName = "$safeName.part"
             updatesDir.listFiles()?.forEach { file ->
-                if (file.name != safeName) {
+                if (file.name != safeName && file.name != partFileName) {
                     runCatching { file.delete() }
                 }
             }
 
-            val partFile = File(updatesDir, "$safeName.part")
-            runCatching { partFile.delete() }
+            val partFile = File(updatesDir, partFileName)
+            if (partFile.exists()) {
+                val invalidPartial = (partFile.length() >= 4L && !hasZipMagicHeader(partFile)) ||
+                    (release.sizeBytes > 0L && partFile.length() >= release.sizeBytes)
+                if (invalidPartial) {
+                    runCatching { partFile.delete() }
+                }
+            }
 
-            val request = Request.Builder()
+            var lastFailure: IOException? = null
+            for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
+                currentCoroutineContext().ensureActive()
+                val attemptResult = executeSingleDownloadAttempt(
+                    httpClient = httpClient,
+                    partFile = partFile,
+                    targetFile = targetFile,
+                    release = release,
+                    userAgentVersion = userAgentVersion,
+                    onProgress = onProgress
+                )
+                if (attemptResult.isSuccess) {
+                    return@withContext attemptResult
+                }
+                val failure = attemptResult.exceptionOrNull()
+                if (failure is kotlinx.coroutines.CancellationException) {
+                    runCatching { partFile.delete() }
+                    throw failure
+                }
+                if (failure is NonRetryableUpdateDownloadException) {
+                    runCatching { partFile.delete() }
+                    return@withContext Result.failure(failure)
+                }
+                lastFailure = failure as? IOException
+                    ?: IOException("Couldn't finish the download (${failure?.javaClass?.simpleName ?: "error"}). Check your connection and try again.")
+                if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
+                    delay(if (attempt == 1) 450L else 1200L)
+                }
+            }
+
+            runCatching { partFile.delete() }
+            Result.failure(
+                lastFailure ?: IOException("Couldn't finish the download. Check your connection and try again.")
+            )
+        }
+
+        private suspend fun executeSingleDownloadAttempt(
+            httpClient: OkHttpClient,
+            partFile: File,
+            targetFile: File,
+            release: AppUpdateRelease,
+            userAgentVersion: String,
+            onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+        ): Result<File> {
+            val expectedHttps = release.downloadUrl.startsWith("https://", ignoreCase = true)
+            val resumeOffset = if (partFile.exists() && partFile.length() >= 4L && hasZipMagicHeader(partFile)) {
+                partFile.length()
+            } else {
+                if (partFile.exists()) runCatching { partFile.delete() }
+                0L
+            }
+
+            val requestBuilder = Request.Builder()
                 .url(release.downloadUrl)
                 .cacheControl(NO_STORE_CACHE_CONTROL)
                 .header("User-Agent", "Shabeki-Android/$userAgentVersion")
-                .build()
+            if (resumeOffset > 0L) {
+                requestBuilder.header("Range", "bytes=$resumeOffset-")
+            }
 
-            try {
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            IOException("Couldn't download the update right now. Please try again.")
+            return try {
+                httpClient.newCall(requestBuilder.build()).execute().use { response ->
+                    if (expectedHttps && response.request.url.scheme.equals("http", ignoreCase = true)) {
+                        return Result.failure(
+                            NonRetryableUpdateDownloadException(
+                                "Your Wi-Fi network redirected the download to a sign-in page. Connect directly and try again."
+                            )
                         )
                     }
-                    val body = response.body ?: return@withContext Result.failure(
-                        IOException("Couldn't download the update right now. Please try again.")
+                    if (response.code == 416 && resumeOffset > 0L) {
+                        runCatching { partFile.delete() }
+                        return Result.failure(
+                            IOException("Restarting interrupted download from the beginning. Please try again.")
+                        )
+                    }
+                    if (!response.isSuccessful) {
+                        val msg = "Couldn't download the update right now (HTTP ${response.code}). Please try again."
+                        return if (response.code in setOf(400, 401, 403, 404, 410, 451)) {
+                            Result.failure(
+                                NonRetryableUpdateDownloadException(
+                                    message = msg,
+                                    isMissingReleaseAsset = response.code == 404 || response.code == 410
+                                )
+                            )
+                        } else {
+                            Result.failure(IOException(msg))
+                        }
+                    }
+
+                    val contentType = response.header("Content-Type").orEmpty()
+                    if (contentType.contains("text/html", ignoreCase = true)) {
+                        return Result.failure(
+                            NonRetryableUpdateDownloadException(
+                                "Received a web page instead of the APK package (check Wi-Fi sign-in or network) and try again."
+                            )
+                        )
+                    }
+
+                    val body = response.body ?: return Result.failure(
+                        IOException("Empty response while downloading the update. Please try again.")
                     )
-                    val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.sizeBytes.coerceAtLeast(0L)
-                    var downloaded = 0L
+                    val isPartialResume = response.code == 206 && resumeOffset > 0L &&
+                        parseContentRangeStart(response.header("Content-Range")) == resumeOffset
+                    val existingBytes = if (isPartialResume) resumeOffset else 0L
+                    if (!isPartialResume && partFile.exists()) {
+                        runCatching { partFile.delete() }
+                    }
+
+                    val contentRangeTotal = if (isPartialResume) {
+                        parseContentRangeTotal(response.header("Content-Range"))
+                    } else {
+                        -1L
+                    }
+                    val reportedTotal = when {
+                        contentRangeTotal > 0L -> contentRangeTotal
+                        body.contentLength() > 0L -> existingBytes + body.contentLength()
+                        else -> 0L
+                    }
+                    val totalBytes = maxOf(reportedTotal, release.sizeBytes.coerceAtLeast(0L))
+
+                    var downloaded = existingBytes
                     var lastEmitAt = 0L
                     var lastEmitPct = -1
-
-                    onProgress(0L, totalBytes)
+                    onProgress(downloaded, totalBytes)
 
                     body.byteStream().use { input ->
-                        FileOutputStream(partFile).use { output ->
-                            val buffer = ByteArray(16 * 1024)
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                downloaded += read
+                        FileOutputStream(partFile, isPartialResume).use { output ->
+                            try {
+                                val buffer = ByteArray(16 * 1024)
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    output.write(buffer, 0, read)
+                                    downloaded += read
 
-                                val now = System.currentTimeMillis()
-                                val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt() else -1
-                                if (now - lastEmitAt >= 60L || (pct in 0..100 && pct != lastEmitPct)) {
-                                    lastEmitAt = now
-                                    lastEmitPct = pct
-                                    onProgress(downloaded, totalBytes)
+                                    val now = System.currentTimeMillis()
+                                    val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt() else -1
+                                    if (now - lastEmitAt >= 60L || (pct in 0..100 && pct != lastEmitPct)) {
+                                        lastEmitAt = now
+                                        lastEmitPct = pct
+                                        onProgress(downloaded, totalBytes)
+                                    }
                                 }
+                            } finally {
+                                runCatching { output.flush() }
                             }
-                            output.flush()
                         }
                     }
 
                     if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
-                        runCatching { partFile.delete() }
-                        return@withContext Result.failure(
-                            IOException("Download was interrupted before finishing. Please try again.")
+                        return Result.failure(
+                            IOException("Download stopped before finishing ($downloaded bytes). Please try again.")
                         )
                     }
 
                     if (!hasZipMagicHeader(partFile)) {
                         runCatching { partFile.delete() }
-                        return@withContext Result.failure(
-                            IOException("Downloaded package is invalid or incomplete. Please try again.")
+                        return Result.failure(
+                            NonRetryableUpdateDownloadException(
+                                "Downloaded file is not a valid APK package (possible Wi-Fi sign-in or corrupted stream). Please try again."
+                            )
                         )
                     }
 
@@ -356,11 +525,16 @@ class AppUpdateManager(
                     Result.success(targetFile)
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
-                runCatching { partFile.delete() }
                 throw ce
-            } catch (_: Throwable) {
-                runCatching { partFile.delete() }
-                Result.failure(IOException("Couldn't finish the download. Check your connection and try again."))
+            } catch (err: NonRetryableUpdateDownloadException) {
+                Result.failure(err)
+            } catch (err: Throwable) {
+                Result.failure(
+                    IOException(
+                        "Couldn't finish the download (${err.javaClass.simpleName}). Check your connection and try again.",
+                        err
+                    )
+                )
             }
         }
 
@@ -443,13 +617,18 @@ class AppUpdateManager(
                 .takeIf { it.isNotBlank() && !it.equals(tagName, ignoreCase = true) }
                 ?: "Shabeki $normalizedVersion"
 
+            val htmlUrl = obj.optString("html_url").trim()
+                .takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: LATEST_RELEASE_WEB_URL
+
             return AppUpdateRelease(
                 versionName = normalizedVersion,
                 title = cleanTitle,
                 notes = formatReleaseNotes(obj.optString("body")),
                 downloadUrl = finalUrl,
                 assetName = finalName,
-                sizeBytes = finalSize
+                sizeBytes = finalSize,
+                htmlUrl = htmlUrl
             )
         }
 
@@ -544,6 +723,31 @@ class AppUpdateManager(
         private fun sanitizeApkFileName(versionName: String): String {
             val safe = versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             return "shabeki-$safe.apk"
+        }
+
+        private fun unwrapActivity(ctx: Context?): Activity? {
+            var current = ctx
+            var depth = 0
+            while (current is ContextWrapper && depth < 12) {
+                if (current is Activity) return current
+                current = current.baseContext
+                depth++
+            }
+            return current as? Activity
+        }
+
+        private fun parseContentRangeStart(header: String?): Long {
+            val raw = header?.trim() ?: return -1L
+            val match = Regex("""bytes\s+(\d+)-\d+/(\d+|\*)""", RegexOption.IGNORE_CASE).find(raw)
+                ?: return -1L
+            return match.groupValues[1].toLongOrNull() ?: -1L
+        }
+
+        private fun parseContentRangeTotal(header: String?): Long {
+            val raw = header?.trim() ?: return -1L
+            val match = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE).find(raw)
+                ?: return -1L
+            return match.groupValues[1].toLongOrNull() ?: -1L
         }
     }
 }

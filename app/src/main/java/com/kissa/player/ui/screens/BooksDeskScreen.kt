@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +53,7 @@ import com.kissa.player.data.source.ArchiveBooksProvider.Companion.OpenSourceBoo
 import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.paperGrainBackground
+import com.kissa.player.ui.components.leatherBindingBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -421,7 +423,7 @@ private fun BooksHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .heightIn(min = 180.dp)
+            .heightIn(min = 184.dp)
             .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
             .clip(cardShape)
             .background(
@@ -429,14 +431,18 @@ private fun BooksHeroCard(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
             )
-            .paperGrainBackground(alpha = 0.085f, forceDarkContrast = true)
+            .leatherBindingBackground(
+                cornerRadius = 16.dp,
+                stitchColor = colors.heroInk,
+                grainStrength = 1.0f
+            )
             .border(
-                1.dp,
-                colors.heroInk.copy(alpha = 0.14f),
+                1.2.dp,
+                Color.Black.copy(alpha = 0.40f),
                 cardShape
             )
             .clickable(role = Role.Button, onClick = onCardClick)
-            .padding(18.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(

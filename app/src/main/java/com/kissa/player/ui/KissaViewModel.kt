@@ -41,6 +41,7 @@ import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.model.TopChartPlaylist
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.model.KissaPlaylist
@@ -681,6 +682,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun saveTastePreferences(selectedIds: Set<String>) = discoveryCoordinator.saveTastePreferences(selectedIds)
     fun setTasteEditorVisible(visible: Boolean) = discoveryCoordinator.setTasteEditorVisible(visible)
     fun openHotSeeAll(shelfKey: String?) = discoveryCoordinator.openHotSeeAll(shelfKey)
+    fun openTopChartPlaylist(playlistId: String?) = discoveryCoordinator.openTopChartPlaylist(playlistId)
+    fun playTopChartPlaylist(
+        playlist: TopChartPlaylist,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        openPlatterAfter: Boolean = true
+    ) = discoveryCoordinator.playTopChartPlaylist(playlist, startIndex, shuffle, openPlatterAfter)
     fun setSearchScope(scope: SearchScope) = discoveryCoordinator.setSearchScope(scope)
     fun playHotTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = true) =
         discoveryCoordinator.playHotTrack(track, queueContext, openPlatterAfter)
@@ -1024,9 +1032,15 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun openAppUpdateSheet() = settingsCoordinator.openAppUpdateSheet()
     fun dismissAppUpdateSheet(snoozeThisVersion: Boolean = false) =
         settingsCoordinator.dismissAppUpdateSheet(snoozeThisVersion)
-    fun startAppUpdateDownload() = settingsCoordinator.startAppUpdateDownload()
+    fun startAppUpdateDownload(launcherContext: android.content.Context? = null) =
+        settingsCoordinator.startAppUpdateDownload(launcherContext)
     fun cancelAppUpdateDownload() = settingsCoordinator.cancelAppUpdateDownload()
-    fun installDownloadedUpdate() = settingsCoordinator.installDownloadedUpdate()
+    fun installDownloadedUpdate(launcherContext: android.content.Context? = null) =
+        settingsCoordinator.installDownloadedUpdate(launcherContext)
+    fun retryAppUpdate(launcherContext: android.content.Context? = null) =
+        settingsCoordinator.retryAppUpdate(launcherContext)
+    fun openUpdateReleaseInBrowser(launcherContext: android.content.Context? = null) =
+        settingsCoordinator.openReleaseInBrowser(launcherContext)
     fun onAppResumedForUpdate() = settingsCoordinator.onAppResumedForUpdate()
 
     // ── OPDS & Navidrome Sources ────────────────────────────────

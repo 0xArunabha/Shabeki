@@ -1502,6 +1502,7 @@ private fun SettingsAboutBody(
                                 appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Downloading Update"
                                 appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
                                     appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Update Ready to Install"
+                                appUpdate.phase == AppUpdatePhase.ERROR -> "Update Needs Retry"
                                 availableRelease != null -> "New Edition · v${availableRelease.versionName}"
                                 else -> "Check for Updates"
                             },
@@ -1513,15 +1514,30 @@ private fun SettingsAboutBody(
                                 appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Tap to view download progress"
                                 appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
                                     appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Tap to finish installing v${availableRelease?.versionName.orEmpty()}"
+                                appUpdate.phase == AppUpdatePhase.ERROR ->
+                                    appUpdate.errorMessage ?: "Tap to retry or download in browser"
                                 availableRelease != null -> "Tap to view what’s new and update"
                                 else -> "Running version ${BuildConfig.VERSION_NAME}"
                             },
                             style = typo.body.copy(fontSize = 12.sp),
-                            color = colors.onSurfaceVariant
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                if (hasUpdate) {
+                if (appUpdate.phase == AppUpdatePhase.ERROR) {
+                    Text(
+                        text = "RETRY",
+                        style = typo.monoBold,
+                        color = colors.error,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.error.copy(alpha = 0.14f))
+                            .border(1.dp, colors.error.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                } else if (hasUpdate) {
                     Text(
                         text = if (appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL) "INSTALL" else "UPDATE",
                         style = typo.monoBold,

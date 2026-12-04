@@ -13,9 +13,11 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.TasteGroup
 import com.kissa.player.data.model.TasteInterest
 import com.kissa.player.data.model.TastePreferences
+import com.kissa.player.data.model.TopChartPlaylist
 import com.kissa.player.data.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,6 +26,7 @@ import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -71,6 +74,7 @@ class HotChartsProvider(
     private val diskMutex = Mutex()
 
     private data class CachedTracksBucket(
+        val title: String,
         val sourceLine: String,
         val tracks: List<Track>,
         val savedAtMs: Long
@@ -82,8 +86,14 @@ class HotChartsProvider(
         val savedAtMs: Long
     )
 
+    private data class CachedPlaylistBucket(
+        val playlist: TopChartPlaylist,
+        val savedAtMs: Long
+    )
+
     private val tracksCache = ConcurrentHashMap<String, CachedTracksBucket>()
     private val booksCache = ConcurrentHashMap<String, CachedBooksBucket>()
+    private val playlistsCache = ConcurrentHashMap<String, CachedPlaylistBucket>()
 
     @Volatile
     private var diskLoaded = false
@@ -92,6 +102,7 @@ class HotChartsProvider(
         diskMutex.withLock {
             tracksCache.clear()
             booksCache.clear()
+            playlistsCache.clear()
             runCatching { if (cacheFile.exists()) cacheFile.delete() }
             diskLoaded = false
         }
@@ -104,8 +115,10 @@ class HotChartsProvider(
             runCatching {
                 if (!cacheFile.exists()) return@runCatching
                 val root = JSONObject(cacheFile.readText(Charsets.UTF_8))
+                val schemaVersion = root.optInt("schemaVersion", 1)
                 val trObj = root.optJSONObject("tracks")
                 trObj?.keys()?.forEach { key ->
+                    if (schemaVersion < 3 && key.startsWith("mainstream_")) return@forEach
                     val b = trObj.optJSONObject(key) ?: return@forEach
                     val arr = b.optJSONArray("items") ?: return@forEach
                     val list = buildList {
@@ -115,13 +128,13 @@ class HotChartsProvider(
                     }
                     if (list.isNotEmpty()) {
                         tracksCache[key] = CachedTracksBucket(
+                            title = b.optString("title").ifBlank { "Hot right now" },
                             sourceLine = b.optString("sourceLine"),
                             tracks = list,
                             savedAtMs = b.optLong("savedAtMs")
                         )
                     }
                 }
-                val schemaVersion = root.optInt("schemaVersion", 1)
                 val bkObj = root.optJSONObject("books")
                 bkObj?.keys()?.forEach { key ->
                     // Discard legacy pre-v2 ebooks cache that included uncurated Archive uploads.
@@ -141,6 +154,32 @@ class HotChartsProvider(
                         )
                     }
                 }
+                val plObj = root.optJSONObject("playlists")
+                plObj?.keys()?.forEach { key ->
+                    val b = plObj.optJSONObject(key) ?: return@forEach
+                    val arr = b.optJSONArray("tracks") ?: return@forEach
+                    val tracks = buildList {
+                        for (i in 0 until arr.length()) {
+                            decodeTrack(arr.optJSONObject(i))?.let(::add)
+                        }
+                    }
+                    if (tracks.isNotEmpty()) {
+                        val pl = TopChartPlaylist(
+                            id = b.optString("id", key),
+                            regionCode = b.optString("regionCode", "CHART"),
+                            title = b.optString("title", "Top 50"),
+                            subtitle = b.optString("subtitle", ""),
+                            sourceLine = b.optString("sourceLine", ""),
+                            tracks = tracks,
+                            accentHex = b.optLong("accentHex", 0xFF102A42L),
+                            secondaryHex = b.optLong("secondaryHex", 0xFF1D4D73L)
+                        )
+                        playlistsCache[key] = CachedPlaylistBucket(
+                            playlist = pl,
+                            savedAtMs = b.optLong("savedAtMs")
+                        )
+                    }
+                }
             }
             diskLoaded = true
         }
@@ -155,6 +194,7 @@ class HotChartsProvider(
                     val arr = JSONArray()
                     bucket.tracks.take(20).forEach { arr.put(encodeTrack(it)) }
                     trObj.put(key, JSONObject().apply {
+                        put("title", bucket.title)
                         put("sourceLine", bucket.sourceLine)
                         put("savedAtMs", bucket.savedAtMs)
                         put("items", arr)
@@ -170,22 +210,50 @@ class HotChartsProvider(
                         put("items", arr)
                     })
                 }
-                root.put("schemaVersion", 2)
+                val plObj = JSONObject()
+                playlistsCache.entries.take(10).forEach { (key, bucket) ->
+                    val arr = JSONArray()
+                    bucket.playlist.tracks.take(50).forEach { arr.put(encodeTrack(it)) }
+                    plObj.put(key, JSONObject().apply {
+                        put("id", bucket.playlist.id)
+                        put("regionCode", bucket.playlist.regionCode)
+                        put("title", bucket.playlist.title)
+                        put("subtitle", bucket.playlist.subtitle)
+                        put("sourceLine", bucket.playlist.sourceLine)
+                        put("accentHex", bucket.playlist.accentHex)
+                        put("secondaryHex", bucket.playlist.secondaryHex)
+                        put("savedAtMs", bucket.savedAtMs)
+                        put("tracks", arr)
+                    })
+                }
+                root.put("schemaVersion", 3)
                 root.put("tracks", trObj)
                 root.put("books", bkObj)
+                root.put("playlists", plObj)
                 cacheFile.writeText(root.toString(), Charsets.UTF_8)
             }
         }
     }
 
-    fun getCachedMainstreamShelf(chipId: String): HotShelf<Track>? {
-        val bucket = tracksCache["mainstream_$chipId"] ?: return null
+    fun getCachedMainstreamShelf(
+        chipId: String,
+        tastes: TastePreferences = TastePreferences(emptySet())
+    ): HotShelf<Track>? {
+        val key = mainstreamCacheKey(chipId, tastes)
+        val bucket = tracksCache[key] ?: return null
         return HotShelf(
             key = "hot_music",
-            title = "Hot right now",
+            title = bucket.title,
             sourceLine = bucket.sourceLine,
             items = bucket.tracks.toRanked()
         )
+    }
+
+    fun getCachedTop50Playlists(tastes: TastePreferences): List<TopChartPlaylist> {
+        val ordered = orderedPlaylistSpecs(tastes)
+        return ordered.mapNotNull { spec ->
+            playlistsCache[spec.id]?.playlist
+        }
     }
 
     fun getCachedRadioShelf(tastes: TastePreferences): HotShelf<Track>? {
@@ -235,67 +303,270 @@ class HotChartsProvider(
     ): HotShelf<Track> = withContext(Dispatchers.IO) {
         warmFromDisk()
         val chipId = chipInterest?.id ?: "for_you"
-        val key = "mainstream_$chipId"
+        val key = mainstreamCacheKey(chipId, tastes)
         val now = System.currentTimeMillis()
         val cached = tracksCache[key]
         if (!forceRefresh && cached != null && now - cached.savedAtMs < CACHE_TTL_MS && cached.tracks.isNotEmpty()) {
             return@withContext HotShelf(
                 key = "hot_music",
-                title = "Hot right now",
+                title = cached.title,
                 sourceLine = cached.sourceLine,
                 items = cached.tracks.toRanked()
             )
         }
 
-        val fetchedPair: Pair<List<Track>, String> = if (chipInterest != null && chipInterest.musicQuerySeed.isNotBlank()) {
-            val ytmHits = ytmProvider.search(chipInterest.musicQuerySeed).take(15)
-            ytmHits to "Popular ${chipInterest.label} picks · via YouTube Music"
-        } else {
+        val pickedMusic = tastes.interestsFor(TasteGroup.MUSIC)
+        val fetchedTriple: Triple<List<Track>, String, String> = if (chipInterest != null && chipInterest.musicQuerySeed.isNotBlank()) {
+            val ytmHits = ytmProvider.search(chipInterest.musicQuerySeed).take(16)
+            Triple(
+                ytmHits,
+                "Picked in ${chipInterest.label}",
+                "Popular ${chipInterest.label} picks · via YouTube Music"
+            )
+        } else if (pickedMusic.isNotEmpty()) {
             coroutineScope {
-                val lbDeferred = async { fetchListenBrainzWeekly() }
-                val indiaDeferred = async {
-                    if (tastes.prefersIndiaCharts || tastes.hasBengaliPreference) {
-                        fetchAppleIndiaChart()
-                    } else {
-                        emptyList()
+                val chosenGenres = pickedMusic.take(4)
+                val perGenreDeferred = chosenGenres.map { interest ->
+                    async {
+                        runCatching { ytmProvider.search(interest.musicQuerySeed).take(8) }
+                            .getOrDefault(emptyList())
                     }
                 }
-                val regionalDeferred = async {
-                    val bnPicked = TasteInterest.MUSIC_BENGALI.id in tastes.selectedIds
-                    val hindiPicked = TasteInterest.MUSIC_OLD_HINDI.id in tastes.selectedIds
-                    when {
-                        bnPicked -> ytmProvider.search(TasteInterest.MUSIC_BENGALI.musicQuerySeed).take(6)
-                        hindiPicked -> ytmProvider.search(TasteInterest.MUSIC_OLD_HINDI.musicQuerySeed).take(5)
-                        else -> emptyList()
-                    }
+                val perGenreLists = perGenreDeferred.map { it.await() }
+                val interleaved = interleaveTracks(perGenreLists, limit = 16)
+                if (interleaved.isNotEmpty()) {
+                    val tasteSummary = pickedMusic.take(3).joinToString(" · ") { it.label } +
+                        if (pickedMusic.size > 3) " +${pickedMusic.size - 3}" else ""
+                    Triple(
+                        interleaved,
+                        "For your taste",
+                        "Tuned to $tasteSummary · via YouTube Music"
+                    )
+                } else {
+                    fetchDefaultMainstreamFallback(tastes)
                 }
-                val lb = lbDeferred.await()
-                val india = indiaDeferred.await()
-                val regional = regionalDeferred.await()
-                val merged = (lb + india + regional).distinctBy {
-                    "${it.title.lowercase(Locale.ROOT)}|${it.artist.lowercase(Locale.ROOT)}"
-                }.take(16)
-                val label = when {
-                    india.isNotEmpty() && lb.isNotEmpty() -> "Most played this week · ListenBrainz & India charts"
-                    lb.isNotEmpty() -> "Most played this week · via ListenBrainz"
-                    india.isNotEmpty() -> "India Top Songs · via Apple Music chart"
-                    regional.isNotEmpty() -> "For your tastes · via YouTube Music"
-                    else -> "Most played this week · via ListenBrainz"
-                }
-                merged to label
             }
+        } else {
+            fetchDefaultMainstreamFallback(tastes)
         }
 
-        val tracks = fetchedPair.first
-        val sourceLine = fetchedPair.second
+        val tracks = fetchedTriple.first
+        val title = fetchedTriple.second
+        val sourceLine = fetchedTriple.third
         if (tracks.isNotEmpty()) {
-            tracksCache[key] = CachedTracksBucket(sourceLine, tracks, now)
+            tracksCache[key] = CachedTracksBucket(title, sourceLine, tracks, now)
             persistToDisk()
-            HotShelf("hot_music", "Hot right now", sourceLine, tracks.toRanked())
+            HotShelf("hot_music", title, sourceLine, tracks.toRanked())
         } else if (cached != null && cached.tracks.isNotEmpty()) {
-            HotShelf("hot_music", "Hot right now", cached.sourceLine, cached.tracks.toRanked())
+            HotShelf("hot_music", cached.title, cached.sourceLine, cached.tracks.toRanked())
         } else {
-            HotShelf("hot_music", "Hot right now", sourceLine, emptyList())
+            HotShelf("hot_music", title, sourceLine, emptyList())
+        }
+    }
+
+    private suspend fun fetchDefaultMainstreamFallback(tastes: TastePreferences): Triple<List<Track>, String, String> =
+        coroutineScope {
+            val lbDeferred = async { fetchListenBrainzWeekly(count = 25) }
+            val indiaDeferred = async {
+                if (tastes.prefersIndiaCharts || tastes.hasBengaliPreference) {
+                    fetchAppleIndiaChart()
+                } else {
+                    emptyList()
+                }
+            }
+            val lb = lbDeferred.await()
+            val india = indiaDeferred.await()
+            val merged = (lb + india).distinctBy {
+                "${it.title.lowercase(Locale.ROOT)}|${it.artist.lowercase(Locale.ROOT)}"
+            }.take(16)
+            val label = when {
+                india.isNotEmpty() && lb.isNotEmpty() -> "Most played this week · ListenBrainz & India charts"
+                lb.isNotEmpty() -> "Most played this week · via ListenBrainz"
+                india.isNotEmpty() -> "India Top Songs · via Apple Music chart"
+                else -> "Most played this week · via ListenBrainz"
+            }
+            Triple(merged, "Hot right now", label)
+        }
+
+    suspend fun loadTop50Playlists(
+        tastes: TastePreferences,
+        forceRefresh: Boolean = false
+    ): List<TopChartPlaylist> = withContext(Dispatchers.IO) {
+        warmFromDisk()
+        val now = System.currentTimeMillis()
+        val specs = orderedPlaylistSpecs(tastes)
+
+        val resolved = coroutineScope {
+            specs.map { spec ->
+                async {
+                    val cached = playlistsCache[spec.id]
+                    if (!forceRefresh && cached != null && now - cached.savedAtMs < CACHE_TTL_MS && cached.playlist.tracks.isNotEmpty()) {
+                        cached.playlist
+                    } else {
+                        val tracks = fetchPlaylistTracks(spec)
+                        if (tracks.isNotEmpty()) {
+                            val built = TopChartPlaylist(
+                                id = spec.id,
+                                regionCode = spec.regionCode,
+                                title = spec.title,
+                                subtitle = "${tracks.size} songs · ${spec.cadenceLabel}",
+                                sourceLine = spec.sourceLine,
+                                tracks = tracks.take(50),
+                                accentHex = spec.accentHex,
+                                secondaryHex = spec.secondaryHex
+                            )
+                            playlistsCache[spec.id] = CachedPlaylistBucket(built, now)
+                            built
+                        } else {
+                            cached?.playlist
+                        }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        if (resolved.isNotEmpty()) {
+            persistToDisk()
+        }
+        resolved
+    }
+
+    private suspend fun fetchPlaylistTracks(spec: TopChartSpec): List<Track> {
+        val raw = when (spec.kind) {
+            ChartSourceKind.WORLD_LISTENBRAINZ -> {
+                val lb = fetchListenBrainzWeekly(count = 50)
+                if (lb.size >= 40) lb else (lb + fetchItunesCountryChart("us", "WORLD", "itw")).distinctBy {
+                    "${it.title.lowercase(Locale.ROOT)}|${it.artist.lowercase(Locale.ROOT)}"
+                }
+            }
+            ChartSourceKind.ITUNES_COUNTRY -> {
+                val primary = fetchItunesCountryChart(spec.countryCode, spec.regionCode, "it_${spec.countryCode}")
+                if (primary.isNotEmpty()) primary
+                else if (spec.countryCode == "in") fetchAppleIndiaChart()
+                else fetchAppleMarketingChart(spec.countryCode, spec.regionCode)
+            }
+            ChartSourceKind.ITUNES_GENRE -> {
+                fetchItunesCountryChart(spec.countryCode, spec.regionCode, "it_${spec.countryCode}_g${spec.genreId}", spec.genreId)
+            }
+        }
+        return raw.take(50)
+    }
+
+    private fun interleaveTracks(lists: List<List<Track>>, limit: Int): List<Track> {
+        val seen = HashSet<String>()
+        val out = ArrayList<Track>(limit)
+        val maxSize = lists.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until maxSize) {
+            for (list in lists) {
+                if (i >= list.size) continue
+                val t = list[i]
+                val key = "${t.title.trim().lowercase(Locale.ROOT)}|${t.artist.trim().lowercase(Locale.ROOT)}"
+                if (seen.add(key)) {
+                    out += t
+                    if (out.size >= limit) return out
+                }
+            }
+        }
+        return out
+    }
+
+    private fun mainstreamCacheKey(chipId: String, tastes: TastePreferences): String {
+        if (chipId != "for_you") return "mainstream_$chipId"
+        val sig = tastes.interestsFor(TasteGroup.MUSIC).map { it.id }.sorted().joinToString("_")
+        return if (sig.isBlank()) "mainstream_for_you" else "mainstream_for_you_$sig"
+    }
+
+    private enum class ChartSourceKind {
+        WORLD_LISTENBRAINZ,
+        ITUNES_COUNTRY,
+        ITUNES_GENRE
+    }
+
+    private data class TopChartSpec(
+        val id: String,
+        val regionCode: String,
+        val title: String,
+        val cadenceLabel: String,
+        val sourceLine: String,
+        val kind: ChartSourceKind,
+        val countryCode: String,
+        val genreId: Int = 0,
+        val accentHex: Long,
+        val secondaryHex: Long
+    )
+
+    private fun orderedPlaylistSpecs(tastes: TastePreferences): List<TopChartSpec> {
+        val world = TopChartSpec(
+            id = "top50_world",
+            regionCode = "WORLD",
+            title = "World Top 50",
+            cadenceLabel = "Weekly global chart",
+            sourceLine = "Most played worldwide · ListenBrainz & Global charts",
+            kind = ChartSourceKind.WORLD_LISTENBRAINZ,
+            countryCode = "us",
+            accentHex = 0xFF102A42L,
+            secondaryHex = 0xFF1E4C75L
+        )
+        val india = TopChartSpec(
+            id = "top50_in",
+            regionCode = "INDIA",
+            title = "India Top 50",
+            cadenceLabel = "Top songs in India",
+            sourceLine = "India Top 50 · Apple & iTunes India chart",
+            kind = ChartSourceKind.ITUNES_COUNTRY,
+            countryCode = "in",
+            accentHex = 0xFF471E14L,
+            secondaryHex = 0xFF7B3823L
+        )
+        val pop = TopChartSpec(
+            id = "top50_pop",
+            regionCode = "POP",
+            title = "Pop Hits Top 50",
+            cadenceLabel = "Biggest pop cuts",
+            sourceLine = "Pop Top 50 · Charting pop singles",
+            kind = ChartSourceKind.ITUNES_GENRE,
+            countryCode = "us",
+            genreId = 14,
+            accentHex = 0xFF0E393CL,
+            secondaryHex = 0xFF1B6463L
+        )
+        val usa = TopChartSpec(
+            id = "top50_us",
+            regionCode = "USA",
+            title = "USA Top 50",
+            cadenceLabel = "United States chart",
+            sourceLine = "USA Top 50 · Top songs in the United States",
+            kind = ChartSourceKind.ITUNES_COUNTRY,
+            countryCode = "us",
+            accentHex = 0xFF33141EL,
+            secondaryHex = 0xFF5D2335L
+        )
+        val uk = TopChartSpec(
+            id = "top50_gb",
+            regionCode = "UK",
+            title = "UK Top 50",
+            cadenceLabel = "United Kingdom chart",
+            sourceLine = "UK Top 50 · Top songs in the United Kingdom",
+            kind = ChartSourceKind.ITUNES_COUNTRY,
+            countryCode = "gb",
+            accentHex = 0xFF102B22L,
+            secondaryHex = 0xFF1E4E3FL
+        )
+        val japan = TopChartSpec(
+            id = "top50_jp",
+            regionCode = "JAPAN",
+            title = "Japan Top 50",
+            cadenceLabel = "Japan chart",
+            sourceLine = "Japan Top 50 · Top songs in Japan",
+            kind = ChartSourceKind.ITUNES_COUNTRY,
+            countryCode = "jp",
+            accentHex = 0xFF23192DL,
+            secondaryHex = 0xFF412D54L
+        )
+        return if (tastes.prefersIndiaCharts) {
+            listOf(india, world, pop, usa, uk, japan)
+        } else {
+            listOf(world, india, pop, usa, uk, japan)
         }
     }
 
@@ -323,7 +594,7 @@ class HotChartsProvider(
             else -> "Most clicked today · via Radio Browser"
         }
         if (res.tracks.isNotEmpty()) {
-            tracksCache[key] = CachedTracksBucket(regionNote, res.tracks, now)
+            tracksCache[key] = CachedTracksBucket("Hot on radio", regionNote, res.tracks, now)
             persistToDisk()
             HotShelf("hot_radio", "Hot on radio", regionNote, res.tracks.toRanked())
         } else if (cached != null && cached.tracks.isNotEmpty()) {
@@ -347,14 +618,18 @@ class HotChartsProvider(
         }
         val topic = when (chipInterest) {
             TasteInterest.MUSIC_JAZZ -> "jazz"
+            TasteInterest.MUSIC_ROCK -> "rock OR grateful"
+            TasteInterest.MUSIC_BLUES -> "blues"
+            TasteInterest.MUSIC_FOLK -> "folk OR acoustic"
+            TasteInterest.MUSIC_ELECTRONIC, TasteInterest.MUSIC_AMBIENT -> "electronic OR ambient"
             TasteInterest.MUSIC_CLASSICAL -> "classical"
-            TasteInterest.MUSIC_BENGALI -> "indian OR classical"
+            TasteInterest.MUSIC_BENGALI, TasteInterest.MUSIC_OLD_HINDI, TasteInterest.MUSIC_GHAZAL -> "indian OR classical"
             else -> null
         }
         val tracks = archiveOrgProvider.loadWeeklyHotHiRes(topicFilter = topic, maxItems = 5)
         val sourceLine = "Most downloaded this week · Internet Archive FLAC"
         if (tracks.isNotEmpty()) {
-            tracksCache[key] = CachedTracksBucket(sourceLine, tracks, now)
+            tracksCache[key] = CachedTracksBucket("Hot Hi-Res & concerts", sourceLine, tracks, now)
             persistToDisk()
             HotShelf("hot_hires", "Hot Hi-Res & concerts", sourceLine, tracks.toRanked())
         } else if (cached != null && cached.tracks.isNotEmpty()) {
@@ -461,9 +736,9 @@ class HotChartsProvider(
         }
     }
 
-    private suspend fun fetchListenBrainzWeekly(): List<Track> {
-        val url = "https://api.listenbrainz.org/1/stats/sitewide/recordings?range=this_week&count=25"
-        val body = executePoliteHttpGet(httpClient, url, "ListenBrainz", callTimeoutSec = 6L).getOrNull()
+    private suspend fun fetchListenBrainzWeekly(count: Int = 25): List<Track> {
+        val url = "https://api.listenbrainz.org/1/stats/sitewide/recordings?range=this_week&count=$count"
+        val body = executePoliteHttpGet(httpClient, url, "ListenBrainz", callTimeoutSec = 8L).getOrNull()
             ?: return emptyList()
         return runCatching { parseListenBrainzWeeklyJson(JSONObject(body)) }.getOrDefault(emptyList())
     }
@@ -475,6 +750,30 @@ class HotChartsProvider(
         return runCatching { parseAppleMusicRssJson(JSONObject(body)) }.getOrDefault(emptyList())
     }
 
+    private suspend fun fetchAppleMarketingChart(countryCode: String, regionTag: String): List<Track> {
+        val url = "https://rss.marketingtools.apple.com/api/v2/$countryCode/music/most-played/50/songs.json"
+        val body = executePoliteHttpGet(httpClient, url, "Apple Music Chart", callTimeoutSec = 8L).getOrNull()
+            ?: return emptyList()
+        return runCatching {
+            parseAppleMusicRssJson(JSONObject(body), regionTag = regionTag, idPrefix = "am_$countryCode")
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchItunesCountryChart(
+        countryCode: String,
+        regionTag: String,
+        idPrefix: String,
+        genreId: Int = 0
+    ): List<Track> {
+        val genreSegment = if (genreId > 0) "genre=$genreId/" else ""
+        val url = "https://itunes.apple.com/$countryCode/rss/topsongs/limit=50/${genreSegment}json"
+        val body = executePoliteHttpGet(httpClient, url, "iTunes Chart $countryCode", callTimeoutSec = 9L).getOrNull()
+            ?: return emptyList()
+        return runCatching {
+            parseItunesRssJson(JSONObject(body), regionTag = regionTag, idPrefix = idPrefix)
+        }.getOrDefault(emptyList())
+    }
+
     private fun radioCacheKey(tastes: TastePreferences): String {
         val tags = tastes.interestsFor(TasteGroup.RADIO).map { it.id }.sorted().joinToString(",")
         return "radio_${tastes.prefersIndiaCharts}_${tastes.hasBengaliPreference}_$tags"
@@ -484,8 +783,14 @@ class HotChartsProvider(
         mapIndexed { index, item -> RankedHotItem(rank = index + 1, item = item) }
 
     companion object {
-        private const val CACHE_FILE_NAME = "hot_charts_cache_v2.json"
+        private const val CACHE_FILE_NAME = "hot_charts_cache_v3.json"
         private const val CACHE_TTL_MS = 4 * 60 * 60 * 1000L
+
+        fun buildYtmSearchUri(title: String, artist: String): String {
+            val q = "$title $artist".trim()
+            val encoded = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrDefault(q)
+            return "ytmsearch://resolve?q=$encoded"
+        }
 
         /**
          * Computes the offline "Your own hot" music tracks from the last 30 days of listening logs.
@@ -609,7 +914,7 @@ class HotChartsProvider(
                     sideCode = "HOT",
                     durationMs = 210_000L,
                     sourceType = SourceType.YTM,
-                    mediaUri = "",
+                    mediaUri = buildYtmSearchUri(title, artist),
                     artworkUri = artUrl,
                     codecLabel = if (listens > 0) "$listens PLAYS" else "CHART",
                     formatShort = "HOT",
@@ -620,7 +925,11 @@ class HotChartsProvider(
             return out
         }
 
-        fun parseAppleMusicRssJson(root: JSONObject): List<Track> {
+        fun parseAppleMusicRssJson(
+            root: JSONObject,
+            regionTag: String = "INDIA",
+            idPrefix: String = "am_in"
+        ): List<Track> {
             val results = root.optJSONObject("feed")?.optJSONArray("results") ?: return emptyList()
             val out = mutableListOf<Track>()
             for (i in 0 until results.length()) {
@@ -632,20 +941,68 @@ class HotChartsProvider(
                     .takeIf { it.startsWith("http") }
                 val id = r.optString("id").trim().ifBlank { "${title.hashCode()}" }
                 out += Track(
-                    id = "am_in_$id",
+                    id = "${idPrefix}_$id",
                     title = title,
                     artist = artist,
-                    album = "India Top Chart",
-                    catalogNumber = "IN-${(i + 1).toString().padStart(2, '0')}",
-                    sideCode = "HOT",
+                    album = "$regionTag Top Chart",
+                    catalogNumber = "${regionTag.take(2)}-${(i + 1).toString().padStart(2, '0')}",
+                    sideCode = "TOP 50",
                     durationMs = 210_000L,
                     sourceType = SourceType.YTM,
-                    mediaUri = "",
+                    mediaUri = buildYtmSearchUri(title, artist),
                     artworkUri = art,
-                    codecLabel = "INDIA CHART",
-                    formatShort = "HOT",
-                    yearLabel = "INDIA",
-                    linerNote = "Apple Music India top chart · taps search YouTube Music"
+                    codecLabel = "$regionTag CHART",
+                    formatShort = "TOP 50",
+                    yearLabel = regionTag,
+                    linerNote = "Apple Music $regionTag chart · resolves seamlessly via YouTube Music"
+                )
+            }
+            return out
+        }
+
+        fun parseItunesRssJson(
+            root: JSONObject,
+            regionTag: String = "TOP",
+            idPrefix: String = "it"
+        ): List<Track> {
+            val entries = root.optJSONObject("feed")?.optJSONArray("entry") ?: return emptyList()
+            val out = mutableListOf<Track>()
+            for (i in 0 until entries.length()) {
+                val e = entries.optJSONObject(i) ?: continue
+                val title = e.optJSONObject("im:name")?.optString("label")?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: continue
+                val artist = e.optJSONObject("im:artist")?.optString("label")?.trim()
+                    ?.ifBlank { "Various Artists" } ?: "Various Artists"
+                val album = e.optJSONObject("im:collection")?.optJSONObject("im:name")
+                    ?.optString("label")?.trim()?.takeIf { it.isNotBlank() }
+                    ?: "$regionTag Top 50"
+                val images = e.optJSONArray("im:image")
+                var bestArt: String? = null
+                if (images != null && images.length() > 0) {
+                    bestArt = images.optJSONObject(images.length() - 1)
+                        ?.optString("label")
+                        ?.trim()
+                        ?.replace("170x170bb", "360x360bb")
+                        ?.replace("60x60bb", "360x360bb")
+                        ?.takeIf { it.startsWith("http") }
+                }
+                val idObj = e.optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id")?.trim()
+                val rawId = idObj?.takeIf { it.isNotBlank() } ?: "${title.hashCode()}_$i"
+                out += Track(
+                    id = "${idPrefix}_$rawId",
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    catalogNumber = "${regionTag.take(2)}-${(i + 1).toString().padStart(2, '0')}",
+                    sideCode = "TOP 50",
+                    durationMs = 210_000L,
+                    sourceType = SourceType.YTM,
+                    mediaUri = buildYtmSearchUri(title, artist),
+                    artworkUri = bestArt,
+                    codecLabel = "$regionTag CHART",
+                    formatShort = "TOP 50",
+                    yearLabel = regionTag,
+                    linerNote = "$regionTag Top 50 · resolves smoothly via YouTube Music"
                 )
             }
             return out

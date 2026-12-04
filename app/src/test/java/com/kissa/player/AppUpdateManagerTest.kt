@@ -2,8 +2,11 @@ package com.kissa.player
 
 import com.kissa.player.data.source.AppUpdateCheckOutcome
 import com.kissa.player.data.source.AppUpdateManager
+import com.kissa.player.data.source.AppUpdatePhase
 import com.kissa.player.data.source.AppUpdateRelease
+import com.kissa.player.data.source.NonRetryableUpdateDownloadException
 import com.kissa.player.ui.KissaSettingsCoordinator
+import com.kissa.player.ui.KissaSettingsCoordinator.RetryUpdateAction
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -354,6 +357,169 @@ class AppUpdateManagerTest {
                 snoozedAtMs = t0,
                 nowMs = t0 + KissaSettingsCoordinator.AUTO_UPDATE_SNOOZE_MS + 1_000L,
                 isBusyInDeckOrReader = false
+            )
+        )
+    }
+
+    @Test
+    fun downloadApkRetriesWithRangeResumeAndSurfacesNonRetryableFailuresCleanly() = runBlocking {
+        val tempDir = Files.createTempDirectory("shabeki_update_retry_test").toFile()
+        val fullApk = ByteArray(1024) { idx -> (idx and 0xFF).toByte() }.apply {
+            this[0] = 0x50
+            this[1] = 0x4B
+            this[2] = 0x03
+            this[3] = 0x04
+        }
+        val hits = AtomicInteger(0)
+        val notFoundHits = AtomicInteger(0)
+        var sawRangeHeader: String? = null
+
+        val server = HttpServer.create(InetSocketAddress(0), 0)
+        server.createContext("/flaky.apk") { exchange ->
+            val callIndex = hits.incrementAndGet()
+            when (callIndex) {
+                1 -> {
+                    exchange.sendResponseHeaders(503, 0L)
+                    exchange.responseBody.close()
+                }
+                2 -> {
+                    // Send a truncated 256-byte prefix while release metadata expects 1024 bytes,
+                    // verifying both short-read detection and Range: bytes=256- resume on retry.
+                    exchange.sendResponseHeaders(200, 256L)
+                    exchange.responseBody.use { out ->
+                        out.write(fullApk, 0, 256)
+                    }
+                }
+                else -> {
+                    sawRangeHeader = exchange.requestHeaders.getFirst("Range")
+                    val offset = sawRangeHeader
+                        ?.removePrefix("bytes=")
+                        ?.substringBefore('-')
+                        ?.toIntOrNull()
+                        ?: 0
+                    val slice = fullApk.copyOfRange(offset, fullApk.size)
+                    exchange.responseHeaders.add(
+                        "Content-Range",
+                        "bytes $offset-${fullApk.size - 1}/${fullApk.size}"
+                    )
+                    exchange.sendResponseHeaders(206, slice.size.toLong())
+                    exchange.responseBody.use { out -> out.write(slice) }
+                }
+            }
+        }
+        server.createContext("/missing.apk") { exchange ->
+            notFoundHits.incrementAndGet()
+            exchange.sendResponseHeaders(404, 0L)
+            exchange.responseBody.close()
+        }
+        server.createContext("/portal.apk") { exchange ->
+            val html = "<html><title>Wi-Fi Sign-in</title></html>".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            exchange.sendResponseHeaders(200, html.size.toLong())
+            exchange.responseBody.use { out -> out.write(html) }
+        }
+        server.start()
+        try {
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val release = AppUpdateRelease(
+                versionName = "1.2.3",
+                title = "Shabeki 1.2.3",
+                notes = "Notes",
+                downloadUrl = "$baseUrl/flaky.apk",
+                assetName = "shabeki-v1.2.3-release.apk",
+                sizeBytes = fullApk.size.toLong(),
+                htmlUrl = "https://github.com/0xArunabha/Shabeki/releases/tag/v1.2.3"
+            )
+            val resumed = AppUpdateManager.downloadApkToDir(
+                httpClient = OkHttpClient(),
+                updatesDir = tempDir,
+                release = release,
+                userAgentVersion = "1.2.2"
+            ) { _, _ -> }
+            assertTrue(resumed.isSuccess)
+            assertEquals(3, hits.get())
+            assertEquals("bytes=256-", sawRangeHeader)
+            val file = resumed.getOrThrow()
+            assertEquals(fullApk.size.toLong(), file.length())
+            assertTrue(fullApk.contentEquals(file.readBytes()))
+
+            val missingRes = AppUpdateManager.downloadApkToDir(
+                httpClient = OkHttpClient(),
+                updatesDir = tempDir,
+                release = release.copy(versionName = "1.2.4", downloadUrl = "$baseUrl/missing.apk"),
+                userAgentVersion = "1.2.2"
+            ) { _, _ -> }
+            assertTrue(missingRes.isFailure)
+            assertEquals(1, notFoundHits.get())
+            val missingErr = missingRes.exceptionOrNull()
+            assertTrue(missingErr is NonRetryableUpdateDownloadException && missingErr.isMissingReleaseAsset)
+            assertTrue(missingErr?.message.orEmpty().contains("404"))
+
+            val portalRes = AppUpdateManager.downloadApkToDir(
+                httpClient = OkHttpClient(),
+                updatesDir = tempDir,
+                release = release.copy(versionName = "1.2.5", downloadUrl = "$baseUrl/portal.apk", sizeBytes = 0L),
+                userAgentVersion = "1.2.2"
+            ) { _, _ -> }
+            assertTrue(portalRes.isFailure)
+            assertTrue(portalRes.exceptionOrNull()?.message.orEmpty().contains("web page", ignoreCase = true))
+        } finally {
+            server.stop(0)
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun retryAndReopenRecoveryDoNotTrapUsersInErrorPhase() {
+        assertEquals(
+            RetryUpdateAction.INSTALL_CACHED,
+            KissaSettingsCoordinator.decideRetryAction(
+                hasValidCachedApk = true,
+                hasRelease = true,
+                releaseAssetMissing = true
+            )
+        )
+        assertEquals(
+            RetryUpdateAction.RECHECK_UPDATES,
+            KissaSettingsCoordinator.decideRetryAction(
+                hasValidCachedApk = false,
+                hasRelease = true,
+                releaseAssetMissing = true
+            )
+        )
+        assertEquals(
+            RetryUpdateAction.REDOWNLOAD_RELEASE,
+            KissaSettingsCoordinator.decideRetryAction(
+                hasValidCachedApk = false,
+                hasRelease = true,
+                releaseAssetMissing = false
+            )
+        )
+        assertEquals(
+            AppUpdatePhase.READY_TO_INSTALL,
+            KissaSettingsCoordinator.phaseOnReopenSheet(
+                currentPhase = AppUpdatePhase.ERROR,
+                hasValidCachedApk = true,
+                hasRelease = true,
+                canInstall = true
+            )
+        )
+        assertEquals(
+            AppUpdatePhase.PERMISSION_REQUIRED,
+            KissaSettingsCoordinator.phaseOnReopenSheet(
+                currentPhase = AppUpdatePhase.ERROR,
+                hasValidCachedApk = true,
+                hasRelease = true,
+                canInstall = false
+            )
+        )
+        assertEquals(
+            AppUpdatePhase.AVAILABLE,
+            KissaSettingsCoordinator.phaseOnReopenSheet(
+                currentPhase = AppUpdatePhase.ERROR,
+                hasValidCachedApk = false,
+                hasRelease = true,
+                canInstall = true
             )
         )
     }

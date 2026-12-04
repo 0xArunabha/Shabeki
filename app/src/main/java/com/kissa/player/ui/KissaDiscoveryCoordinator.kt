@@ -11,6 +11,7 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.TasteGroup
 import com.kissa.player.data.model.TasteInterest
 import com.kissa.player.data.model.TastePreferences
+import com.kissa.player.data.model.TopChartPlaylist
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.HotChartsProvider
 import com.kissa.player.data.source.RecommendationEngine
@@ -50,6 +51,7 @@ internal class KissaDiscoveryCoordinator(
     private var hotHiResJob: Job? = null
     private var hotEbooksJob: Job? = null
     private var hotAudiobooksJob: Job? = null
+    private var topChartsJob: Job? = null
     private var personalRecsJob: Job? = null
     private var resolveHotJob: Job? = null
     private var initialized = false
@@ -72,10 +74,15 @@ internal class KissaDiscoveryCoordinator(
 
     fun applyTastePreferences(prefs: TastePreferences, refreshRemote: Boolean = true) {
         if (!initialized || prefs == lastAppliedPreferences) return
+        val prevMusicIds = lastAppliedPreferences?.interestsFor(TasteGroup.MUSIC)?.map { it.id }?.toSet()
+        val nextMusicIds = prefs.interestsFor(TasteGroup.MUSIC).map { it.id }.toSet()
         lastAppliedPreferences = prefs
         applyTastePreferencesInternal(prefs)
         if (refreshRemote) {
             refreshAllHotCharts(forceRefresh = false)
+            if (prevMusicIds != nextMusicIds) {
+                refreshHotMainstream(forceRefresh = true)
+            }
             refreshPersonalizedRecommendations(forceRefresh = true)
         }
     }
@@ -440,7 +447,8 @@ internal class KissaDiscoveryCoordinator(
 
     fun selectMusicTasteChip(chipId: String) {
         val cleanId = chipId.ifBlank { "for_you" }
-        val cachedMain = hotChartsProvider.getCachedMainstreamShelf(cleanId)
+        val tastes = uiState.value.tastePreferences
+        val cachedMain = hotChartsProvider.getCachedMainstreamShelf(cleanId, tastes)
         val cachedHiRes = hotChartsProvider.getCachedHiResShelf(cleanId)
         uiState.update { state ->
             state.copy(
@@ -475,6 +483,7 @@ internal class KissaDiscoveryCoordinator(
     fun refreshAllHotCharts(forceRefresh: Boolean = false) {
         updatePersonalHot()
         refreshHotMainstream(forceRefresh)
+        refreshTop50Playlists(forceRefresh)
         refreshHotRadio(forceRefresh)
         refreshHotHiRes(forceRefresh)
         refreshHotEbooks(forceRefresh)
@@ -482,6 +491,26 @@ internal class KissaDiscoveryCoordinator(
         if (forceRefresh) {
             refreshPersonalizedRecommendations(forceRefresh = true)
         }
+    }
+
+    fun openTopChartPlaylist(playlistId: String?) {
+        uiState.update { it.copy(selectedTopChartPlaylistId = playlistId) }
+    }
+
+    fun playTopChartPlaylist(
+        playlist: TopChartPlaylist,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        openPlatterAfter: Boolean = true
+    ) {
+        if (playlist.tracks.isEmpty()) return
+        val ordered = if (shuffle) {
+            playlist.tracks.shuffled()
+        } else {
+            val idx = startIndex.coerceIn(0, playlist.tracks.lastIndex)
+            playlist.tracks.drop(idx) + playlist.tracks.take(idx)
+        }
+        playHotTrack(ordered.first(), ordered, openPlatterAfter = openPlatterAfter)
     }
 
     fun refreshPersonalizedRecommendationsForTrigger(forceRefresh: Boolean = false) {
@@ -537,7 +566,12 @@ internal class KissaDiscoveryCoordinator(
                             }
                             if (playable != null) {
                                 val playableQueue = queueContext.filter {
-                                    it.id != track.id && (it.ytmVideoId != null || it.mediaUri.startsWith("http") || it.mediaUri.startsWith("ytm://"))
+                                    it.id != track.id && (
+                                        it.ytmVideoId != null ||
+                                            it.mediaUri.startsWith("http") ||
+                                            it.mediaUri.startsWith("ytm") ||
+                                            it.sourceType == SourceType.YTM
+                                        )
                                 }
                                 musicCoordinator.playAndSaveYtmTrack(
                                     track = playable,
@@ -575,10 +609,12 @@ internal class KissaDiscoveryCoordinator(
         val tastes = state.tastePreferences
         val musicChip = state.hotCatalog.activeMusicChipId
         val bookChip = state.hotCatalog.activeBookChipId
+        val cachedPlaylists = hotChartsProvider.getCachedTop50Playlists(tastes)
         uiState.update { cur ->
             cur.copy(
                 hotCatalog = cur.hotCatalog.copy(
-                    musicMainstream = (hotChartsProvider.getCachedMainstreamShelf(musicChip)
+                    topChartsPlaylists = if (cachedPlaylists.isNotEmpty()) cachedPlaylists else cur.hotCatalog.topChartsPlaylists,
+                    musicMainstream = (hotChartsProvider.getCachedMainstreamShelf(musicChip, tastes)
                         ?: cur.hotCatalog.musicMainstream).let { filterShelf(it, profile) },
                     musicRadio = (hotChartsProvider.getCachedRadioShelf(tastes)
                         ?: cur.hotCatalog.musicRadio).let { filterShelf(it, profile) },
@@ -590,6 +626,27 @@ internal class KissaDiscoveryCoordinator(
                         ?: cur.hotCatalog.booksAudiobooks
                 )
             )
+        }
+    }
+
+    private fun refreshTop50Playlists(forceRefresh: Boolean = false) {
+        val tastes = uiState.value.tastePreferences
+        topChartsJob?.cancel()
+        topChartsJob = scope.launch {
+            if (uiState.value.hotCatalog.topChartsPlaylists.isEmpty()) {
+                uiState.update { it.copy(hotCatalog = it.hotCatalog.copy(isLoadingTopCharts = true)) }
+            }
+            val loaded = runCatching {
+                hotChartsProvider.loadTop50Playlists(tastes, forceRefresh)
+            }.getOrDefault(emptyList())
+            uiState.update { cur ->
+                cur.copy(
+                    hotCatalog = cur.hotCatalog.copy(
+                        topChartsPlaylists = if (loaded.isNotEmpty()) loaded else cur.hotCatalog.topChartsPlaylists,
+                        isLoadingTopCharts = false
+                    )
+                )
+            }
         }
     }
 

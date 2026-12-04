@@ -853,9 +853,17 @@ class KissaController(
                 else -> null
             }
 
+            val effectiveMediaUri = track.mediaUri.ifBlank {
+                if (track.sourceType == SourceType.YTM && track.ytmVideoId.isNullOrBlank() && track.title.isNotBlank()) {
+                    com.kissa.player.data.source.HotChartsProvider.buildYtmSearchUri(track.title, track.artist)
+                } else {
+                    track.mediaUri
+                }
+            }
+
             return MediaItem.Builder()
                 .setMediaId(track.id)
-                .setUri(track.mediaUri)
+                .setUri(effectiveMediaUri)
                 .apply { if (cacheKey != null) setCustomCacheKey(cacheKey) }
                 .setMediaMetadata(metadata)
                 .build()

@@ -111,6 +111,7 @@ import com.kissa.player.ui.components.LinerNotesSheet
 import com.kissa.player.ui.components.MiniPlatterStrip
 import com.kissa.player.ui.components.ShabekiMasthead
 import com.kissa.player.ui.components.TasteEditorModalSheet
+import com.kissa.player.ui.components.Top50PlaylistSheet
 import com.kissa.player.ui.components.VintagePlaylistCover
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.rememberReduceMotion
@@ -700,7 +701,8 @@ fun KissaApp(
                                 onSelectMusicTasteChip = viewModel::selectMusicTasteChip,
                                 onEditInterests = { viewModel.setTasteEditorVisible(true) },
                                 onPlayHotTrack = { t, q -> viewModel.playHotTrack(t, q, openPlatterAfter = false) },
-                                onOpenHotSeeAll = viewModel::openHotSeeAll
+                                onOpenHotSeeAll = viewModel::openHotSeeAll,
+                                onOpenTopChartPlaylist = viewModel::openTopChartPlaylist
                             )
 
                             MainDestination.SEARCH -> Box(Modifier.fillMaxSize())
@@ -1362,19 +1364,39 @@ fun KissaApp(
                 }
             }
 
+            uiState.selectedTopChartPlaylistId?.let { playlistId ->
+                val selectedPlaylist = uiState.hotCatalog.topChartsPlaylists.firstOrNull { it.id == playlistId }
+                if (selectedPlaylist != null) {
+                    Top50PlaylistSheet(
+                        playlist = selectedPlaylist,
+                        activeTrackId = playback.currentTrack?.id,
+                        resolvingHotTrackId = uiState.resolvingHotTrackId,
+                        resolveCoverResId = viewModel::resolveCoverResId,
+                        onDismiss = { viewModel.openTopChartPlaylist(null) },
+                        onPlayPlaylist = { pl, idx, shuffle ->
+                            viewModel.playTopChartPlaylist(
+                                playlist = pl,
+                                startIndex = idx,
+                                shuffle = shuffle,
+                                openPlatterAfter = false
+                            )
+                        },
+                        onPlayNext = viewModel::playNext,
+                        onAddToQueue = viewModel::addToQueue,
+                        onStartRadio = { t -> viewModel.startRadio(t, openPlatterAfter = false) },
+                        onNotRecommended = viewModel::markNotRecommended
+                    )
+                }
+            }
+
             AppUpdateOverlay(
                 state = uiState.appUpdate,
-                onStartDownload = viewModel::startAppUpdateDownload,
+                onStartDownload = { viewModel.startAppUpdateDownload(context) },
                 onCancelDownload = viewModel::cancelAppUpdateDownload,
-                onInstallNow = viewModel::installDownloadedUpdate,
-                onRetry = {
-                    if (uiState.appUpdate.release != null) {
-                        viewModel.startAppUpdateDownload()
-                    } else {
-                        viewModel.checkForAppUpdate()
-                    }
-                },
-                onDismiss = viewModel::dismissAppUpdateSheet
+                onInstallNow = { viewModel.installDownloadedUpdate(context) },
+                onRetry = { viewModel.retryAppUpdate(context) },
+                onDismiss = viewModel::dismissAppUpdateSheet,
+                onOpenInBrowser = { viewModel.openUpdateReleaseInBrowser(context) }
             )
         }
     }

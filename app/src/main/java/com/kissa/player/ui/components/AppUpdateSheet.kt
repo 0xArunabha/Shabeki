@@ -3,6 +3,7 @@ package com.kissa.player.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -14,6 +15,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -55,11 +58,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +78,10 @@ import com.kissa.player.data.source.AppUpdatePhase
 import com.kissa.player.data.source.AppUpdateUiState
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Warm, paper-and-vinyl bottom sheet for checking, downloading, and installing
@@ -86,7 +95,8 @@ fun AppUpdateOverlay(
     onInstallNow: () -> Unit,
     onRetry: () -> Unit,
     onDismiss: (snoozeThisVersion: Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenInBrowser: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -461,7 +471,7 @@ fun AppUpdateOverlay(
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = state.errorMessage
@@ -473,6 +483,10 @@ fun AppUpdateOverlay(
                                     PrimaryUpdateButton(
                                         label = "Try Again",
                                         onClick = onRetry
+                                    )
+                                    QuietSecondaryAction(
+                                        label = "Download in Browser",
+                                        onClick = onOpenInBrowser
                                     )
                                     QuietSecondaryAction(
                                         label = "Close",
@@ -498,113 +512,324 @@ private fun EditionSealEmblem(
     reduceMotion: Boolean
 ) {
     val colors = LocalKissaColors.current
-    val isSpinning = !reduceMotion &&
-        (phase == AppUpdatePhase.DOWNLOADING || phase == AppUpdatePhase.CHECKING)
+    val isDownloading = phase == AppUpdatePhase.DOWNLOADING
+    val isChecking = phase == AppUpdatePhase.CHECKING
+    val isDone = phase == AppUpdatePhase.READY_TO_INSTALL || phase == AppUpdatePhase.UP_TO_DATE
+    val isSpinning = !reduceMotion && (isDownloading || isChecking)
 
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "updateSealProgress"
+    )
+
+    val targetArmAngle = when {
+        isDownloading -> -2f + 17f * (if (hasKnownTotal) animatedProgress else 0.35f)
+        isChecking -> -2f
+        else -> -16f
+    }
+    val armAngle by animateFloatAsState(
+        targetValue = targetArmAngle,
+        animationSpec = if (reduceMotion) tween(0) else spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "updateTonearmAngle"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "editionLatheTransition")
     val spinAngle = if (isSpinning) {
-        val transition = rememberInfiniteTransition(label = "editionSealSpin")
-        val angle by transition.animateFloat(
+        val angle by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 7500, easing = LinearEasing),
+                animation = tween(
+                    durationMillis = if (isDownloading) 3200 else 5000,
+                    easing = LinearEasing
+                ),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "sealSpinAngle"
+            label = "latheSpinAngle"
         )
         angle
     } else {
         0f
     }
 
-    val ringColor = colors.outlineVariant
-    val grooveColor = colors.outlineVariant.copy(alpha = 0.45f)
+    val indeterminateSweepAngle = if (isDownloading && !hasKnownTotal && !reduceMotion) {
+        val angle by infiniteTransition.animateFloat(
+            initialValue = -90f,
+            targetValue = 270f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "indeterminateSweepAngle"
+        )
+        angle
+    } else {
+        -90f
+    }
+
+    val doneHaloPulse = if (isDone && !reduceMotion) {
+        val pulse by infiniteTransition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.72f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "doneHaloPulse"
+        )
+        pulse
+    } else {
+        0.35f
+    }
+
+    val arrowBobOffset = if (isDownloading && !reduceMotion) {
+        val bob by infiniteTransition.animateFloat(
+            initialValue = -1.6f,
+            targetValue = 1.8f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "downloadArrowBob"
+        )
+        bob
+    } else {
+        0f
+    }
+
     val accentColor = if (phase == AppUpdatePhase.ERROR) colors.error else colors.primary
+    val vinylBody = Color(0xFF141918)
+    val rimColor = colors.outlineVariant
+    val strobeDotColor = accentColor.copy(alpha = if (isSpinning) 0.55f else 0.24f)
     val trackBg = colors.surfaceContainerHigh
 
     Box(
-        modifier = Modifier.size(64.dp),
+        modifier = Modifier.size(88.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { rotationZ = spinAngle }
-        ) {
-            val strokeThin = 1.25.dp.toPx()
-            val radius = size.minDimension / 2f - 2.dp.toPx()
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
+            val platterRadius = size.minDimension * 0.40f
+            val bezelRadius = platterRadius * 1.13f
 
-            drawCircle(
-                color = ringColor,
-                radius = radius,
-                center = center,
-                style = Stroke(width = strokeThin)
-            )
-            drawCircle(
-                color = grooveColor,
-                radius = radius * 0.78f,
-                center = center,
-                style = Stroke(width = strokeThin)
-            )
-            drawCircle(
-                color = grooveColor,
-                radius = radius * 0.62f,
-                center = center,
-                style = Stroke(width = strokeThin)
-            )
-        }
+            // Completion breathing halo around the seal
+            if (isDone) {
+                drawCircle(
+                    color = accentColor.copy(alpha = doneHaloPulse * 0.28f),
+                    radius = platterRadius * 1.17f,
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
 
-        if (phase == AppUpdatePhase.DOWNLOADING) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeProgress = 2.6.dp.toPx()
-                val pad = 2.dp.toPx()
-                val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+            // Brushed turntable plinth bezel
+            drawCircle(
+                color = rimColor.copy(alpha = 0.35f),
+                radius = bezelRadius,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+
+            // Rotating vinyl disc + strobe dots + dual satin reflections
+            rotate(degrees = spinAngle, pivot = center) {
+                // 24 turntable strobe dots around outer bezel
+                val dotRadius = 1.1.dp.toPx()
+                val strobeOrbit = platterRadius * 1.075f
+                for (i in 0 until 24) {
+                    val rad = (i * 15.0) * PI / 180.0
+                    val dx = center.x + cos(rad).toFloat() * strobeOrbit
+                    val dy = center.y + sin(rad).toFloat() * strobeOrbit
+                    drawCircle(
+                        color = if (i % 3 == 0) strobeDotColor else rimColor.copy(alpha = 0.25f),
+                        radius = dotRadius,
+                        center = Offset(dx, dy)
+                    )
+                }
+
+                // Vinyl pressing disc body
+                drawCircle(
+                    color = vinylBody,
+                    radius = platterRadius,
+                    center = center
+                )
+
+                // Satin conical vinyl sheen
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        0.00f to Color.Transparent,
+                        0.12f to Color.White.copy(alpha = 0.14f),
+                        0.24f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        0.62f to Color.White.copy(alpha = 0.12f),
+                        0.74f to Color.Transparent,
+                        1.00f to Color.Transparent,
+                        center = center
+                    ),
+                    radius = platterRadius * 0.96f,
+                    center = center
+                )
+
+                // Micro pressing grooves & eccentric index marker so rotation reads clearly
+                val grooveStroke = 0.8.dp.toPx()
+                for (scale in listOf(0.92f, 0.80f, 0.68f, 0.56f)) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.10f),
+                        radius = platterRadius * scale,
+                        center = center,
+                        style = Stroke(width = grooveStroke)
+                    )
+                }
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.72f),
+                    radius = 1.6.dp.toPx(),
+                    center = Offset(center.x + platterRadius * 0.76f, center.y)
+                )
+            }
+
+            // Outer lathe progress track & radiant leading stylus bead
+            if (isDownloading || isChecking) {
+                val trackRadius = platterRadius * 1.01f
+                val arcSize = Size(trackRadius * 2f, trackRadius * 2f)
+                val arcTopLeft = Offset(center.x - trackRadius, center.y - trackRadius)
+                val arcStroke = 2.6.dp.toPx()
+
                 drawArc(
-                    color = trackBg,
+                    color = trackBg.copy(alpha = 0.75f),
                     startAngle = -90f,
                     sweepAngle = 360f,
                     useCenter = false,
-                    topLeft = Offset(pad, pad),
+                    topLeft = arcTopLeft,
                     size = arcSize,
-                    style = Stroke(width = strokeProgress, cap = StrokeCap.Round)
+                    style = Stroke(width = arcStroke, cap = StrokeCap.Round)
                 )
-                val sweep = if (hasKnownTotal) (360f * progressFraction).coerceAtLeast(8f) else 110f
+
+                val sweep = if (isDownloading && hasKnownTotal) {
+                    (360f * animatedProgress).coerceAtLeast(10f)
+                } else {
+                    95f
+                }
+                val startDeg = if (isDownloading && hasKnownTotal) -90f else indeterminateSweepAngle
                 drawArc(
                     color = accentColor,
-                    startAngle = -90f,
+                    startAngle = startDeg,
                     sweepAngle = sweep,
                     useCenter = false,
-                    topLeft = Offset(pad, pad),
+                    topLeft = arcTopLeft,
                     size = arcSize,
-                    style = Stroke(width = strokeProgress, cap = StrokeCap.Round)
+                    style = Stroke(width = arcStroke, cap = StrokeCap.Round)
+                )
+
+                val tipRad = ((startDeg + sweep) * PI / 180.0)
+                val tipOffset = Offset(
+                    x = center.x + cos(tipRad).toFloat() * trackRadius,
+                    y = center.y + sin(tipRad).toFloat() * trackRadius
+                )
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.30f),
+                    radius = 4.6.dp.toPx(),
+                    center = tipOffset
+                )
+                drawCircle(
+                    color = accentColor,
+                    radius = 2.2.dp.toPx(),
+                    center = tipOffset
                 )
             }
+
+            // Articulated turntable tonearm mounted on upper-right bezel
+            val pivot = Offset(size.width * 0.87f, size.height * 0.16f)
+            val armLength = 29.dp.toPx()
+            val armBaseColor = Color(0xFFD6CEC2)
+            rotate(degrees = armAngle, pivot = pivot) {
+                val elbow = Offset(pivot.x, pivot.y + armLength * 0.82f)
+                val stylusTip = Offset(pivot.x - 4.5.dp.toPx(), pivot.y + armLength)
+
+                // Main tonearm wand
+                drawLine(
+                    color = armBaseColor,
+                    start = pivot,
+                    end = elbow,
+                    strokeWidth = 2.1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                // Counterweight stub behind pivot
+                drawLine(
+                    color = rimColor,
+                    start = Offset(pivot.x, pivot.y - 5.dp.toPx()),
+                    end = pivot,
+                    strokeWidth = 3.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                // Headshell cartridge angled into groove
+                drawLine(
+                    color = if (isDownloading || isChecking) accentColor else armBaseColor,
+                    start = elbow,
+                    end = stylusTip,
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                // Jewel cartridge tip
+                drawCircle(
+                    color = if (isDownloading || isChecking) accentColor else Color.White.copy(alpha = 0.7f),
+                    radius = 1.9.dp.toPx(),
+                    center = stylusTip
+                )
+            }
+            // Pivot bearing cap
+            drawCircle(
+                color = armBaseColor,
+                radius = 4.dp.toPx(),
+                center = pivot
+            )
+            drawCircle(
+                color = vinylBody,
+                radius = 1.7.dp.toPx(),
+                center = pivot
+            )
         }
 
+        // Pressed center record label with spring icon transitions
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(34.dp)
                 .clip(CircleShape)
                 .background(
-                    if (phase == AppUpdatePhase.ERROR) colors.error.copy(alpha = 0.14f)
+                    if (phase == AppUpdatePhase.ERROR) colors.error.copy(alpha = 0.18f)
                     else colors.primaryContainer
-                ),
+                )
+                .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            val icon = when (phase) {
-                AppUpdatePhase.READY_TO_INSTALL,
-                AppUpdatePhase.UP_TO_DATE -> Icons.Rounded.Check
-                AppUpdatePhase.DOWNLOADING -> Icons.Rounded.ArrowDownward
-                AppUpdatePhase.ERROR -> Icons.Rounded.Refresh
-                else -> Icons.Outlined.Album
+            AnimatedContent(
+                targetState = phase,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f))
+                        .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.85f))
+                },
+                label = "editionCenterIcon"
+            ) { currentPhase ->
+                val icon = when (currentPhase) {
+                    AppUpdatePhase.READY_TO_INSTALL,
+                    AppUpdatePhase.UP_TO_DATE -> Icons.Rounded.Check
+                    AppUpdatePhase.DOWNLOADING -> Icons.Rounded.ArrowDownward
+                    AppUpdatePhase.ERROR -> Icons.Rounded.Refresh
+                    else -> Icons.Outlined.Album
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier
+                        .size(17.dp)
+                        .graphicsLayer {
+                            translationY = if (currentPhase == AppUpdatePhase.DOWNLOADING) arrowBobOffset else 0f
+                        }
+                )
             }
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }
@@ -616,50 +841,117 @@ private fun VintageDownloadBar(
     reduceMotion: Boolean
 ) {
     val colors = LocalKissaColors.current
-    val pulseFraction = if (!hasKnownTotal && !reduceMotion) {
-        val transition = rememberInfiniteTransition(label = "indeterminateBar")
-        val value by transition.animateFloat(
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "vintageDownloadBarProgress"
+    )
+
+    val shimmerTransition = rememberInfiniteTransition(label = "downloadBarSweepTransition")
+    val shimmerFraction = if (!reduceMotion) {
+        val value by shimmerTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "barOffset"
+            label = "barSweep"
         )
         value
     } else {
         0f
     }
 
+    val tickColor = colors.outlineVariant.copy(alpha = 0.45f)
+    val trackBg = colors.surfaceContainerHigh
+    val fillPrimary = colors.primary
+    val fillHighlight = colors.primary.copy(alpha = 0.72f)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(7.dp)
+            .height(10.dp)
             .clip(RoundedCornerShape(99.dp))
-            .background(colors.surfaceContainerHigh)
+            .background(trackBg)
+            .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(99.dp))
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // Subtle 10-tick millimeter gauge notches across channel
+            val tickWidth = 0.8.dp.toPx()
+            for (i in 1..9) {
+                val x = size.width * (i / 10f)
+                drawLine(
+                    color = tickColor,
+                    start = Offset(x, size.height * 0.25f),
+                    end = Offset(x, size.height * 0.75f),
+                    strokeWidth = tickWidth
+                )
+            }
+
             if (hasKnownTotal) {
-                val width = (size.width * progressFraction).coerceIn(0f, size.width)
+                val width = (size.width * animatedProgress).coerceIn(0f, size.width)
                 if (width > 0f) {
-                    drawRect(
-                        color = colors.primary,
+                    val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(fillHighlight, fillPrimary),
+                            startX = 0f,
+                            endX = width
+                        ),
                         topLeft = Offset.Zero,
-                        size = Size(width, size.height)
+                        size = Size(width, size.height),
+                        cornerRadius = corner
+                    )
+
+                    if (!reduceMotion && width > 24.dp.toPx()) {
+                        val sheenSpan = 28.dp.toPx()
+                        val sheenStart = ((width + sheenSpan) * shimmerFraction - sheenSpan)
+                            .coerceIn(0f, (width - 8.dp.toPx()).coerceAtLeast(0f))
+                        val sheenEnd = (sheenStart + sheenSpan).coerceAtMost(width)
+                        if (sheenEnd > sheenStart) {
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.34f),
+                                        Color.Transparent
+                                    ),
+                                    startX = sheenStart,
+                                    endX = sheenEnd
+                                ),
+                                topLeft = Offset(sheenStart, 0f),
+                                size = Size(sheenEnd - sheenStart, size.height),
+                                cornerRadius = corner
+                            )
+                        }
+                    }
+
+                    // Bright needle-tip dot at the leading edge
+                    val tipX = (width - size.height * 0.5f).coerceAtLeast(size.height * 0.5f)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.75f),
+                        radius = size.height * 0.24f,
+                        center = Offset(tipX, size.height / 2f)
                     )
                 }
             } else {
                 val segWidth = size.width * 0.34f
-                val left = -segWidth + (size.width + segWidth) * pulseFraction
-                drawRect(
-                    color = colors.primary,
-                    topLeft = Offset(left.coerceAtLeast(0f), 0f),
-                    size = Size(
-                        width = (left + segWidth).coerceAtMost(size.width) - left.coerceAtLeast(0f),
-                        height = size.height
+                val left = -segWidth + (size.width + segWidth) * shimmerFraction
+                val clippedLeft = left.coerceAtLeast(0f)
+                val clippedWidth = ((left + segWidth).coerceAtMost(size.width) - clippedLeft).coerceAtLeast(0f)
+                if (clippedWidth > 0f) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(fillHighlight, fillPrimary),
+                            startX = clippedLeft,
+                            endX = clippedLeft + clippedWidth
+                        ),
+                        topLeft = Offset(clippedLeft, 0f),
+                        size = Size(clippedWidth, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
                     )
-                )
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.kissa.player.ui
 
+import android.content.Context
 import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
 import com.kissa.player.data.KissaRepository
@@ -24,10 +25,13 @@ import com.kissa.player.data.source.AppUpdateCheckOutcome
 import com.kissa.player.data.source.AppUpdateManager
 import com.kissa.player.data.source.AppUpdatePhase
 import com.kissa.player.data.source.CacheLimitPolicy
+import com.kissa.player.data.source.InstallerLaunchOutcome
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.data.source.NavidromeProvider
+import com.kissa.player.data.source.NonRetryableUpdateDownloadException
 import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.ScrobbleClient
+import com.kissa.player.data.source.hasZipMagicHeader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +58,8 @@ internal class KissaSettingsCoordinator(
     private var updateDownloadJob: Job? = null
     @Volatile
     private var pendingAutoPromptVersion: String? = null
+    @Volatile
+    private var lastDownloadMissingAsset: Boolean = false
 
     fun selectTab(tab: MainDestination) {
         uiState.update {
@@ -450,6 +456,7 @@ internal class KissaSettingsCoordinator(
             return
         }
         updateCheckJob?.cancel()
+        lastDownloadMissingAsset = false
         updateCheckJob = scope.launch {
             if (userInitiated) {
                 pendingAutoPromptVersion = null
@@ -570,31 +577,39 @@ internal class KissaSettingsCoordinator(
 
     fun openAppUpdateSheet() {
         val current = uiState.value.appUpdate
-        if (current.release != null || current.phase == AppUpdatePhase.DOWNLOADING) {
-            val canInstall = appUpdateManager.canRequestPackageInstalls()
-            val validFile = current.downloadedFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-            val syncedPhase = when (current.phase) {
-                AppUpdatePhase.DOWNLOADING -> AppUpdatePhase.DOWNLOADING
-                AppUpdatePhase.READY_TO_INSTALL, AppUpdatePhase.PERMISSION_REQUIRED -> when {
-                    validFile == null -> if (current.release != null) AppUpdatePhase.AVAILABLE else AppUpdatePhase.IDLE
-                    canInstall -> AppUpdatePhase.READY_TO_INSTALL
-                    else -> AppUpdatePhase.PERMISSION_REQUIRED
-                }
-                else -> current.phase
+        val canInstall = appUpdateManager.canRequestPackageInstalls()
+        val validFile = validatedDownloadedApk(current.downloadedFilePath, current.release?.sizeBytes ?: 0L)
+        when {
+            current.phase == AppUpdatePhase.DOWNLOADING -> {
+                uiState.update { it.copy(appUpdate = it.appUpdate.copy(isSheetVisible = true)) }
             }
-            uiState.update {
-                it.copy(
-                    appUpdate = it.appUpdate.copy(
-                        isSheetVisible = true,
-                        phase = syncedPhase,
-                        downloadedFilePath = if (current.phase == AppUpdatePhase.DOWNLOADING) current.downloadedFilePath else validFile?.absolutePath,
-                        downloadedBytes = if (current.phase == AppUpdatePhase.DOWNLOADING) current.downloadedBytes else (validFile?.length() ?: 0L),
-                        canInstallUpdates = canInstall
-                    )
+            current.phase == AppUpdatePhase.ERROR && validFile == null -> {
+                // Reopening after a check or download failure runs a fresh check instead of trapping on stale ERROR.
+                checkForAppUpdate(userInitiated = true)
+            }
+            current.release != null -> {
+                val syncedPhase = phaseOnReopenSheet(
+                    currentPhase = current.phase,
+                    hasValidCachedApk = validFile != null,
+                    hasRelease = true,
+                    canInstall = canInstall
                 )
+                uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isSheetVisible = true,
+                            phase = syncedPhase,
+                            downloadedFilePath = validFile?.absolutePath,
+                            downloadedBytes = validFile?.length() ?: 0L,
+                            canInstallUpdates = canInstall,
+                            errorMessage = null
+                        )
+                    )
+                }
             }
-        } else {
-            checkForAppUpdate(userInitiated = true)
+            else -> {
+                checkForAppUpdate(userInitiated = true)
+            }
         }
     }
 
@@ -616,10 +631,11 @@ internal class KissaSettingsCoordinator(
         }
     }
 
-    fun startAppUpdateDownload() {
+    fun startAppUpdateDownload(launcherContext: Context? = null) {
         val release = uiState.value.appUpdate.release ?: return
         if (uiState.value.appUpdate.phase == AppUpdatePhase.DOWNLOADING) return
 
+        lastDownloadMissingAsset = false
         updateDownloadJob?.cancel()
         updateDownloadJob = scope.launch {
             uiState.update {
@@ -661,9 +677,12 @@ internal class KissaSettingsCoordinator(
                     )
                 }
                 if (canInstall) {
-                    launchInstallerOrError(file)
+                    // Async background completion can hit Android BAL limits if user switched apps;
+                    // stay on READY_TO_INSTALL instead of showing a false ERROR screen if auto-open is deferred.
+                    appUpdateManager.launchInstallerWithReason(file, launcherContext)
                 }
             }.onFailure { err ->
+                lastDownloadMissingAsset = (err as? NonRetryableUpdateDownloadException)?.isMissingReleaseAsset == true
                 uiState.update {
                     it.copy(
                         appUpdate = it.appUpdate.copy(
@@ -691,11 +710,18 @@ internal class KissaSettingsCoordinator(
         }
     }
 
-    fun installDownloadedUpdate() {
+    fun installDownloadedUpdate(launcherContext: Context? = null) {
         val state = uiState.value.appUpdate
-        val file = state.downloadedFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        val file = validatedDownloadedApk(state.downloadedFilePath, state.release?.sizeBytes ?: 0L)
         if (file == null) {
-            if (state.release != null) startAppUpdateDownload()
+            uiState.update {
+                it.copy(appUpdate = it.appUpdate.copy(downloadedFilePath = null, downloadedBytes = 0L))
+            }
+            if (state.release != null) {
+                startAppUpdateDownload(launcherContext)
+            } else {
+                checkForAppUpdate(userInitiated = true)
+            }
             return
         }
         val canInstall = appUpdateManager.canRequestPackageInstalls()
@@ -705,7 +731,8 @@ internal class KissaSettingsCoordinator(
                     appUpdate = it.appUpdate.copy(
                         phase = AppUpdatePhase.PERMISSION_REQUIRED,
                         canInstallUpdates = false,
-                        pendingInstallAfterPermission = true
+                        pendingInstallAfterPermission = true,
+                        errorMessage = null
                     )
                 )
             }
@@ -717,11 +744,39 @@ internal class KissaSettingsCoordinator(
                 appUpdate = it.appUpdate.copy(
                     phase = AppUpdatePhase.READY_TO_INSTALL,
                     canInstallUpdates = true,
-                    pendingInstallAfterPermission = false
+                    pendingInstallAfterPermission = false,
+                    errorMessage = null
                 )
             )
         }
-        launchInstallerOrError(file)
+        launchInstallerOrError(file, launcherContext)
+    }
+
+    fun retryAppUpdate(launcherContext: Context? = null) {
+        val state = uiState.value.appUpdate
+        val validFile = validatedDownloadedApk(state.downloadedFilePath, state.release?.sizeBytes ?: 0L)
+        when (
+            decideRetryAction(
+                hasValidCachedApk = validFile != null,
+                hasRelease = state.release != null,
+                releaseAssetMissing = lastDownloadMissingAsset
+            )
+        ) {
+            RetryUpdateAction.INSTALL_CACHED -> installDownloadedUpdate(launcherContext)
+            RetryUpdateAction.REDOWNLOAD_RELEASE -> startAppUpdateDownload(launcherContext)
+            RetryUpdateAction.RECHECK_UPDATES -> checkForAppUpdate(userInitiated = true)
+        }
+    }
+
+    fun openReleaseInBrowser(launcherContext: Context? = null) {
+        appUpdateManager.openReleaseInBrowser(uiState.value.appUpdate.release, launcherContext)
+    }
+
+    private fun validatedDownloadedApk(path: String?, expectedSizeBytes: Long): File? {
+        val file = path?.let(::File)?.takeIf { it.exists() && it.length() > 0L } ?: return null
+        if (expectedSizeBytes > 0L && file.length() != expectedSizeBytes) return null
+        if (!hasZipMagicHeader(file)) return null
+        return file
     }
 
     fun onAppResumedForUpdate() {
@@ -737,7 +792,7 @@ internal class KissaSettingsCoordinator(
             }
             return
         }
-        val file = state.downloadedFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        val file = validatedDownloadedApk(state.downloadedFilePath, state.release?.sizeBytes ?: 0L)
         val shouldAutoInstall = state.pendingInstallAfterPermission
         uiState.update {
             it.copy(
@@ -750,7 +805,8 @@ internal class KissaSettingsCoordinator(
                     downloadedFilePath = file?.absolutePath,
                     downloadedBytes = file?.length() ?: 0L,
                     canInstallUpdates = true,
-                    pendingInstallAfterPermission = false
+                    pendingInstallAfterPermission = false,
+                    errorMessage = null
                 )
             )
         }
@@ -759,23 +815,55 @@ internal class KissaSettingsCoordinator(
         }
     }
 
-    private fun launchInstallerOrError(file: File) {
-        if (!appUpdateManager.launchInstaller(file)) {
+    private fun launchInstallerOrError(file: File, launcherContext: Context? = null) {
+        val outcome = appUpdateManager.launchInstallerWithReason(file, launcherContext)
+        if (outcome is InstallerLaunchOutcome.Failed) {
             uiState.update {
                 it.copy(
                     appUpdate = it.appUpdate.copy(
                         isSheetVisible = true,
                         phase = AppUpdatePhase.ERROR,
-                        errorMessage = "Couldn't open the installer on this phone."
+                        errorMessage = outcome.userMessage
                     )
                 )
             }
         }
     }
 
+    internal enum class RetryUpdateAction {
+        INSTALL_CACHED,
+        REDOWNLOAD_RELEASE,
+        RECHECK_UPDATES
+    }
+
     companion object {
         internal const val AUTO_UPDATE_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L
         internal const val AUTO_UPDATE_SNOOZE_MS = 24L * 60L * 60L * 1000L
+
+        internal fun decideRetryAction(
+            hasValidCachedApk: Boolean,
+            hasRelease: Boolean,
+            releaseAssetMissing: Boolean
+        ): RetryUpdateAction = when {
+            hasValidCachedApk -> RetryUpdateAction.INSTALL_CACHED
+            !hasRelease || releaseAssetMissing -> RetryUpdateAction.RECHECK_UPDATES
+            else -> RetryUpdateAction.REDOWNLOAD_RELEASE
+        }
+
+        internal fun phaseOnReopenSheet(
+            currentPhase: AppUpdatePhase,
+            hasValidCachedApk: Boolean,
+            hasRelease: Boolean,
+            canInstall: Boolean
+        ): AppUpdatePhase = when (currentPhase) {
+            AppUpdatePhase.DOWNLOADING -> AppUpdatePhase.DOWNLOADING
+            AppUpdatePhase.READY_TO_INSTALL, AppUpdatePhase.PERMISSION_REQUIRED, AppUpdatePhase.ERROR -> when {
+                hasValidCachedApk -> if (canInstall) AppUpdatePhase.READY_TO_INSTALL else AppUpdatePhase.PERMISSION_REQUIRED
+                hasRelease -> AppUpdatePhase.AVAILABLE
+                else -> AppUpdatePhase.IDLE
+            }
+            else -> currentPhase
+        }
 
         internal fun isBusyInDeckOrReader(snap: KissaUiState): Boolean =
             snap.showWelcomeOnboarding ||

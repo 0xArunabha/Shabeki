@@ -5,6 +5,8 @@ import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.TasteGroup
+import com.kissa.player.data.model.TasteInterest
 import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.ArchiveBooksProvider
@@ -22,6 +24,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -331,5 +334,134 @@ class HotChartsProviderTest {
         assertEquals("Archive.org", restored.sourceName)
         assertTrue(restored.totalDurationMs > 0L)
         assertEquals("Reader Name", restored.narrator)
+    }
+
+    @Test
+    fun tasteInterestIncludesPopAndExpandedMusicGenres() {
+        val musicTastes = TasteInterest.byGroup(TasteGroup.MUSIC)
+        val ids = musicTastes.map { it.id }.toSet()
+        assertTrue("m_pop" in ids)
+        assertEquals("Pop", TasteInterest.MUSIC_POP.label)
+        assertTrue("m_hiphop" in ids)
+        assertTrue("m_electronic" in ids)
+        assertTrue("m_folk" in ids)
+        assertTrue("m_blues" in ids)
+        assertTrue("m_metal" in ids)
+        assertTrue("m_bollywood" in ids)
+        assertTrue("m_kpop" in ids)
+        assertTrue("m_bn" in ids)
+        assertTrue("m_jazz" in ids)
+    }
+
+    @Test
+    fun loadTop50PlaylistsParsesChartsAndCachesAcrossRestarts() {
+        val cacheFile = tempFolder.newFile("top50_cache.json")
+        val itunesEntry = { idx: Int, title: String, artist: String ->
+            """
+            {
+              "im:name": {"label": "$title #$idx"},
+              "im:artist": {"label": "$artist"},
+              "im:collection": {"im:name": {"label": "Album $idx"}},
+              "im:image": [{"label": "https://example.com/${title}_170x170bb.jpg"}],
+              "id": {"attributes": {"im:id": "id_${title}_$idx"}}
+            }
+            """.trimIndent()
+        }
+        val itunesFeed = { prefix: String, artist: String ->
+            val entries = (1..5).joinToString(",") { i -> itunesEntry(i, prefix, artist) }
+            """{"feed":{"entry":[$entries]}}"""
+        }
+        val lbPayload = """
+            {
+              "payload": {
+                "recordings": [
+                  {"recording_name": "Global Anthem", "artist_name": "World Artist", "release_name": "Atlas"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val client = clientWithHandler { req ->
+            val url = req.url.toString()
+            when {
+                "api.listenbrainz.org" in url -> jsonResponse(req, 200, lbPayload)
+                "itunes.apple.com/in/" in url -> jsonResponse(req, 200, itunesFeed("IndiaSong", "Arijit Singh"))
+                "itunes.apple.com/us/rss/topsongs/limit=50/genre=14/" in url -> jsonResponse(req, 200, itunesFeed("PopHit", "Dua Lipa"))
+                "itunes.apple.com/us/" in url -> jsonResponse(req, 200, itunesFeed("USASong", "Taylor Swift"))
+                "itunes.apple.com/gb/" in url -> jsonResponse(req, 200, itunesFeed("UKSong", "Olivia Dean"))
+                "itunes.apple.com/jp/" in url -> jsonResponse(req, 200, itunesFeed("JPSong", "Kenshi Yonezu"))
+                else -> jsonResponse(req, 404, "{}")
+            }
+        }
+
+        val tastes = TastePreferences(selectedIds = setOf("m_pop", "m_bn"))
+        val provider = buildProvider(cacheFile, client)
+        val playlists = runBlocking { provider.loadTop50Playlists(tastes = tastes, forceRefresh = true) }
+
+        assertEquals(6, playlists.size)
+        assertEquals("top50_in", playlists.first().id)
+        val popPlaylist = playlists.first { it.id == "top50_pop" }
+        assertEquals(5, popPlaylist.tracks.size)
+        assertTrue(popPlaylist.tracks.first().mediaUri.startsWith("ytmsearch://resolve?q="))
+        assertTrue(popPlaylist.tracks.first().artworkUri?.contains("360x360bb") == true)
+
+        val offlineProvider = buildProvider(cacheFile, clientWithHandler { jsonResponse(it, 500, "{}") })
+        runBlocking { offlineProvider.warmFromDisk() }
+        val restored = offlineProvider.getCachedTop50Playlists(tastes)
+        assertEquals(6, restored.size)
+        assertEquals("India Top 50", restored.first().title)
+    }
+
+    @Test
+    fun loadHotMainstreamTailorsRecommendationsToPickedMusicTastes() {
+        val cacheFile = tempFolder.newFile("taste_mainstream_cache.json")
+        val ytmRenderer = { vid: String, title: String, artist: String ->
+            """
+            {
+              "musicResponsiveListItemRenderer": {
+                "playlistItemData": {"videoId": "$vid"},
+                "flexColumns": [
+                  {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "$title"}]}}},
+                  {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "$artist • Song • 3:20"}]}}}
+                ],
+                "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://example.com/$vid.jpg", "width": 544, "height": 544}]}}}
+              }
+            }
+            """.trimIndent()
+        }
+        val wrapYtm = { itemJson: String ->
+            """{"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[$itemJson]}}]}}}}]}}}"""
+        }
+
+        val ytmCalls = AtomicInteger(0)
+        val client = clientWithHandler { req ->
+            if ("youtubei/v1/search" in req.url.toString()) {
+                ytmCalls.incrementAndGet()
+                val buf = Buffer()
+                req.body?.writeTo(buf)
+                val body = buf.readUtf8().lowercase()
+                when {
+                    "pop" in body -> jsonResponse(req, 200, wrapYtm(ytmRenderer("vidPop1", "Midnight Neon Pop", "Pop Star")))
+                    "jazz" in body -> jsonResponse(req, 200, wrapYtm(ytmRenderer("vidJazz1", "Velvet Blue Note", "Miles Trio")))
+                    else -> jsonResponse(req, 200, wrapYtm(ytmRenderer("vidOther", "Other Track", "Other Artist")))
+                }
+            } else {
+                jsonResponse(req, 404, "{}")
+            }
+        }
+
+        val popAndJazz = TastePreferences(selectedIds = setOf("m_pop", "m_jazz"))
+        val rockOnly = TastePreferences(selectedIds = setOf("m_rock"))
+        val provider = buildProvider(cacheFile, client)
+
+        val shelf = runBlocking {
+            provider.loadHotMainstream(chipInterest = null, tastes = popAndJazz, forceRefresh = true)
+        }
+
+        assertEquals(2, ytmCalls.get())
+        assertEquals("For your taste", shelf.title)
+        assertEquals(listOf("Midnight Neon Pop", "Velvet Blue Note"), shelf.items.map { it.item.title })
+        assertNotNull(provider.getCachedMainstreamShelf("for_you", popAndJazz))
+        assertNull(provider.getCachedMainstreamShelf("for_you", rockOnly))
     }
 }

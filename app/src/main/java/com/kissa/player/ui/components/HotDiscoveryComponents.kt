@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.HotShelf
@@ -514,11 +515,12 @@ fun HotBooksShelf(
 }
 
 @Composable
-private fun HotShelfHeader(
+internal fun HotShelfHeader(
     title: String,
     sourceLine: String,
     canSeeAll: Boolean,
-    onSeeAll: () -> Unit
+    onSeeAll: () -> Unit,
+    icon: ImageVector = Icons.Rounded.LocalFireDepartment
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -540,7 +542,7 @@ private fun HotShelfHeader(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(19.dp)
@@ -999,85 +1001,16 @@ fun HotSeeAllSheet(
             ) {
                 items(trackItems, key = { "all_t_${it.rank}_${it.item.id}" }) { entry ->
                     val track = entry.item
-                    val isPlayingHere = track.id == activeTrackId
-                    val isResolving = track.id == resolvingHotTrackId
-                    Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .kissaTactilePress(pressedScale = 0.98f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPlayingHere) colors.surfaceContainerHigh else colors.surfaceContainerLow)
-                        .paperGrainBackground(alpha = 0.045f)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button) { onPlayTrack(track, trackQueue) }
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = entry.rank.toString().padStart(2, '0'),
-                        style = typo.monoBold,
-                        color = colors.outline,
-                        modifier = Modifier.width(24.dp)
+                    RankedHotTrackRow(
+                        rank = entry.rank,
+                        track = track,
+                        isPlayingHere = track.id == activeTrackId,
+                        isResolving = track.id == resolvingHotTrackId,
+                        resolveCoverResId = resolveCoverResId,
+                        onClick = { onPlayTrack(track, trackQueue) },
+                        onStartRadio = onStartRadio,
+                        onNotRecommended = onNotRecommended
                     )
-                    Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceContainerHigh)
-                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                        ) {
-                            TrackCoverImage(
-                                track = track,
-                                resolveCoverResId = resolveCoverResId,
-                                contentDescription = track.title,
-                                targetSizePx = 140
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stylizeScriptText(track.title),
-                                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    .forScript(track.title),
-                                color = if (isPlayingHere) colors.primary else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stylizeScriptText(track.artist.ifBlank { track.album }),
-                                style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isResolving) {
-                            CircularProgressIndicator(
-                                color = colors.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else if (isPlayingHere) {
-                            AnimatedEqualizerBars(
-                                isPlaying = true,
-                                color = colors.primary,
-                                barCount = 3,
-                                modifier = Modifier.size(width = 12.dp, height = 11.dp)
-                            )
-                        }
-                        if (onStartRadio != null || onNotRecommended != null) {
-                            KissaTrackOverflowMenu(
-                                isFavorite = false,
-                                onStartRadio = onStartRadio?.takeIf { !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK }?.let { fn ->
-                                    { fn(track) }
-                                },
-                                onNotRecommended = onNotRecommended?.takeIf { track.sourceType != SourceType.AUDIOBOOK }?.let { fn ->
-                                    { fn(track) }
-                                }
-                            )
-                        }
-                    }
                 }
 
                 items(bookItems, key = { "all_b_${it.rank}_${it.item.id}" }) { entry ->
@@ -1763,6 +1696,107 @@ fun SearchTypingSuggestionRow(
                     modifier = Modifier.size(15.dp)
                 )
             }
+        }
+    }
+}
+
+/**
+ * Numbered ranked track row shared by the Hot "See all" sheet and the Top 50 Chart playlist sheet.
+ */
+@Composable
+internal fun RankedHotTrackRow(
+    rank: Int,
+    track: Track,
+    isPlayingHere: Boolean,
+    isResolving: Boolean,
+    resolveCoverResId: (String?) -> Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onNotRecommended: ((Track) -> Unit)? = null
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .kissaTactilePress(pressedScale = 0.98f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isPlayingHere) colors.surfaceContainerHigh else colors.surfaceContainerLow)
+            .paperGrainBackground(alpha = 0.045f)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = rank.toString().padStart(2, '0'),
+            style = typo.monoBold,
+            color = if (rank <= 3) colors.primary else colors.outline,
+            modifier = Modifier.width(24.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainerHigh)
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+        ) {
+            TrackCoverImage(
+                track = track,
+                resolveCoverResId = resolveCoverResId,
+                contentDescription = track.title,
+                targetSizePx = 140
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stylizeScriptText(track.title),
+                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    .forScript(track.title),
+                color = if (isPlayingHere) colors.primary else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stylizeScriptText(track.artist.ifBlank { track.album }),
+                style = typo.body.copy(fontSize = 12.sp).forScript(track.artist),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (isResolving) {
+            CircularProgressIndicator(
+                color = colors.primary,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp)
+            )
+        } else if (isPlayingHere) {
+            AnimatedEqualizerBars(
+                isPlaying = true,
+                color = colors.primary,
+                barCount = 3,
+                modifier = Modifier.size(width = 12.dp, height = 11.dp)
+            )
+        }
+        if (onPlayNext != null || onAddToQueue != null || onStartRadio != null || onNotRecommended != null) {
+            KissaTrackOverflowMenu(
+                isFavorite = false,
+                onPlayNext = onPlayNext?.let { fn -> { fn(track) } },
+                onAddToQueue = onAddToQueue?.let { fn -> { fn(track) } },
+                onStartRadio = onStartRadio?.takeIf { !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK }?.let { fn ->
+                    { fn(track) }
+                },
+                onNotRecommended = onNotRecommended?.takeIf { track.sourceType != SourceType.AUDIOBOOK }?.let { fn ->
+                    { fn(track) }
+                }
+            )
         }
     }
 }

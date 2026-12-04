@@ -67,6 +67,7 @@ class KissaPlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val ytmTrackMeta = ConcurrentHashMap<String, Pair<String, String>>()
+    private val ytmSearchResolved = ConcurrentHashMap<String, Track>()
     private val offlineKeyByMediaUri = ConcurrentHashMap<String, String>()
     private var mediaSession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
@@ -126,6 +127,28 @@ class KissaPlaybackService : MediaLibraryService() {
                             .build()
                     } else {
                         throw IOException("YouTube Music stream blocked or unavailable ($videoId)")
+                    }
+                }
+                "ytmsearch" -> {
+                    val matched = runBlocking { resolveYtmSearchTrack(appContainer, uri) }
+                        ?: throw IOException("Couldn't match chart track on YouTube Music")
+                    val vid = matched.ytmVideoId
+                        ?: throw IOException("Missing YouTube Music video id for '${matched.title}'")
+                    ytmTrackMeta[vid] = matched.title to matched.artist
+                    val cachedFile = runBlocking { appContainer.ytmCacheManager.getCachedFile(vid) }
+                    if (cachedFile != null) {
+                        return@Factory dataSpec.buildUpon()
+                            .setUri(Uri.fromFile(cachedFile))
+                            .build()
+                    }
+                    val resolved = runBlocking { appContainer.ytmProvider.resolveStream(matched) }
+                    if (resolved != null) {
+                        dataSpec.buildUpon()
+                            .setUri(Uri.parse(resolved.url))
+                            .setHttpRequestHeaders(mapOf("User-Agent" to resolved.userAgent))
+                            .build()
+                    } else {
+                        throw IOException("YouTube Music stream unavailable for '${matched.title}'")
                     }
                 }
                 "rpradio" -> {
@@ -673,30 +696,56 @@ class KissaPlaybackService : MediaLibraryService() {
         }
     }
 
+    private suspend fun resolveYtmSearchTrack(
+        appContainer: com.kissa.player.AppContainer,
+        uri: Uri
+    ): Track? {
+        val query = uri.getQueryParameter("q")?.trim().orEmpty()
+        if (query.isBlank()) return null
+        ytmSearchResolved[query]?.let { return it }
+        val found = runCatching { appContainer.ytmProvider.search(query).firstOrNull() }.getOrNull()
+        if (found != null) {
+            ytmSearchResolved[query] = found
+        }
+        return found
+    }
+
     private fun preloadNextTrackIfNeeded(appContainer: com.kissa.player.AppContainer) {
         val nextIdx = player.nextMediaItemIndex
         if (nextIdx == C.INDEX_UNSET || nextIdx !in 0 until player.mediaItemCount) return
         val nextItem = player.getMediaItemAt(nextIdx)
         val uri = nextItem.localConfiguration?.uri ?: return
-        if (uri.scheme == "ytm") {
-            val vid = uri.host ?: uri.schemeSpecificPart.trimStart('/')
-            if (vid.isBlank()) return
-            serviceScope.launch(Dispatchers.IO) {
-                if (appContainer.ytmCacheManager.getCachedFile(vid) == null) {
-                    val meta = ytmTrackMeta[vid]
-                    val stub = Track(
-                        id = "ytm_$vid",
-                        title = meta?.first.orEmpty(),
-                        artist = meta?.second.orEmpty(),
-                        album = "",
-                        catalogNumber = "",
-                        sideCode = "",
-                        durationMs = 0L,
-                        sourceType = SourceType.YTM,
-                        mediaUri = uri.toString(),
-                        ytmVideoId = vid
-                    )
-                    appContainer.ytmProvider.resolveStream(stub)
+        when (uri.scheme) {
+            "ytm" -> {
+                val vid = uri.host ?: uri.schemeSpecificPart.trimStart('/')
+                if (vid.isBlank()) return
+                serviceScope.launch(Dispatchers.IO) {
+                    if (appContainer.ytmCacheManager.getCachedFile(vid) == null) {
+                        val meta = ytmTrackMeta[vid]
+                        val stub = Track(
+                            id = "ytm_$vid",
+                            title = meta?.first.orEmpty(),
+                            artist = meta?.second.orEmpty(),
+                            album = "",
+                            catalogNumber = "",
+                            sideCode = "",
+                            durationMs = 0L,
+                            sourceType = SourceType.YTM,
+                            mediaUri = uri.toString(),
+                            ytmVideoId = vid
+                        )
+                        appContainer.ytmProvider.resolveStream(stub)
+                    }
+                }
+            }
+            "ytmsearch" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    val matched = resolveYtmSearchTrack(appContainer, uri) ?: return@launch
+                    val vid = matched.ytmVideoId ?: return@launch
+                    ytmTrackMeta[vid] = matched.title to matched.artist
+                    if (appContainer.ytmCacheManager.getCachedFile(vid) == null) {
+                        appContainer.ytmProvider.resolveStream(matched)
+                    }
                 }
             }
         }

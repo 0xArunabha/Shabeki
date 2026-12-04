@@ -58,10 +58,12 @@ import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.HotMusicShelf
 import com.kissa.player.ui.components.TasteFilterStrip
+import com.kissa.player.ui.components.Top50ChartsShelf
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.paperGrainBackground
+import com.kissa.player.ui.components.leatherBindingBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -110,7 +112,8 @@ fun LoungeScreen(
     onSelectMusicTasteChip: (String) -> Unit = {},
     onEditInterests: () -> Unit = {},
     onPlayHotTrack: (Track, List<Track>) -> Unit = { track, list -> onPlayTrack(track, list) },
-    onOpenHotSeeAll: (String) -> Unit = {}
+    onOpenHotSeeAll: (String) -> Unit = {},
+    onOpenTopChartPlaylist: (String) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -211,6 +214,17 @@ fun LoungeScreen(
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+            )
+        }
+
+        // 3b. Top 50 Chart Playlists (World, India, Pop, USA, UK, Japan)
+        item(key = "lounge_top50_charts") {
+            Top50ChartsShelf(
+                playlists = hotCatalog.topChartsPlaylists,
+                isLoading = hotCatalog.isLoadingTopCharts,
+                activeTrackId = playback.currentTrack?.id,
+                resolveCoverResId = resolveCoverResId,
+                onOpenPlaylist = { playlist -> onOpenTopChartPlaylist(playlist.id) }
             )
         }
 
@@ -564,7 +578,7 @@ private fun LoungeHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .heightIn(min = 180.dp)
+            .heightIn(min = 184.dp)
             .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
             .clip(cardShape)
             .background(
@@ -572,14 +586,18 @@ private fun LoungeHeroCard(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
             )
-            .paperGrainBackground(alpha = 0.085f, forceDarkContrast = true)
+            .leatherBindingBackground(
+                cornerRadius = 18.dp,
+                stitchColor = colors.heroInk,
+                grainStrength = 1.05f
+            )
             .border(
-                1.dp,
-                colors.heroInk.copy(alpha = 0.14f),
+                1.2.dp,
+                Color.Black.copy(alpha = 0.42f),
                 cardShape
             )
             .clickable(role = Role.Button, onClick = onCardClick)
-            .padding(18.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(

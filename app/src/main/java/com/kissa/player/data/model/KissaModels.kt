@@ -626,12 +626,20 @@ enum class TasteInterest(
     val prefersIndia: Boolean = false
 ) {
     MUSIC_LOFI("m_lofi", TasteGroup.MUSIC, "Lo-fi", false, musicQuerySeed = "lofi chill beats"),
+    MUSIC_POP("m_pop", TasteGroup.MUSIC, "Pop", false, musicQuerySeed = "pop hits essential charts"),
     MUSIC_JAZZ("m_jazz", TasteGroup.MUSIC, "Jazz", false, musicQuerySeed = "bill evans modal jazz trio"),
     MUSIC_INDIE("m_indie", TasteGroup.MUSIC, "Indie", false, musicQuerySeed = "indie acoustic live sessions"),
     MUSIC_ROCK("m_rock", TasteGroup.MUSIC, "Rock", false, musicQuerySeed = "classic rock album cuts"),
+    MUSIC_HIPHOP("m_hiphop", TasteGroup.MUSIC, "Hip-Hop", false, musicQuerySeed = "hip hop rap essentials"),
+    MUSIC_ELECTRONIC("m_electronic", TasteGroup.MUSIC, "Electronic", false, musicQuerySeed = "electronic dance house synth"),
     MUSIC_SOUL("m_soul", TasteGroup.MUSIC, "Soul / R&B", false, musicQuerySeed = "neo soul r&b sessions"),
     MUSIC_AMBIENT("m_ambient", TasteGroup.MUSIC, "Ambient", false, musicQuerySeed = "ambient electronic instrumental"),
     MUSIC_CLASSICAL("m_classical", TasteGroup.MUSIC, "Classical", false, musicQuerySeed = "classical orchestra piano strings"),
+    MUSIC_FOLK("m_folk", TasteGroup.MUSIC, "Folk & Acoustic", false, musicQuerySeed = "acoustic folk singer songwriter"),
+    MUSIC_BLUES("m_blues", TasteGroup.MUSIC, "Blues", false, musicQuerySeed = "electric acoustic blues classics"),
+    MUSIC_METAL("m_metal", TasteGroup.MUSIC, "Metal", false, musicQuerySeed = "classic progressive metal"),
+    MUSIC_BOLLYWOOD("m_bollywood", TasteGroup.MUSIC, "Bollywood", false, musicQuerySeed = "bollywood hindi hits essentials", prefersIndia = true),
+    MUSIC_KPOP("m_kpop", TasteGroup.MUSIC, "K-Pop", false, musicQuerySeed = "k-pop hits essentials"),
     MUSIC_BENGALI("m_bn", TasteGroup.MUSIC, "বাংলা গান", true, musicQuerySeed = "bengali modern rabindra sangeet", prefersIndia = true),
     MUSIC_OLD_HINDI("m_hindi", TasteGroup.MUSIC, "Old Hindi", false, musicQuerySeed = "kishore kumar lata mangeshkar classics", prefersIndia = true),
     MUSIC_GHAZAL("m_ghazal", TasteGroup.MUSIC, "Ghazal", false, musicQuerySeed = "jagjit singh ghazal classics", prefersIndia = true),
@@ -693,13 +701,27 @@ data class HotShelf<T>(
 )
 
 @Immutable
+data class TopChartPlaylist(
+    val id: String,
+    val regionCode: String,
+    val title: String,
+    val subtitle: String,
+    val sourceLine: String,
+    val tracks: List<Track> = emptyList(),
+    val accentHex: Long,
+    val secondaryHex: Long
+)
+
+@Immutable
 data class HotCatalogState(
     val activeMusicChipId: String = "for_you",
     val activeBookChipId: String = "for_you",
+    val topChartsPlaylists: List<TopChartPlaylist> = emptyList(),
+    val isLoadingTopCharts: Boolean = false,
     val musicMainstream: HotShelf<Track> = HotShelf(
         key = "hot_music",
-        title = "Hot right now",
-        sourceLine = "Most played this week · via ListenBrainz"
+        title = "For your taste",
+        sourceLine = "Picked around your music genres"
     ),
     val musicRadio: HotShelf<Track> = HotShelf(
         key = "hot_radio",
