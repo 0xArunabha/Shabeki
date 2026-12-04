@@ -77,8 +77,7 @@ object EpubTextParser {
         }
 
         val opfDoc = runCatching {
-            newSecureDocumentBuilderFactory(namespaceAware = true)
-                .newDocumentBuilder()
+            newSecureXmlDocumentBuilder(namespaceAware = true, disallowDoctype = false)
                 .parse(ByteArrayInputStream(opfBytes))
         }.getOrNull() ?: return ParsedBookContent(fallbackTitle, null, emptyList())
 
@@ -610,14 +609,10 @@ object EpubTextParser {
         return images.entries.firstOrNull { (k, _) -> k.substringAfterLast('/') == fileName }?.value
     }
 
-    private fun newSecureDocumentBuilderFactory(namespaceAware: Boolean): DocumentBuilderFactory =
-        newSecureXmlDocumentBuilderFactory(namespaceAware = namespaceAware, disallowDoctype = false)
-
     private fun findOpfPath(entries: Map<String, ByteArray>): String? {
         val container = entries["meta-inf/container.xml"] ?: return null
         val doc = runCatching {
-            newSecureXmlDocumentBuilderFactory(namespaceAware = false, disallowDoctype = true)
-                .newDocumentBuilder()
+            newSecureXmlDocumentBuilder(namespaceAware = false, disallowDoctype = true)
                 .parse(ByteArrayInputStream(container))
         }.getOrNull() ?: return null
         val rootfiles = doc.getElementsByTagName("rootfile")
@@ -630,8 +625,7 @@ object EpubTextParser {
 
     private fun parseNcxTitles(ncxBytes: ByteArray, opfDir: String): Map<String, String> {
         val doc = runCatching {
-            newSecureDocumentBuilderFactory(namespaceAware = true)
-                .newDocumentBuilder()
+            newSecureXmlDocumentBuilder(namespaceAware = true, disallowDoctype = false)
                 .parse(ByteArrayInputStream(ncxBytes))
         }.getOrNull() ?: return emptyMap()
 
@@ -954,13 +948,23 @@ object EpubTextParser {
     }.getOrDefault(raw)
 }
 
-internal fun newSecureXmlDocumentBuilderFactory(
+internal fun newSecureXmlDocumentBuilder(
     namespaceAware: Boolean = true,
     disallowDoctype: Boolean = false
-): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
+): javax.xml.parsers.DocumentBuilder =
+    newSecureXmlDocumentBuilderFactory(namespaceAware, disallowDoctype).newDocumentBuilder().apply {
+        setEntityResolver { _, _ -> org.xml.sax.InputSource(java.io.StringReader("")) }
+    }
+
+internal fun newSecureXmlDocumentBuilderFactory(
+    namespaceAware: Boolean = true,
+    disallowDoctype: Boolean = false,
+    baseFactory: DocumentBuilderFactory = DocumentBuilderFactory.newInstance()
+): DocumentBuilderFactory = baseFactory.apply {
     isNamespaceAware = namespaceAware
-    isXIncludeAware = false
-    isExpandEntityReferences = false
+    // Android's libcore DocumentBuilderFactory throws UnsupportedOperationException on setXIncludeAware.
+    runCatching { isXIncludeAware = false }
+    runCatching { isExpandEntityReferences = false }
     runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
     runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
     runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }

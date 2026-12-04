@@ -97,12 +97,16 @@ class BookCacheManager(
     fun isBookDownloadedOffline(book: BookItem): Boolean {
         val local = book.localFilePath?.let(::File)
         if (local != null && local.exists()) {
-            val valid = if (local.isDirectory) (local.listFiles()?.isNotEmpty() == true) else (local.length() > 0L)
+            val valid = if (local.isDirectory) {
+                local.listFiles()?.isNotEmpty() == true
+            } else {
+                local.length() > 0L && (!local.extension.equals("epub", true) || hasZipMagicHeader(local))
+            }
             if (valid) return true
         }
         return if (book.mediaType == BookMediaType.EBOOK) {
             val f = getCachedEbookFile(book.id, book.sourceFormat)
-            f.exists() && f.length() > 0L
+            f.exists() && f.length() > 0L && (!f.extension.equals("epub", true) || hasZipMagicHeader(f))
         } else {
             val dir = File(booksDir, safeFileKey(book.id))
             dir.exists() && (dir.listFiles()?.isNotEmpty() == true)
@@ -110,11 +114,18 @@ class BookCacheManager(
     }
 
     suspend fun cacheEbookIfNeeded(book: BookItem): File? = withContext(Dispatchers.IO) {
-        val existingLocal = book.localFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        val existingLocal = book.localFilePath?.let(::File)?.takeIf {
+            it.exists() && it.length() > 0L && (!it.extension.equals("epub", true) || hasZipMagicHeader(it))
+        }
         if (existingLocal != null) return@withContext existingLocal
 
         val cached = getCachedEbookFile(book.id, book.sourceFormat)
-        if (cached.exists() && cached.length() > 0L) return@withContext cached
+        if (cached.exists() && cached.length() > 0L) {
+            if (!cached.extension.equals("epub", true) || hasZipMagicHeader(cached)) {
+                return@withContext cached
+            }
+            runCatching { cached.delete() }
+        }
 
         val url = book.downloadUrl ?: return@withContext null
         downloadToFile(book.id, url, cached)
@@ -169,14 +180,7 @@ class BookCacheManager(
         val file = cacheEbookIfNeeded(book)
             ?: error("Unable to open book file.")
         file.setLastModified(System.currentTimeMillis())
-        val isZipEpub = FileInputStream(file).use { inp ->
-            val hdr = ByteArray(4)
-            inp.read(hdr) >= 4 &&
-                hdr[0] == 0x50.toByte() &&
-                hdr[1] == 0x4B.toByte() &&
-                hdr[2] == 0x03.toByte() &&
-                hdr[3] == 0x04.toByte()
-        }
+        val isZipEpub = hasZipMagicHeader(file)
         return@withContext if (isZipEpub || book.sourceFormat.equals("EPUB", true) || file.extension.equals("epub", true)) {
             FileInputStream(file).use { inp ->
                 EpubTextParser.parseEpub(inp, book.title, extractor)
@@ -395,6 +399,10 @@ class BookCacheManager(
                     inp.copyTo(out)
                 }
             }
+        }
+        if (dest.extension.equals("epub", ignoreCase = true) && !hasZipMagicHeader(tmp)) {
+            runCatching { tmp.delete() }
+            error("Server did not return a valid EPUB package.")
         }
         if (dest.exists()) dest.delete()
         if (!tmp.renameTo(dest)) {

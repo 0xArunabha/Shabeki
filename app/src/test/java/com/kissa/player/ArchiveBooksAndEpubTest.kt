@@ -3,6 +3,7 @@ package com.kissa.player
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.EpubTextParser
+import com.kissa.player.data.source.newSecureXmlDocumentBuilderFactory
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -12,6 +13,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.parsers.DocumentBuilderFactory
 
 class ArchiveBooksAndEpubTest {
 
@@ -250,5 +253,120 @@ class ArchiveBooksAndEpubTest {
         assertEquals("Part 01", merged[0].title)
         assertEquals("Part 10", merged[9].title)
         assertEquals(30, merged[0].bodyParagraphs.size)
+    }
+
+    @Test
+    fun xmlBuilderFactoryToleratesUnsupportedXIncludeLikeAndroidLibcore() {
+        val delegate = DocumentBuilderFactory.newInstance()
+        val androidLikeFactory = object : DocumentBuilderFactory() {
+            override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+            override fun setNamespaceAware(awareness: Boolean) {
+                super.setNamespaceAware(awareness)
+                delegate.isNamespaceAware = awareness
+            }
+            override fun isNamespaceAware(): Boolean = delegate.isNamespaceAware
+            override fun setAttribute(name: String?, value: Any?) = delegate.setAttribute(name, value)
+            override fun getAttribute(name: String?): Any? = delegate.getAttribute(name)
+            override fun setFeature(name: String?, value: Boolean) = delegate.setFeature(name, value)
+            override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            override fun setXIncludeAware(state: Boolean) {
+                throw UnsupportedOperationException("This parser does not support specification \"Unknown\" version \"0.0\"")
+            }
+            override fun setExpandEntityReferences(expandEntityRef: Boolean) {
+                throw UnsupportedOperationException("Unsupported on Android XML factory")
+            }
+        }
+
+        val configured = newSecureXmlDocumentBuilderFactory(
+            namespaceAware = true,
+            disallowDoctype = false,
+            baseFactory = androidLikeFactory
+        )
+        assertTrue(configured.isNamespaceAware)
+        val doc = configured.newDocumentBuilder().parse(
+            ByteArrayInputStream("""<package xmlns="http://www.idpf.org/2007/opf"><metadata/></package>""".toByteArray())
+        )
+        assertEquals("package", doc.documentElement.localName)
+    }
+
+    @Test
+    fun epub3SubdirectoryOpfAndXhtmlSpineExtractCleanly() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zip ->
+            val entries = listOf(
+                "mimetype" to "application/epub+zip",
+                "META-INF/container.xml" to """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                      <rootfiles>
+                        <rootfile full-path="epub/content.opf" media-type="application/oebps-package+xml"/>
+                      </rootfiles>
+                    </container>
+                """.trimIndent(),
+                "epub/content.opf" to """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+                      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Dracula</dc:title>
+                        <dc:creator>Bram Stoker</dc:creator>
+                      </metadata>
+                      <manifest>
+                        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+                        <item id="nav" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                        <item id="chapter-1.xhtml" href="text/chapter-1.xhtml" media-type="application/xhtml+xml"/>
+                        <item id="chapter-2.xhtml" href="text/chapter-2.xhtml" media-type="application/xhtml+xml"/>
+                      </manifest>
+                      <spine toc="ncx">
+                        <itemref idref="chapter-1.xhtml"/>
+                        <itemref idref="chapter-2.xhtml"/>
+                      </spine>
+                    </package>
+                """.trimIndent(),
+                "epub/toc.ncx" to """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+                      <navMap>
+                        <navPoint id="np1"><navLabel><text>I</text></navLabel><content src="text/chapter-1.xhtml"/></navPoint>
+                        <navPoint id="np2"><navLabel><text>II</text></navLabel><content src="text/chapter-2.xhtml"/></navPoint>
+                      </navMap>
+                    </ncx>
+                """.trimIndent(),
+                "epub/toc.xhtml" to """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <html xmlns="http://www.w3.org/1999/xhtml"><body><nav><ol>
+                      <li><a href="text/chapter-1.xhtml">I</a></li>
+                      <li><a href="text/chapter-2.xhtml">II</a></li>
+                    </ol></nav></body></html>
+                """.trimIndent(),
+                "epub/text/chapter-1.xhtml" to """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <html xmlns="http://www.w3.org/1999/xhtml"><body>
+                    <section><h2>Chapter I</h2>
+                    <p>3 May. Bistritz.—Left Munich at 8:35 P.M., on 1st May, arriving at Vienna early next morning.</p>
+                    </section></body></html>
+                """.trimIndent(),
+                "epub/text/chapter-2.xhtml" to """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <html xmlns="http://www.w3.org/1999/xhtml"><body>
+                    <section><h2>Chapter II</h2>
+                    <p>5 May.—I must have been asleep, for certainly if I had been fully awake I must have noticed.</p>
+                    </section></body></html>
+                """.trimIndent()
+            )
+            entries.forEach { (name, body) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(body.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+
+        val parsed = EpubTextParser.parseEpub(ByteArrayInputStream(baos.toByteArray()))
+        assertEquals("Dracula", parsed.title)
+        assertEquals("Bram Stoker", parsed.author)
+        assertEquals(2, parsed.chapters.size)
+        assertEquals("I", parsed.chapters[0].title)
+        assertTrue(parsed.chapters[0].bodyParagraphs.any { it.contains("Bistritz.") })
+        assertEquals("II", parsed.chapters[1].title)
+        assertTrue(parsed.chapters[1].bodyParagraphs.any { it.contains("5 May.") })
     }
 }

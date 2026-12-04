@@ -106,7 +106,7 @@ class AppUpdateManager(
         val file = File(updatesDir, sanitizeApkFileName(versionName))
         if (!file.exists() || file.length() <= 0L) return null
         if (expectedSizeBytes > 0L && file.length() != expectedSizeBytes) return null
-        if (!hasApkZipHeader(file)) {
+        if (!hasZipMagicHeader(file)) {
             runCatching { file.delete() }
             return null
         }
@@ -270,7 +270,7 @@ class AppUpdateManager(
             val targetFile = File(updatesDir, safeName)
             if (targetFile.exists() && targetFile.length() > 0L &&
                 (release.sizeBytes <= 0L || targetFile.length() == release.sizeBytes) &&
-                hasApkZipHeader(targetFile)
+                hasZipMagicHeader(targetFile)
             ) {
                 onProgress(targetFile.length(), targetFile.length())
                 return@withContext Result.success(targetFile)
@@ -340,7 +340,7 @@ class AppUpdateManager(
                         )
                     }
 
-                    if (!hasApkZipHeader(partFile)) {
+                    if (!hasZipMagicHeader(partFile)) {
                         runCatching { partFile.delete() }
                         return@withContext Result.failure(
                             IOException("Downloaded package is invalid or incomplete. Please try again.")
@@ -362,20 +362,6 @@ class AppUpdateManager(
                 runCatching { partFile.delete() }
                 Result.failure(IOException("Couldn't finish the download. Check your connection and try again."))
             }
-        }
-
-        internal fun hasApkZipHeader(file: File): Boolean {
-            if (!file.exists() || file.length() < 4L) return false
-            return runCatching {
-                file.inputStream().use { input ->
-                    val magic = ByteArray(4)
-                    input.read(magic) == 4 &&
-                        magic[0] == 0x50.toByte() &&
-                        magic[1] == 0x4B.toByte() &&
-                        magic[2] == 0x03.toByte() &&
-                        magic[3] == 0x04.toByte()
-                }
-            }.getOrDefault(false)
         }
 
         fun parseReleasesArrayJson(
@@ -551,4 +537,18 @@ class AppUpdateManager(
             return "shabeki-$safe.apk"
         }
     }
+}
+
+internal fun hasZipMagicHeader(file: File): Boolean {
+    if (!file.exists() || file.length() < 4L) return false
+    return runCatching {
+        file.inputStream().use { input ->
+            val magic = ByteArray(4)
+            input.read(magic) == 4 &&
+                magic[0] == 0x50.toByte() &&
+                magic[1] == 0x4B.toByte() &&
+                magic[2] == 0x03.toByte() &&
+                magic[3] == 0x04.toByte()
+        }
+    }.getOrDefault(false)
 }
