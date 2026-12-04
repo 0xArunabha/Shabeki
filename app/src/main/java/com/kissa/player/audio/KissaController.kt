@@ -213,6 +213,43 @@ class KissaController(
         applyQueueMutation(res.queue, res.currentIndex)
     }
 
+    /**
+     * Appends [tracks] to the end of the active queue cleanly without interrupting playback.
+     */
+    fun appendTracksToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        if (activeQueue.isEmpty()) {
+            playQueue(tracks, 0)
+            return
+        }
+        val existingIds = activeQueue.mapTo(HashSet()) { it.id }
+        val fresh = tracks.filter { it.id !in existingIds }
+        if (fresh.isEmpty()) return
+        val newQueue = activeQueue + fresh
+        activeQueue = newQueue
+        _snapshot.update { it.copy(queue = newQueue) }
+        val controller = mediaController ?: return
+        val remainingSpace = (100 - controller.mediaItemCount).coerceAtLeast(0)
+        if (remainingSpace > 0) {
+            controller.addMediaItems(fresh.take(remainingSpace).map(::trackToMediaItem))
+        }
+    }
+
+    /**
+     * Removes any upcoming queue occurrences matching [trackIds] while keeping the active track intact.
+     */
+    fun removeTrackIdsFromUpcomingQueue(trackIds: Set<String>) {
+        if (trackIds.isEmpty() || activeQueue.isEmpty()) return
+        val curId = _snapshot.value.currentTrack?.id
+        val curIdx = activeQueue.indexOfFirst { it.id == curId }.coerceAtLeast(0)
+        val filtered = activeQueue.filterIndexed { idx, t ->
+            idx <= curIdx || (t.id !in trackIds && (t.ytmVideoId == null || "ytm_${t.ytmVideoId}" !in trackIds))
+        }
+        if (filtered.size != activeQueue.size) {
+            applyQueueMutation(filtered, curIdx)
+        }
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         if (activeQueue.isEmpty()) return
         val curId = _snapshot.value.currentTrack?.id

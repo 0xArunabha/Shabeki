@@ -3,7 +3,9 @@ package com.kissa.player.ui
 import com.kissa.player.data.KissaRepository
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookProgress
+import com.kissa.player.data.model.HotShelf
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.RankedHotItem
 import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.TasteGroup
@@ -11,20 +13,26 @@ import com.kissa.player.data.model.TasteInterest
 import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.HotChartsProvider
+import com.kissa.player.data.source.RecommendationEngine
+import com.kissa.player.data.source.RecommendationEngine.toRankedShelf
 import com.kissa.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 /**
- * Coordinates Taste Picker customization, offline "Your own hot", and all 6 live "Hot"
- * shelves shared between Listening Home, Reading Home, and Pre-Typing Search.
+ * Coordinates Taste Picker customization, offline "Your own hot", on-device Mochy-style
+ * personalized rows (Quick picks, Because you like, More like, Forgotten favorites, Genres,
+ * New from your artists), and live "Hot" shelves across Home and Search.
  */
 internal class KissaDiscoveryCoordinator(
     private val scope: CoroutineScope,
@@ -42,9 +50,11 @@ internal class KissaDiscoveryCoordinator(
     private var hotHiResJob: Job? = null
     private var hotEbooksJob: Job? = null
     private var hotAudiobooksJob: Job? = null
+    private var personalRecsJob: Job? = null
     private var resolveHotJob: Job? = null
     private var initialized = false
     private var lastAppliedPreferences: TastePreferences? = null
+    private var lastRecRefreshAtMs: Long = 0L
 
     fun initialize() {
         scope.launch {
@@ -56,6 +66,7 @@ internal class KissaDiscoveryCoordinator(
             initialized = true
             updatePersonalHot()
             refreshAllHotCharts(forceRefresh = false)
+            refreshPersonalizedRecommendations(forceRefresh = true)
         }
     }
 
@@ -65,6 +76,7 @@ internal class KissaDiscoveryCoordinator(
         applyTastePreferencesInternal(prefs)
         if (refreshRemote) {
             refreshAllHotCharts(forceRefresh = false)
+            refreshPersonalizedRecommendations(forceRefresh = true)
         }
     }
 
@@ -95,24 +107,335 @@ internal class KissaDiscoveryCoordinator(
 
     fun updatePersonalHot() {
         val state = uiState.value
+        val profile = currentTasteProfile(state)
         val knownTracks = (state.allTracks + state.radioStations + state.hotCatalog.musicRadio.items.map { it.item })
             .distinctBy { it.id }
         val personalTracks = HotChartsProvider.computePersonalHotTracks(
             logs = listeningLogs.value,
-            knownTracks = knownTracks
+            knownTracks = knownTracks,
+            notRecommendedIds = profile.excludedTrackIds,
+            mutedArtists = profile.mutedArtists
         )
         val personalBooks = HotChartsProvider.computePersonalHotBooks(
             savedBooks = savedBooks.value,
             progressMap = bookProgressMap.value
         )
-        uiState.update {
-            it.copy(
-                hotCatalog = it.hotCatalog.copy(
+        uiState.update { cur ->
+            val cat = cur.hotCatalog
+            cur.copy(
+                hotCatalog = cat.copy(
                     musicPersonal = personalTracks,
-                    booksPersonal = personalBooks
+                    booksPersonal = personalBooks,
+                    musicMainstream = filterShelf(cat.musicMainstream, profile),
+                    musicRadio = filterShelf(cat.musicRadio, profile),
+                    musicHiRes = filterShelf(cat.musicHiRes, profile),
+                    musicQuickPicks = filterShelf(cat.musicQuickPicks, profile),
+                    musicForgotten = filterShelf(cat.musicForgotten, profile),
+                    musicRecommendationShelves = cat.musicRecommendationShelves
+                        .map { filterShelf(it, profile) }
+                        .filter { it.isLoading || it.items.isNotEmpty() }
                 )
             )
         }
+    }
+
+    /**
+     * Generates Mochy-style personalized Home shelves:
+     * Quick picks, Forgotten favorites, Because you like <song>, More like <artist>,
+     * New from your artists, matched Genres, and global Home shelves.
+     */
+    fun refreshPersonalizedRecommendations(forceRefresh: Boolean = false) {
+        val nowMs = System.currentTimeMillis()
+        if (!forceRefresh && (nowMs - lastRecRefreshAtMs) < 3 * 60 * 1000L &&
+            uiState.value.hotCatalog.musicQuickPicks.items.isNotEmpty()
+        ) {
+            return
+        }
+        lastRecRefreshAtMs = nowMs
+        personalRecsJob?.cancel()
+        personalRecsJob = scope.launch {
+            val state = uiState.value
+            val tastes = state.tastePreferences
+            val profile = currentTasteProfile(state)
+
+            // 1. Offline Forgotten favorites query (0.2 * oldPlayTime > newPlayTime, >30 days ago)
+            val forgottenTracks = runCatching {
+                val rawForgotten = repository.getForgottenFavoriteTracks(state.allTracks, limit = 15)
+                filterTracksByProfile(rawForgotten, profile)
+            }.getOrDefault(emptyList())
+            val forgottenShelf = if (forgottenTracks.isNotEmpty()) {
+                forgottenTracks.toRankedShelf(
+                    key = "rec_forgotten",
+                    title = "Forgotten favorites",
+                    sourceLine = "Loved >30 days ago · On this phone"
+                )
+            } else {
+                HotShelf(key = "rec_forgotten", title = "Forgotten favorites", sourceLine = "Loved >30 days ago")
+            }
+
+            if (uiState.value.hotCatalog.musicQuickPicks.items.isEmpty()) {
+                uiState.update { cur ->
+                    cur.copy(
+                        hotCatalog = cur.hotCatalog.copy(
+                            musicQuickPicks = cur.hotCatalog.musicQuickPicks.copy(isLoading = true),
+                            musicForgotten = forgottenShelf
+                        )
+                    )
+                }
+            } else {
+                uiState.update { cur ->
+                    cur.copy(hotCatalog = cur.hotCatalog.copy(musicForgotten = forgottenShelf))
+                }
+            }
+
+            // 2. Concurrent candidate gathering across seeds, sampled artists, genres, and YTM home
+            val quickPicksTracks = mutableListOf<Track>()
+            val dynamicShelves = mutableListOf<HotShelf<Track>>()
+
+            coroutineScope {
+                val seedSongs = profile.recentSeedSongs.take(4)
+
+                // Fetch related tracks for up to top 3 seed songs (using local cache first)
+                val seedRelatedJobs = seedSongs.take(3).map { seed ->
+                    async { seed to loadAndCacheRelated(seed, limit = 16) }
+                }
+
+                // Fetch artist catalogs + current-year releases for sampled artists
+                val currentYear = Calendar.getInstance().get(Calendar.YEAR).toString()
+                val artistJobs = profile.sampledArtists.take(3).map { seedArtist ->
+                    async {
+                        val (allSongs, recentYearSongs) = runCatching {
+                            ytmProvider.loadArtistCatalog(
+                                artistBrowseId = seedArtist.artistBrowseId,
+                                artistName = seedArtist.name,
+                                targetYear = currentYear,
+                                limit = 14
+                            )
+                        }.getOrDefault(emptyList<Track>() to emptyList())
+                        Triple(seedArtist, allSongs, recentYearSongs)
+                    }
+                }
+
+                // Fetch live mood/genre buttons from FEmusic_moods_and_genres
+                val genreButtonsJob = async {
+                    runCatching { ytmProvider.loadMusicGenres() }.getOrDefault(emptyList())
+                }
+
+                // Fetch global Home shelves from FEmusic_home
+                val ytmHomeJob = async {
+                    runCatching { ytmProvider.loadHomeShelves(limitPerShelf = 12) }.getOrDefault(emptyList())
+                }
+
+                val seedRelatedPairs = seedRelatedJobs.map { it.await() }
+                seedRelatedPairs.forEach { (_, relTracks) -> quickPicksTracks += relTracks }
+
+                // Fallback seed queries from active user-selected Music tastes when user has empty history
+                if (quickPicksTracks.isEmpty()) {
+                    val activeMusicTastes = tastes.interestsFor(TasteGroup.MUSIC)
+                        .ifEmpty { listOf(TasteInterest.MUSIC_LOFI, TasteInterest.MUSIC_JAZZ) }
+                    val fallbackJobs = activeMusicTastes.take(2).map { interest ->
+                        async {
+                            runCatching { ytmProvider.search(interest.musicQuerySeed).take(10) }
+                                .getOrDefault(emptyList())
+                        }
+                    }
+                    fallbackJobs.forEach { quickPicksTracks += it.await() }
+                }
+
+                // "Because you like <Song>" rows (top 2 recent seeds)
+                seedRelatedPairs.take(2).forEachIndexed { idx, (seed, relTracks) ->
+                    val filtered = RecommendationEngine.mixAndFilterCandidates(
+                        discoveryCandidates = relTracks,
+                        profile = profile,
+                        limit = 14
+                    )
+                    if (filtered.isNotEmpty()) {
+                        dynamicShelves += filtered.toRankedShelf(
+                            key = "rec_because_${idx}_${seed.id.hashCode()}",
+                            title = "Because you like ${seed.title}",
+                            sourceLine = "Related picks · ${seed.artist}"
+                        )
+                    }
+                }
+
+                // "More like <Artist>" rows + "New from your artists"
+                val artistResults = artistJobs.map { it.await() }
+                val newReleasePool = mutableListOf<Track>()
+                artistResults.take(2).forEachIndexed { idx, (seedArtist, songs, _) ->
+                    val filtered = RecommendationEngine.mixAndFilterCandidates(
+                        discoveryCandidates = songs,
+                        profile = profile,
+                        limit = 14,
+                        maxPerArtist = 4
+                    )
+                    if (filtered.isNotEmpty()) {
+                        dynamicShelves += filtered.toRankedShelf(
+                            key = "rec_more_like_${idx}_${seedArtist.normalizedName.hashCode()}",
+                            title = "More like ${seedArtist.name}",
+                            sourceLine = "Weighted by recent listens · Discovery mix"
+                        )
+                    }
+                }
+                artistResults.forEach { (_, _, yearTracks) -> newReleasePool += yearTracks }
+                val filteredNewReleases = filterTracksByProfile(newReleasePool, profile)
+                    .distinctBy { it.id }
+                    .take(15)
+                if (filteredNewReleases.isNotEmpty()) {
+                    dynamicShelves += filteredNewReleases.toRankedShelf(
+                        key = "rec_new_from_artists",
+                        title = "New from your artists",
+                        sourceLine = "$currentYear releases & latest cuts"
+                    )
+                }
+
+                // Genres rows ("FEmusic_moods_and_genres" matched to user tastes, or clean Music Taste rows)
+                val liveGenres = genreButtonsJob.await()
+                val chosenGenres = RecommendationEngine.selectGenreButtonsForUser(
+                    availableGenres = liveGenres,
+                    tastePreferences = tastes,
+                    maxMatched = 2,
+                    maxDiscovery = 1
+                )
+                val genreShelfJobs = chosenGenres.mapIndexed { idx, btn ->
+                    async {
+                        val tracks = runCatching {
+                            ytmProvider.loadBrowseTracks(btn.browseId, btn.params, limit = 16)
+                        }.getOrDefault(emptyList())
+                        val filtered = RecommendationEngine.mixAndFilterCandidates(tracks, profile, limit = 14)
+                        if (filtered.isNotEmpty()) {
+                            filtered.toRankedShelf(
+                                key = "rec_genre_${idx}_${btn.label.lowercase().hashCode()}",
+                                title = btn.label,
+                                sourceLine = "Genre & mood mix · YouTube Music"
+                            )
+                        } else null
+                    }
+                }
+                val loadedGenreShelves = genreShelfJobs.mapNotNull { it.await() }
+                if (loadedGenreShelves.isNotEmpty()) {
+                    dynamicShelves += loadedGenreShelves
+                } else {
+                    // Graceful taste-based rows if InnerTube mood buttons are unavailable offline/throttled
+                    val fallbackInterests = tastes.interestsFor(TasteGroup.MUSIC)
+                        .filter { !it.isBengali || tastes.hasBengaliPreference }
+                        .take(3)
+                    val tasteRowJobs = fallbackInterests.mapIndexed { idx, interest ->
+                        async {
+                            val tracks = runCatching {
+                                ytmProvider.search(interest.musicQuerySeed).take(14)
+                            }.getOrDefault(emptyList())
+                            val filtered = RecommendationEngine.mixAndFilterCandidates(tracks, profile, limit = 12)
+                            if (filtered.isNotEmpty()) {
+                                filtered.toRankedShelf(
+                                    key = "rec_taste_${idx}_${interest.id}",
+                                    title = "${interest.label} mixes",
+                                    sourceLine = "Based on your tastes · YouTube Music"
+                                )
+                            } else null
+                        }
+                    }
+                    dynamicShelves += tasteRowJobs.mapNotNull { it.await() }
+                }
+
+                // Trending / Community Home shelves from FEmusic_home
+                val homeShelves = ytmHomeJob.await()
+                homeShelves
+                    .filter { shelf ->
+                        val low = shelf.title.lowercase()
+                        tastes.hasBengaliPreference || (!low.contains("bengali") && !low.contains("bangla"))
+                    }
+                    .take(2)
+                    .forEachIndexed { idx, shelf ->
+                        val filtered = RecommendationEngine.mixAndFilterCandidates(shelf.tracks, profile, limit = 14)
+                        if (filtered.isNotEmpty()) {
+                            dynamicShelves += filtered.toRankedShelf(
+                                key = "rec_ytm_home_${idx}_${shelf.title.lowercase().hashCode()}",
+                                title = shelf.title,
+                                sourceLine = "YouTube Music · Curated home"
+                            )
+                        }
+                    }
+            }
+
+            val mixedQuickPicks = RecommendationEngine.mixAndFilterCandidates(
+                discoveryCandidates = quickPicksTracks,
+                profile = profile,
+                limit = 16
+            )
+            val quickPicksShelf = mixedQuickPicks.toRankedShelf(
+                key = "rec_quick_picks",
+                title = "Quick picks",
+                sourceLine = if (profile.recentSeedSongs.isNotEmpty()) {
+                    "Tailored mix · Based on your plays & related tracks"
+                } else {
+                    "Starter mix · Picked from your music tastes"
+                }
+            )
+
+            uiState.update { cur ->
+                cur.copy(
+                    hotCatalog = cur.hotCatalog.copy(
+                        musicQuickPicks = quickPicksShelf,
+                        musicForgotten = forgottenShelf,
+                        musicRecommendationShelves = dynamicShelves
+                            .distinctBy { it.title.lowercase() }
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun loadAndCacheRelated(seed: Track, limit: Int): List<Track> {
+        val cached = runCatching { repository.getCachedRelatedSongs(seed.id, limit) }.getOrDefault(emptyList())
+        if (cached.isNotEmpty()) return cached
+
+        val vid = seed.ytmVideoId
+            ?: runCatching { ytmProvider.search("${seed.title} ${seed.artist}".trim()).firstOrNull()?.ytmVideoId }
+                .getOrNull()
+            ?: return emptyList()
+
+        val fetched = runCatching {
+            ytmProvider.loadRelatedForVideo(vid, seed.relatedBrowseId, limit = limit)
+        }.getOrDefault(emptyList())
+        if (fetched.isNotEmpty()) {
+            runCatching { repository.cacheRelatedSongs(seed.id, fetched) }
+        }
+        return fetched
+    }
+
+    private fun currentTasteProfile(state: KissaUiState = uiState.value): RecommendationEngine.TasteProfile {
+        val favIds = state.favoriteIds
+        val favoriteTracks = state.allTracks.filter { it.id in favIds }
+        return RecommendationEngine.buildTasteProfile(
+            logs = listeningLogs.value,
+            favoriteTracks = favoriteTracks,
+            knownLibraryTracks = state.allTracks,
+            tastePreferences = state.tastePreferences,
+            skipSignals = state.skipSignals,
+            notRecommendedIds = state.notRecommendedIds
+        )
+    }
+
+    private fun filterTracksByProfile(
+        tracks: List<Track>,
+        profile: RecommendationEngine.TasteProfile
+    ): List<Track> = tracks.filter { t ->
+        t.id !in profile.excludedTrackIds &&
+            (t.ytmVideoId == null || "ytm_${t.ytmVideoId}" !in profile.excludedTrackIds) &&
+            RecommendationEngine.parseArtists(t.artist)
+                .none { RecommendationEngine.normalizeArtistKey(it) in profile.mutedArtists }
+    }
+
+    private fun filterShelf(
+        shelf: HotShelf<Track>,
+        profile: RecommendationEngine.TasteProfile
+    ): HotShelf<Track> {
+        if (shelf.items.isEmpty()) return shelf
+        val kept = filterTracksByProfile(shelf.items.map { it.item }, profile)
+        if (kept.size == shelf.items.size) return shelf
+        return shelf.copy(
+            items = kept.mapIndexed { idx, track -> RankedHotItem(rank = idx + 1, item = track) }
+        )
     }
 
     fun selectMusicTasteChip(chipId: String) {
@@ -156,6 +479,13 @@ internal class KissaDiscoveryCoordinator(
         refreshHotHiRes(forceRefresh)
         refreshHotEbooks(forceRefresh)
         refreshHotAudiobooks(forceRefresh)
+        if (forceRefresh) {
+            refreshPersonalizedRecommendations(forceRefresh = true)
+        }
+    }
+
+    fun refreshPersonalizedRecommendationsForTrigger(forceRefresh: Boolean = false) {
+        refreshPersonalizedRecommendations(forceRefresh)
     }
 
     fun saveTastePreferences(selectedIds: Set<String>) {
@@ -241,18 +571,19 @@ internal class KissaDiscoveryCoordinator(
 
     private fun applyCachedSnapshots() {
         val state = uiState.value
+        val profile = currentTasteProfile(state)
         val tastes = state.tastePreferences
         val musicChip = state.hotCatalog.activeMusicChipId
         val bookChip = state.hotCatalog.activeBookChipId
         uiState.update { cur ->
             cur.copy(
                 hotCatalog = cur.hotCatalog.copy(
-                    musicMainstream = hotChartsProvider.getCachedMainstreamShelf(musicChip)
-                        ?: cur.hotCatalog.musicMainstream,
-                    musicRadio = hotChartsProvider.getCachedRadioShelf(tastes)
-                        ?: cur.hotCatalog.musicRadio,
-                    musicHiRes = hotChartsProvider.getCachedHiResShelf(musicChip)
-                        ?: cur.hotCatalog.musicHiRes,
+                    musicMainstream = (hotChartsProvider.getCachedMainstreamShelf(musicChip)
+                        ?: cur.hotCatalog.musicMainstream).let { filterShelf(it, profile) },
+                    musicRadio = (hotChartsProvider.getCachedRadioShelf(tastes)
+                        ?: cur.hotCatalog.musicRadio).let { filterShelf(it, profile) },
+                    musicHiRes = (hotChartsProvider.getCachedHiResShelf(musicChip)
+                        ?: cur.hotCatalog.musicHiRes).let { filterShelf(it, profile) },
                     booksEbooks = hotChartsProvider.getCachedEbooksShelf(bookChip)
                         ?: cur.hotCatalog.booksEbooks,
                     booksAudiobooks = hotChartsProvider.getCachedAudiobooksShelf(bookChip)
@@ -278,7 +609,8 @@ internal class KissaDiscoveryCoordinator(
             }
             uiState.update {
                 if (it.hotCatalog.activeMusicChipId == chipId) {
-                    it.copy(hotCatalog = it.hotCatalog.copy(musicMainstream = loaded.copy(isLoading = false)))
+                    val prof = currentTasteProfile(it)
+                    it.copy(hotCatalog = it.hotCatalog.copy(musicMainstream = filterShelf(loaded.copy(isLoading = false), prof)))
                 } else {
                     it
                 }
@@ -299,7 +631,8 @@ internal class KissaDiscoveryCoordinator(
                 uiState.value.hotCatalog.musicRadio.copy(isLoading = false)
             }
             uiState.update {
-                it.copy(hotCatalog = it.hotCatalog.copy(musicRadio = loaded.copy(isLoading = false)))
+                val prof = currentTasteProfile(it)
+                it.copy(hotCatalog = it.hotCatalog.copy(musicRadio = filterShelf(loaded.copy(isLoading = false), prof)))
             }
             updatePersonalHot()
         }
@@ -320,7 +653,8 @@ internal class KissaDiscoveryCoordinator(
             }
             uiState.update {
                 if (it.hotCatalog.activeMusicChipId == chipId) {
-                    it.copy(hotCatalog = it.hotCatalog.copy(musicHiRes = loaded.copy(isLoading = false)))
+                    val prof = currentTasteProfile(it)
+                    it.copy(hotCatalog = it.hotCatalog.copy(musicHiRes = filterShelf(loaded.copy(isLoading = false), prof)))
                 } else {
                     it
                 }

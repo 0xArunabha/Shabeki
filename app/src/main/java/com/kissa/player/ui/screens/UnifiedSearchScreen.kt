@@ -159,7 +159,9 @@ fun UnifiedSearchScreen(
     onToggleOfflineBook: (BookItem) -> Unit,
     onRemoveRecentBookSearch: (String) -> Unit,
     onClearRecentBookSearches: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onNotRecommended: ((Track) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -645,6 +647,8 @@ fun UnifiedSearchScreen(
                         typingSuggestions = musicSuggestions,
                         onRemoveRecentMusicSearch = onRemoveRecentMusicSearch,
                         listState = musicResultsListState,
+                        onStartRadio = onStartRadio,
+                        onNotRecommended = onNotRecommended,
                         modifier = Modifier.nestedScroll(resultsScrollDismiss)
                     )
                 }

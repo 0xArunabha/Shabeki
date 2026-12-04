@@ -420,7 +420,7 @@ internal class KissaSettingsCoordinator(
 
     fun dismissBanner() {
         controller.clearPlaybackError()
-        uiState.update { it.copy(statusBanner = null) }
+        uiState.update { it.copy(statusBanner = null, undoNotRecommendedTrackId = null) }
     }
 
     fun maybeAutoCheckAppUpdate() {
@@ -456,7 +456,9 @@ internal class KissaSettingsCoordinator(
                 }
             }
             val outcome = appUpdateManager.checkForUpdate()
-            repository.setLastUpdateCheckMs(System.currentTimeMillis())
+            if (outcome !is AppUpdateCheckOutcome.Failed) {
+                repository.setLastUpdateCheckMs(System.currentTimeMillis())
+            }
 
             when (outcome) {
                 is AppUpdateCheckOutcome.UpdateAvailable -> {
@@ -500,6 +502,8 @@ internal class KissaSettingsCoordinator(
                                     isSheetVisible = true,
                                     phase = AppUpdatePhase.UP_TO_DATE,
                                     release = null,
+                                    downloadedBytes = 0L,
+                                    totalBytes = 0L,
                                     downloadedFilePath = null,
                                     errorMessage = null
                                 )
@@ -528,10 +532,23 @@ internal class KissaSettingsCoordinator(
         val current = uiState.value.appUpdate
         if (current.release != null || current.phase == AppUpdatePhase.DOWNLOADING) {
             val canInstall = appUpdateManager.canRequestPackageInstalls()
+            val validFile = current.downloadedFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+            val syncedPhase = when (current.phase) {
+                AppUpdatePhase.DOWNLOADING -> AppUpdatePhase.DOWNLOADING
+                AppUpdatePhase.READY_TO_INSTALL, AppUpdatePhase.PERMISSION_REQUIRED -> when {
+                    validFile == null -> if (current.release != null) AppUpdatePhase.AVAILABLE else AppUpdatePhase.IDLE
+                    canInstall -> AppUpdatePhase.READY_TO_INSTALL
+                    else -> AppUpdatePhase.PERMISSION_REQUIRED
+                }
+                else -> current.phase
+            }
             uiState.update {
                 it.copy(
                     appUpdate = it.appUpdate.copy(
                         isSheetVisible = true,
+                        phase = syncedPhase,
+                        downloadedFilePath = if (current.phase == AppUpdatePhase.DOWNLOADING) current.downloadedFilePath else validFile?.absolutePath,
+                        downloadedBytes = if (current.phase == AppUpdatePhase.DOWNLOADING) current.downloadedBytes else (validFile?.length() ?: 0L),
                         canInstallUpdates = canInstall
                     )
                 )
@@ -603,7 +620,7 @@ internal class KissaSettingsCoordinator(
                     )
                 }
                 if (canInstall) {
-                    appUpdateManager.launchInstaller(file)
+                    launchInstallerOrError(file)
                 }
             }.onFailure { err ->
                 uiState.update {
@@ -663,16 +680,7 @@ internal class KissaSettingsCoordinator(
                 )
             )
         }
-        if (!appUpdateManager.launchInstaller(file)) {
-            uiState.update {
-                it.copy(
-                    appUpdate = it.appUpdate.copy(
-                        phase = AppUpdatePhase.ERROR,
-                        errorMessage = "Couldn't open the installer on this phone."
-                    )
-                )
-            }
-        }
+        launchInstallerOrError(file)
     }
 
     fun onAppResumedForUpdate() {
@@ -690,14 +698,34 @@ internal class KissaSettingsCoordinator(
         uiState.update {
             it.copy(
                 appUpdate = it.appUpdate.copy(
-                    phase = if (file != null) AppUpdatePhase.READY_TO_INSTALL else it.appUpdate.phase,
+                    phase = when {
+                        file != null -> AppUpdatePhase.READY_TO_INSTALL
+                        state.release != null -> AppUpdatePhase.AVAILABLE
+                        else -> AppUpdatePhase.IDLE
+                    },
+                    downloadedFilePath = file?.absolutePath,
+                    downloadedBytes = file?.length() ?: 0L,
                     canInstallUpdates = true,
                     pendingInstallAfterPermission = false
                 )
             )
         }
         if (shouldAutoInstall && file != null) {
-            appUpdateManager.launchInstaller(file)
+            launchInstallerOrError(file)
+        }
+    }
+
+    private fun launchInstallerOrError(file: File) {
+        if (!appUpdateManager.launchInstaller(file)) {
+            uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isSheetVisible = true,
+                        phase = AppUpdatePhase.ERROR,
+                        errorMessage = "Couldn't open the installer on this phone."
+                    )
+                )
+            }
         }
     }
 }

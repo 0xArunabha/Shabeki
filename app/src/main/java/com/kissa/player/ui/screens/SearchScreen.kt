@@ -548,6 +548,16 @@ internal fun MusicHotBrowsePane(
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
             )
         }
+        item(key = "discover_rec_quick_picks") {
+            HotSearchTracksGroup(
+                shelf = hotCatalog.musicQuickPicks,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicQuickPicks.key) }
+            )
+        }
         item(key = "discover_hot_hires") {
             HotSearchTracksGroup(
                 shelf = hotCatalog.musicHiRes,
@@ -568,6 +578,16 @@ internal fun MusicHotBrowsePane(
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
             )
         }
+        item(key = "discover_rec_forgotten") {
+            HotSearchTracksGroup(
+                shelf = hotCatalog.musicForgotten,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicForgotten.key) }
+            )
+        }
         item(key = "discover_hot_own") {
             HotSearchTracksGroup(
                 shelf = hotCatalog.musicPersonal,
@@ -576,6 +596,19 @@ internal fun MusicHotBrowsePane(
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
                 onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) }
+            )
+        }
+        items(
+            items = hotCatalog.musicRecommendationShelves.take(4),
+            key = { shelf -> "discover_rec_dyn_${shelf.key}" }
+        ) { shelf ->
+            HotSearchTracksGroup(
+                shelf = shelf,
+                activeTrackId = activeTrackId,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(shelf.key) }
             )
         }
     }
@@ -763,7 +796,9 @@ internal fun MusicSearchResultsPane(
     typingSuggestions: List<SearchQuerySuggestion>,
     onRemoveRecentMusicSearch: (String) -> Unit,
     listState: LazyListState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onNotRecommended: ((Track) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -986,6 +1021,8 @@ internal fun MusicSearchResultsPane(
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onShareCard = { onShareTrackCard(track) },
+                                onStartRadio = onStartRadio?.let { fn -> { fn(track) } },
+                                onNotRecommended = onNotRecommended?.let { fn -> { fn(track) } },
                                 onClick = { onPlayLibraryTrack(track, libraryMatches) }
                             )
                         }
@@ -1066,6 +1103,8 @@ internal fun MusicSearchResultsPane(
                                     onPlayNext = { onPlayNext(track) },
                                     onAddToQueue = { onAddToQueue(track) },
                                     onShareCard = { onShareTrackCard(track) },
+                                    onStartRadio = onStartRadio?.let { fn -> { fn(track) } },
+                                    onNotRecommended = onNotRecommended?.let { fn -> { fn(track) } },
                                     onSpin = { onPlayYtmTrack(track) }
                                 )
                             }

@@ -182,6 +182,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private var trackedPlayTrackId: String? = null
     private var accumulatedPlayMs = 0L
     private var lastTickWallMs = 0L
+    private var previousActiveTrack: Track? = null
 
     private val musicCoordinator = KissaMusicCoordinator(
         appContext = application,
@@ -300,7 +301,26 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
             playback
                 .distinctUntilChangedBy { it.currentTrack?.id }
                 .collect { snap ->
-                    snap.currentTrack?.let { musicCoordinator.onActiveTrackChanged(it) }
+                    val prev = previousActiveTrack
+                    val next = snap.currentTrack
+                    if (prev != null && prev.id != next?.id) {
+                        val playedMs = if (trackedPlayTrackId == prev.id) accumulatedPlayMs else 0L
+                        musicCoordinator.commitTrackPlayProgress(prev.id, playedMs)
+                        musicCoordinator.recordSkipIfEligible(prev, playedMs)
+                    }
+                    previousActiveTrack = next
+                    if (trackedPlayTrackId != next?.id) {
+                        trackedPlayTrackId = next?.id
+                        accumulatedPlayMs = 0L
+                        lastTickWallMs = if (snap.isPlaying) System.currentTimeMillis() else 0L
+                    }
+                    next?.let { active ->
+                        musicCoordinator.onActiveTrackChanged(active)
+                        val idx = snap.queue.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
+                        if (snap.repeatMode == 0 && !snap.repeatOne && snap.queue.isNotEmpty() && idx >= snap.queue.lastIndex - 1) {
+                            musicCoordinator.extendQueueWithAutoplayIfNeeded(snap.queue, idx)
+                        }
+                    }
                     _uiState.update { it.copy(streamCacheUsedBytes = container.currentStreamCacheUsedBytes()) }
                 }
         }
@@ -527,12 +547,33 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            repository.skipSignalsFlow.collect { signals ->
+                _uiState.update { it.copy(skipSignals = signals) }
+                discoveryCoordinator.updatePersonalHot()
+            }
+        }
+
+        viewModelScope.launch {
+            repository.notRecommendedIdsFlow.collect { blockedIds ->
+                _uiState.update { it.copy(notRecommendedIds = blockedIds) }
+                discoveryCoordinator.updatePersonalHot()
+            }
+        }
+
+        viewModelScope.launch {
+            repository.autoplayEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(autoplayEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             combine(
                 listeningLogs,
                 savedBooks,
                 bookProgressMap,
-                _uiState.map { it.allTracks }.distinctUntilChanged()
-            ) { _, _, _, _ -> Unit }
+                _uiState.map { it.allTracks }.distinctUntilChanged(),
+                _uiState.map { it.favoriteIds }.distinctUntilChanged()
+            ) { _, _, _, _, _ -> Unit }
                 .collect {
                     discoveryCoordinator.updatePersonalHot()
                 }
@@ -566,6 +607,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                         if (lastSavedResumeTrackId != track.id || kotlin.math.abs(posMs - lastSavedResumeMs) >= 4000L) {
                             lastSavedResumeTrackId = track.id
                             lastSavedResumeMs = posMs
+                            musicCoordinator.commitTrackPlayProgress(track.id, accumulatedPlayMs)
                             repository.saveTrackResumeState(
                                 TrackResumeState(
                                     currentTrack = track,
@@ -728,6 +770,11 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun removeQueueItem(index: Int) = musicCoordinator.removeQueueItem(index)
     fun clearQueue() = musicCoordinator.clearQueue()
     fun saveQueueAsPlaylist(name: String, note: String = "") = musicCoordinator.saveQueueAsPlaylist(name, note)
+    fun toggleAutoplay() = musicCoordinator.toggleAutoplay()
+    fun startRadio(track: Track, openPlatterAfter: Boolean = false) =
+        musicCoordinator.startRadio(track, openPlatterAfter)
+    fun markNotRecommended(track: Track) = musicCoordinator.markNotRecommended(track)
+    fun undoNotRecommended() = musicCoordinator.undoNotRecommended()
     fun playWithVinylSides(tracks: List<Track>, startSideB: Boolean = false) =
         musicCoordinator.playWithVinylSides(tracks, startSideB)
 

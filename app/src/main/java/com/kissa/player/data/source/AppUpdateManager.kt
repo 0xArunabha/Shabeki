@@ -10,13 +10,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class AppUpdateRelease(
     val versionName: String,
@@ -73,136 +76,40 @@ class AppUpdateManager(
     private val updatesDir: File
         get() = File(context.cacheDir, UPDATES_DIR_NAME).apply { mkdirs() }
 
+    private val downloadClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun checkForUpdate(
         currentVersion: String = BuildConfig.VERSION_NAME
-    ): AppUpdateCheckOutcome = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(LATEST_RELEASE_API_URL)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "Shabeki-Android/$currentVersion")
-            .build()
-
-        try {
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext AppUpdateCheckOutcome.Failed(
-                        "Couldn't check for updates right now. Please try again in a moment."
-                    )
-                }
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) {
-                    return@withContext AppUpdateCheckOutcome.UpToDate
-                }
-                val release = parseLatestReleaseJson(body, currentVersion)
-                    ?: return@withContext AppUpdateCheckOutcome.UpToDate
-                AppUpdateCheckOutcome.UpdateAvailable(release)
-            }
-        } catch (_: IOException) {
-            AppUpdateCheckOutcome.Failed(
-                "Couldn't reach the update service. Check your connection and try again."
-            )
-        } catch (_: Throwable) {
-            AppUpdateCheckOutcome.Failed(
-                "Couldn't check for updates right now. Please try again in a moment."
-            )
-        }
-    }
+    ): AppUpdateCheckOutcome = checkReleaseEndpoints(
+        httpClient = httpClient,
+        currentVersion = currentVersion,
+        latestReleaseUrl = LATEST_RELEASE_API_URL,
+        releasesListUrl = RELEASES_LIST_API_URL
+    )
 
     suspend fun downloadReleaseApk(
         release: AppUpdateRelease,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
-    ): Result<File> = withContext(Dispatchers.IO) {
-        val safeName = sanitizeApkFileName(release.versionName)
-        val targetFile = File(updatesDir, safeName)
-        if (targetFile.exists() && targetFile.length() > 0L &&
-            (release.sizeBytes <= 0L || targetFile.length() == release.sizeBytes)
-        ) {
-            onProgress(targetFile.length(), targetFile.length())
-            return@withContext Result.success(targetFile)
-        }
-
-        // Remove older cached editions so update cache stays small.
-        updatesDir.listFiles()?.forEach { file ->
-            if (file.name != safeName) {
-                runCatching { file.delete() }
-            }
-        }
-
-        val partFile = File(updatesDir, "$safeName.part")
-        runCatching { partFile.delete() }
-
-        val request = Request.Builder()
-            .url(release.downloadUrl)
-            .header("User-Agent", "Shabeki-Android/${BuildConfig.VERSION_NAME}")
-            .build()
-
-        try {
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        IOException("Couldn't download the update right now. Please try again.")
-                    )
-                }
-                val body = response.body ?: return@withContext Result.failure(
-                    IOException("Couldn't download the update right now. Please try again.")
-                )
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.sizeBytes.coerceAtLeast(0L)
-                var downloaded = 0L
-                var lastEmitAt = 0L
-                var lastEmitPct = -1
-
-                onProgress(0L, totalBytes)
-
-                body.byteStream().use { input ->
-                    FileOutputStream(partFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-
-                            val now = System.currentTimeMillis()
-                            val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt() else -1
-                            if (now - lastEmitAt >= 60L || (pct in 0..100 && pct != lastEmitPct)) {
-                                lastEmitAt = now
-                                lastEmitPct = pct
-                                onProgress(downloaded, totalBytes)
-                            }
-                        }
-                        output.flush()
-                    }
-                }
-
-                if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
-                    runCatching { partFile.delete() }
-                    return@withContext Result.failure(
-                        IOException("Download was interrupted before finishing. Please try again.")
-                    )
-                }
-
-                if (targetFile.exists()) targetFile.delete()
-                if (!partFile.renameTo(targetFile)) {
-                    partFile.copyTo(targetFile, overwrite = true)
-                    partFile.delete()
-                }
-                onProgress(downloaded, totalBytes.coerceAtLeast(downloaded))
-                Result.success(targetFile)
-            }
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            runCatching { partFile.delete() }
-            throw ce
-        } catch (_: Throwable) {
-            runCatching { partFile.delete() }
-            Result.failure(IOException("Couldn't finish the download. Check your connection and try again."))
-        }
-    }
+    ): Result<File> = downloadApkToDir(
+        httpClient = downloadClient,
+        updatesDir = updatesDir,
+        release = release,
+        userAgentVersion = BuildConfig.VERSION_NAME,
+        onProgress = onProgress
+    )
 
     fun existingDownloadedFile(versionName: String, expectedSizeBytes: Long = 0L): File? {
         val file = File(updatesDir, sanitizeApkFileName(versionName))
         if (!file.exists() || file.length() <= 0L) return null
         if (expectedSizeBytes > 0L && file.length() != expectedSizeBytes) return null
+        if (!hasApkZipHeader(file)) {
+            runCatching { file.delete() }
+            return null
+        }
         return file
     }
 
@@ -244,14 +151,258 @@ class AppUpdateManager(
         const val REPO_NAME = "Shabeki"
         const val LATEST_RELEASE_API_URL =
             "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+        const val RELEASES_LIST_API_URL =
+            "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=10"
         private const val UPDATES_DIR_NAME = "app_updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+        private val NO_STORE_CACHE_CONTROL = CacheControl.Builder()
+            .noCache()
+            .noStore()
+            .build()
+
+        internal suspend fun checkReleaseEndpoints(
+            httpClient: OkHttpClient,
+            currentVersion: String,
+            latestReleaseUrl: String,
+            releasesListUrl: String
+        ): AppUpdateCheckOutcome = withContext(Dispatchers.IO) {
+            try {
+                executeApiGet(httpClient, latestReleaseUrl, currentVersion).use { response ->
+                    when {
+                        response.isSuccessful -> {
+                            val body = response.body?.string().orEmpty()
+                            if (body.isBlank()) {
+                                AppUpdateCheckOutcome.UpToDate
+                            } else {
+                                val release = parseLatestReleaseJson(body, currentVersion)
+                                if (release != null) {
+                                    AppUpdateCheckOutcome.UpdateAvailable(release)
+                                } else {
+                                    AppUpdateCheckOutcome.UpToDate
+                                }
+                            }
+                        }
+
+                        // GitHub returns 404 on /releases/latest whenever a repo has 0 published
+                        // stable releases (none created yet, or only drafts/pre-releases).
+                        response.code == 404 -> {
+                            checkFallbackReleasesList(httpClient, releasesListUrl, currentVersion)
+                        }
+
+                        response.code == 403 || response.code == 429 -> {
+                            AppUpdateCheckOutcome.Failed(
+                                "GitHub rate limit reached. Please try checking again in a few minutes."
+                            )
+                        }
+
+                        else -> {
+                            AppUpdateCheckOutcome.Failed(
+                                "Couldn't check for updates right now (HTTP ${response.code}). Please try again in a moment."
+                            )
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+                AppUpdateCheckOutcome.Failed(
+                    "Couldn't reach the update service. Check your connection and try again."
+                )
+            } catch (_: Throwable) {
+                AppUpdateCheckOutcome.Failed(
+                    "Couldn't check for updates right now. Please try again in a moment."
+                )
+            }
+        }
+
+        private fun checkFallbackReleasesList(
+            httpClient: OkHttpClient,
+            releasesListUrl: String,
+            currentVersion: String
+        ): AppUpdateCheckOutcome {
+            return executeApiGet(httpClient, releasesListUrl, currentVersion).use { fallback ->
+                when {
+                    fallback.isSuccessful -> {
+                        val listBody = fallback.body?.string().orEmpty()
+                        val release = parseReleasesArrayJson(listBody, currentVersion)
+                        if (release != null) {
+                            AppUpdateCheckOutcome.UpdateAvailable(release)
+                        } else {
+                            AppUpdateCheckOutcome.UpToDate
+                        }
+                    }
+
+                    fallback.code == 403 || fallback.code == 429 -> {
+                        AppUpdateCheckOutcome.Failed(
+                            "GitHub rate limit reached. Please try checking again in a few minutes."
+                        )
+                    }
+
+                    else -> {
+                        AppUpdateCheckOutcome.Failed(
+                            "Couldn't check for updates right now. Please try again in a moment."
+                        )
+                    }
+                }
+            }
+        }
+
+        private fun executeApiGet(
+            httpClient: OkHttpClient,
+            url: String,
+            currentVersion: String
+        ) = httpClient.newCall(
+            Request.Builder()
+                .url(url)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Shabeki-Android/$currentVersion")
+                .build()
+        ).execute()
+
+        internal suspend fun downloadApkToDir(
+            httpClient: OkHttpClient,
+            updatesDir: File,
+            release: AppUpdateRelease,
+            userAgentVersion: String,
+            onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+        ): Result<File> = withContext(Dispatchers.IO) {
+            updatesDir.mkdirs()
+            val safeName = sanitizeApkFileName(release.versionName)
+            val targetFile = File(updatesDir, safeName)
+            if (targetFile.exists() && targetFile.length() > 0L &&
+                (release.sizeBytes <= 0L || targetFile.length() == release.sizeBytes) &&
+                hasApkZipHeader(targetFile)
+            ) {
+                onProgress(targetFile.length(), targetFile.length())
+                return@withContext Result.success(targetFile)
+            } else if (targetFile.exists()) {
+                runCatching { targetFile.delete() }
+            }
+
+            // Remove older cached editions so update cache stays small.
+            updatesDir.listFiles()?.forEach { file ->
+                if (file.name != safeName) {
+                    runCatching { file.delete() }
+                }
+            }
+
+            val partFile = File(updatesDir, "$safeName.part")
+            runCatching { partFile.delete() }
+
+            val request = Request.Builder()
+                .url(release.downloadUrl)
+                .cacheControl(NO_STORE_CACHE_CONTROL)
+                .header("User-Agent", "Shabeki-Android/$userAgentVersion")
+                .build()
+
+            try {
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IOException("Couldn't download the update right now. Please try again.")
+                        )
+                    }
+                    val body = response.body ?: return@withContext Result.failure(
+                        IOException("Couldn't download the update right now. Please try again.")
+                    )
+                    val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.sizeBytes.coerceAtLeast(0L)
+                    var downloaded = 0L
+                    var lastEmitAt = 0L
+                    var lastEmitPct = -1
+
+                    onProgress(0L, totalBytes)
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(partFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+
+                                val now = System.currentTimeMillis()
+                                val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt() else -1
+                                if (now - lastEmitAt >= 60L || (pct in 0..100 && pct != lastEmitPct)) {
+                                    lastEmitAt = now
+                                    lastEmitPct = pct
+                                    onProgress(downloaded, totalBytes)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
+                        runCatching { partFile.delete() }
+                        return@withContext Result.failure(
+                            IOException("Download was interrupted before finishing. Please try again.")
+                        )
+                    }
+
+                    if (!hasApkZipHeader(partFile)) {
+                        runCatching { partFile.delete() }
+                        return@withContext Result.failure(
+                            IOException("Downloaded package is invalid or incomplete. Please try again.")
+                        )
+                    }
+
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!partFile.renameTo(targetFile)) {
+                        partFile.copyTo(targetFile, overwrite = true)
+                        partFile.delete()
+                    }
+                    onProgress(downloaded, totalBytes.coerceAtLeast(downloaded))
+                    Result.success(targetFile)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                runCatching { partFile.delete() }
+                throw ce
+            } catch (_: Throwable) {
+                runCatching { partFile.delete() }
+                Result.failure(IOException("Couldn't finish the download. Check your connection and try again."))
+            }
+        }
+
+        internal fun hasApkZipHeader(file: File): Boolean {
+            if (!file.exists() || file.length() < 4L) return false
+            return runCatching {
+                file.inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    input.read(magic) == 4 &&
+                        magic[0] == 0x50.toByte() &&
+                        magic[1] == 0x4B.toByte() &&
+                        magic[2] == 0x03.toByte() &&
+                        magic[3] == 0x04.toByte()
+                }
+            }.getOrDefault(false)
+        }
+
+        fun parseReleasesArrayJson(
+            rawJson: String,
+            currentVersion: String
+        ): AppUpdateRelease? {
+            val arr = runCatching { JSONArray(rawJson) }.getOrNull() ?: return null
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val parsed = parseReleaseObject(obj, currentVersion)
+                if (parsed != null) return parsed
+            }
+            return null
+        }
 
         fun parseLatestReleaseJson(
             rawJson: String,
             currentVersion: String
         ): AppUpdateRelease? {
             val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+            return parseReleaseObject(obj, currentVersion)
+        }
+
+        private fun parseReleaseObject(
+            obj: JSONObject,
+            currentVersion: String
+        ): AppUpdateRelease? {
             if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) {
                 return null
             }

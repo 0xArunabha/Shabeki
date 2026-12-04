@@ -133,6 +133,8 @@ fun PlatterScreen(
     onAddToPlaylist: () -> Unit = {},
     onToggleOffline: (() -> Unit)? = null,
     onShareTrackCard: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
+    onNotRecommended: (() -> Unit)? = null,
     albumSeedColor: Color? = null
 ) {
     val colors = LocalKissaColors.current
@@ -538,6 +540,25 @@ fun PlatterScreen(
                         activeTint = colors.primary,
                         inactiveTint = colors.onSurfaceVariant,
                         size = 20.dp
+                    )
+                }
+                if (onStartRadio != null || onNotRecommended != null) {
+                    Spacer(Modifier.width(4.dp))
+                    com.kissa.player.ui.components.KissaTrackOverflowMenu(
+                        isFavorite = isFavorite,
+                        onToggleFavorite = onToggleFavorite,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onShareCard = onShareTrackCard,
+                        offlineActionLabel = if (onToggleOffline != null) {
+                            when {
+                                isDownloadingOffline -> "Stop download"
+                                isCachedOffline -> "Remove offline file"
+                                else -> "Download offline"
+                            }
+                        } else null,
+                        onToggleOffline = onToggleOffline,
+                        onStartRadio = if (!track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK) onStartRadio else null,
+                        onNotRecommended = if (track.sourceType != SourceType.AUDIOBOOK) onNotRecommended else null
                     )
                 }
             }

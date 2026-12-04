@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -143,7 +145,9 @@ fun KissaTrackOverflowMenu(
     removeLabel: String? = null,
     onRemove: (() -> Unit)? = null,
     offlineActionLabel: String? = null,
-    onToggleOffline: (() -> Unit)? = null
+    onToggleOffline: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
+    onNotRecommended: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -310,6 +314,54 @@ fun KissaTrackOverflowMenu(
                     onClick = {
                         expanded = false
                         onToggleOffline()
+                    }
+                )
+            }
+
+            if (onStartRadio != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Start Radio",
+                            style = typo.body,
+                            color = colors.onSurface
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Radio,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onStartRadio()
+                    }
+                )
+            }
+
+            if (onNotRecommended != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Not recommended",
+                            style = typo.body,
+                            color = colors.error
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Block,
+                            contentDescription = null,
+                            tint = colors.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onNotRecommended()
                     }
                 )
             }

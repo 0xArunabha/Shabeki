@@ -127,6 +127,8 @@ internal fun SearchLibraryRow(
     onPlayNext: () -> Unit = {},
     onAddToQueue: () -> Unit = {},
     onShareCard: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
+    onNotRecommended: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val colors = LocalKissaColors.current
@@ -206,7 +208,9 @@ internal fun SearchLibraryRow(
                 onAddToPlaylist = onAddToPlaylist,
                 onPlayNext = onPlayNext,
                 onAddToQueue = onAddToQueue,
-                onShareCard = onShareCard
+                onShareCard = onShareCard,
+                onStartRadio = onStartRadio,
+                onNotRecommended = onNotRecommended
             )
         }
         KissaLedgerDivider()
@@ -411,7 +415,9 @@ internal fun SearchCatalogResultRow(
     onToggleFavorite: (() -> Unit)? = null,
     onPlayNext: () -> Unit = {},
     onAddToQueue: () -> Unit = {},
-    onShareCard: (() -> Unit)? = null
+    onShareCard: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
+    onNotRecommended: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -529,7 +535,9 @@ internal fun SearchCatalogResultRow(
                         else -> "Download offline"
                     }
                 } else null,
-                onToggleOffline = if (showOfflineAction) onOfflineToggle else null
+                onToggleOffline = if (showOfflineAction) onOfflineToggle else null,
+                onStartRadio = onStartRadio,
+                onNotRecommended = onNotRecommended
             )
         }
         KissaLedgerDivider()

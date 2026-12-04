@@ -25,6 +25,7 @@ import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.SearchScope
+import com.kissa.player.data.model.SkipSignal
 import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.source.AppUpdateUiState
 import com.kissa.player.data.source.DictionaryResult
@@ -146,5 +147,9 @@ data class KissaUiState(
     val activeSearchScope: SearchScope = SearchScope.MUSIC,
     val recentMusicSearches: List<String> = emptyList(),
     val recentBookSearches: List<String> = emptyList(),
+    val autoplayEnabled: Boolean = true,
+    val notRecommendedIds: Set<String> = emptySet(),
+    val skipSignals: List<SkipSignal> = emptyList(),
+    val undoNotRecommendedTrackId: String? = null,
     val appUpdate: AppUpdateUiState = AppUpdateUiState()
 )

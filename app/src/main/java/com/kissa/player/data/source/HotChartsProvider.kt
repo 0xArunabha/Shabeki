@@ -490,10 +490,18 @@ class HotChartsProvider(
             logs: List<ListeningLogEntry>,
             knownTracks: List<Track>,
             nowMs: Long = System.currentTimeMillis(),
-            limit: Int = 12
+            limit: Int = 12,
+            notRecommendedIds: Set<String> = emptySet(),
+            mutedArtists: Set<String> = emptySet()
         ): HotShelf<Track> {
             val cutoffMs = nowMs - 30L * 24L * 60L * 60L * 1000L
-            val recent = logs.filter { it.playedAtMs >= cutoffMs }.ifEmpty { logs }
+            val eligibleLogs = logs.filter { entry ->
+                entry.sourceType != SourceType.AUDIOBOOK &&
+                    entry.trackId !in notRecommendedIds &&
+                    RecommendationEngine.parseArtists(entry.artist)
+                        .none { RecommendationEngine.normalizeArtistKey(it) in mutedArtists }
+            }
+            val recent = eligibleLogs.filter { it.playedAtMs >= cutoffMs }.ifEmpty { eligibleLogs }
             if (recent.isEmpty()) {
                 return HotShelf(
                     key = "hot_own_music",

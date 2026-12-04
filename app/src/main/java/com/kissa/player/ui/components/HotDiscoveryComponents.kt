@@ -941,7 +941,9 @@ fun HotSeeAllSheet(
     resolveCoverResId: (String?) -> Int,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenBook: (BookItem) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onNotRecommended: ((Track) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -1080,6 +1082,17 @@ fun HotSeeAllSheet(
                                 color = colors.primary,
                                 barCount = 3,
                                 modifier = Modifier.size(width = 12.dp, height = 11.dp)
+                            )
+                        }
+                        if (onStartRadio != null || onNotRecommended != null) {
+                            KissaTrackOverflowMenu(
+                                isFavorite = false,
+                                onStartRadio = onStartRadio?.takeIf { !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK }?.let { fn ->
+                                    { fn(track) }
+                                },
+                                onNotRecommended = onNotRecommended?.takeIf { track.sourceType != SourceType.AUDIOBOOK }?.let { fn ->
+                                    { fn(track) }
+                                }
                             )
                         }
                     }

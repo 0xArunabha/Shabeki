@@ -574,7 +574,9 @@ fun KissaApp(
                             onToggleSaveBook = viewModel::toggleSaveBook,
                             onToggleOfflineBook = viewModel::toggleOfflineBook,
                             onRemoveRecentBookSearch = viewModel::removeRecentBookSearch,
-                            onClearRecentBookSearches = viewModel::clearRecentBookSearches
+                            onClearRecentBookSearches = viewModel::clearRecentBookSearches,
+                            onStartRadio = { t -> viewModel.startRadio(t) },
+                            onNotRecommended = viewModel::markNotRecommended
                         )
                     } else {
                         AnimatedContent(
@@ -779,6 +781,7 @@ fun KissaApp(
                         exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
                     ) {
                         val visibleBanner = banner.orEmpty()
+                        val hasUndo = uiState.undoNotRecommendedTrackId != null
                         val typo = LocalKissaTypography.current
                         Row(
                             modifier = Modifier
@@ -799,6 +802,22 @@ fun KissaApp(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (hasUndo) {
+                                Spacer(Modifier.width(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(colors.primary)
+                                        .clickable { viewModel.undoNotRecommended() }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "UNDO",
+                                        style = typo.uiMicro,
+                                        color = colors.onPrimary
+                                    )
+                                }
+                            }
                             Spacer(Modifier.width(8.dp))
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -1156,7 +1175,9 @@ fun KissaApp(
                     onToggleOffline = activeTrack?.takeIf { it.offlineCacheKey != null && it.sourceType != SourceType.RADIO }?.let { t ->
                         { viewModel.toggleOfflineYtmTrack(t) }
                     },
-                    onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } }
+                    onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
+                    onStartRadio = activeTrack?.let { t -> { viewModel.startRadio(t) } },
+                    onNotRecommended = activeTrack?.let { t -> { viewModel.markNotRecommended(t) } }
                 )
             }
 
@@ -1253,6 +1274,11 @@ fun KissaApp(
                     onSaveQueueAsPlaylist = { name -> viewModel.saveQueueAsPlaylist(name) },
                     onPlayVinylSides = { viewModel.playWithVinylSides(playback.queue) },
                     onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
+                    autoplayEnabled = uiState.autoplayEnabled,
+                    onToggleAutoplay = viewModel::toggleAutoplay,
+                    onStartRadio = activeTrack?.takeIf { !it.isLiveStream && it.sourceType != SourceType.AUDIOBOOK }?.let { t ->
+                        { viewModel.startRadio(t) }
+                    },
                     onDismiss = { viewModel.setLinerNotesVisible(false) },
                     positionMsFlow = viewModel.playbackPositionMs
                 )
@@ -1309,13 +1335,7 @@ fun KissaApp(
 
             uiState.hotSeeAllShelfKey?.let { shelfKey ->
                 val cat = uiState.hotCatalog
-                val trackShelf = when (shelfKey) {
-                    cat.musicMainstream.key -> cat.musicMainstream
-                    cat.musicRadio.key -> cat.musicRadio
-                    cat.musicHiRes.key -> cat.musicHiRes
-                    cat.musicPersonal.key -> cat.musicPersonal
-                    else -> null
-                }
+                val trackShelf = cat.findTrackShelf(shelfKey)
                 val bookShelf = when (shelfKey) {
                     cat.booksEbooks.key -> cat.booksEbooks
                     cat.booksAudiobooks.key -> cat.booksAudiobooks
@@ -1335,7 +1355,9 @@ fun KissaApp(
                             viewModel.playHotTrack(track, queue, openPlatterAfter = false)
                         },
                         onOpenBook = viewModel::openBookDetail,
-                        onDismiss = { viewModel.openHotSeeAll(null) }
+                        onDismiss = { viewModel.openHotSeeAll(null) },
+                        onStartRadio = { t -> viewModel.startRadio(t) },
+                        onNotRecommended = viewModel::markNotRecommended
                     )
                 }
             }

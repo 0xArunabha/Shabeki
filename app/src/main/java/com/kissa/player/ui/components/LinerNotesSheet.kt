@@ -122,6 +122,9 @@ fun LinerNotesSheet(
     onSaveQueueAsPlaylist: (String) -> Unit = {},
     onPlayVinylSides: () -> Unit = {},
     onShareTrackCard: (() -> Unit)? = null,
+    autoplayEnabled: Boolean = true,
+    onToggleAutoplay: () -> Unit = {},
+    onStartRadio: (() -> Unit)? = null,
     positionMsFlow: StateFlow<Long>? = null
 ) {
     val colors = LocalKissaColors.current
@@ -249,6 +252,9 @@ fun LinerNotesSheet(
                         repeatOne = repeatOne,
                         isCachedOffline = isCachedOffline,
                         isDownloadingOffline = isDownloadingOffline,
+                        autoplayEnabled = autoplayEnabled,
+                        onToggleAutoplay = onToggleAutoplay,
+                        onStartRadio = onStartRadio,
                         onToggleShuffle = onToggleShuffle,
                         onToggleRepeatOne = onToggleRepeatOne,
                         onAddToPlaylist = onAddToPlaylist,
@@ -524,6 +530,9 @@ private fun QueueTabContent(
     repeatOne: Boolean,
     isCachedOffline: Boolean,
     isDownloadingOffline: Boolean,
+    autoplayEnabled: Boolean,
+    onToggleAutoplay: () -> Unit,
+    onStartRadio: (() -> Unit)?,
     onToggleShuffle: () -> Unit,
     onToggleRepeatOne: () -> Unit,
     onAddToPlaylist: (() -> Unit)?,
@@ -652,6 +661,28 @@ private fun QueueTabContent(
                     icon = Icons.Outlined.Share,
                     active = false,
                     onClick = onShareTrackCard,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QueueModePill(
+                label = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
+                icon = Icons.Outlined.Repeat,
+                active = autoplayEnabled,
+                onClick = onToggleAutoplay,
+                modifier = Modifier.weight(1f)
+            )
+            if (track != null && !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK && onStartRadio != null) {
+                QueueModePill(
+                    label = "Start Radio",
+                    icon = Icons.Outlined.Shuffle,
+                    active = false,
+                    onClick = onStartRadio,
                     modifier = Modifier.weight(1f)
                 )
             }

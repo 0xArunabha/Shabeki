@@ -306,6 +306,45 @@ fun LoungeScreen(
             )
         }
 
+        // 7b. Quick picks (on-device weighted seeds + related discovery mix)
+        item(key = "lounge_rec_quick_picks") {
+            HotMusicShelf(
+                shelf = hotCatalog.musicQuickPicks,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicQuickPicks.key) }
+            )
+        }
+
+        // 7c. Forgotten favorites (played >30 days ago, quiet recently)
+        item(key = "lounge_rec_forgotten") {
+            HotMusicShelf(
+                shelf = hotCatalog.musicForgotten,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicForgotten.key) }
+            )
+        }
+
+        // 7d. Dynamic Mochy-style rows (Because you like, More like Artist, New Releases, Genres, Home)
+        items(
+            items = hotCatalog.musicRecommendationShelves,
+            key = { shelf -> "lounge_rec_row_${shelf.key}" }
+        ) { shelf ->
+            HotMusicShelf(
+                shelf = shelf,
+                activeTrackId = playback.currentTrack?.id,
+                resolvingHotTrackId = resolvingHotTrackId,
+                resolveCoverResId = resolveCoverResId,
+                onPlayTrack = onPlayHotTrack,
+                onSeeAll = { onOpenHotSeeAll(shelf.key) }
+            )
+        }
+
         // 8. Shelf: RECENTLY SPUN (Quick Horizontal Track Carousel)
         if (recentTracks.isNotEmpty()) {
             item(key = "lounge_recent_shelf") {

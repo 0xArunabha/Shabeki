@@ -21,9 +21,11 @@ import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.NavidromeSearchResult
 import com.kissa.player.data.source.RadioBrowserProvider
 import com.kissa.player.data.source.RadioSearchResult
+import com.kissa.player.data.source.RecommendationEngine
 import com.kissa.player.data.source.ScrobbleClient
 import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 
 internal class KissaMusicCoordinator(
     private val appContext: Context,
@@ -52,9 +55,17 @@ internal class KissaMusicCoordinator(
     private val rescanTrigger: MutableStateFlow<Int>
 ) {
     private var lastLoggedTrackId: String? = null
+    private var currentLogRowId: Long = 0L
     private var lastScrobbledTrackId: String? = null
     private var ytmSearchJob: Job? = null
     private var activeTrackJob: Job? = null
+    private var startRadioJob: Job? = null
+    private var autoplayJob: Job? = null
+    private var radioSeedVideoId: String? = null
+    private var radioContinuationToken: String? = null
+    private var radioRelatedBrowseId: String? = null
+    private val triedAutoplaySeedIds = HashSet<String>()
+    private var lastNotRecommendedIds: Set<String> = emptySet()
     private var lastYtmQuery: String? = null
     private var lastArchiveQueryKey: String? = null
     private var lastRadioQuery: String? = null
@@ -371,6 +382,7 @@ internal class KissaMusicCoordinator(
 
     fun playCrate(crate: AlbumCrate, startIndex: Int = 0, openPlatterAfter: Boolean = true) {
         if (crate.tracks.isEmpty()) return
+        resetRadioSession()
         hasCustomSessionLoaded = true
         controller.playQueue(crate.tracks, startIndex)
         scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
@@ -378,24 +390,28 @@ internal class KissaMusicCoordinator(
             it.copy(
                 selectedCrateId = crate.id,
                 isPlatterExpanded = openPlatterAfter,
-                statusBanner = null
+                statusBanner = null,
+                undoNotRecommendedTrackId = null
             )
         }
     }
 
     fun playWithVinylSides(tracks: List<Track>, startSideB: Boolean = false) {
         if (tracks.isEmpty()) return
+        resetRadioSession()
         hasCustomSessionLoaded = true
         controller.playWithVinylSides(tracks, startSideB = startSideB)
         scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
         uiState.update {
             it.copy(
-                statusBanner = if (startSideB) "Dropping needle on Side B" else "Playing Side A & Side B (with flip pause)"
+                statusBanner = if (startSideB) "Dropping needle on Side B" else "Playing Side A & Side B (with flip pause)",
+                undoNotRecommendedTrackId = null
             )
         }
     }
 
     fun playTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {
+        resetRadioSession()
         hasCustomSessionLoaded = true
         val idx = queueContext.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
         controller.playQueue(queueContext.ifEmpty { listOf(track) }, idx)
@@ -403,7 +419,8 @@ internal class KissaMusicCoordinator(
         uiState.update {
             it.copy(
                 isPlatterExpanded = if (openPlatterAfter) true else it.isPlatterExpanded,
-                statusBanner = null
+                statusBanner = null,
+                undoNotRecommendedTrackId = null
             )
         }
     }
@@ -429,8 +446,287 @@ internal class KissaMusicCoordinator(
     }
 
     fun clearQueue() {
+        resetRadioSession()
         controller.clearQueue()
-        uiState.update { it.copy(statusBanner = "Cleared playback queue") }
+        uiState.update { it.copy(statusBanner = "Cleared playback queue", undoNotRecommendedTrackId = null) }
+    }
+
+    fun toggleAutoplay() {
+        val next = !uiState.value.autoplayEnabled
+        scope.launch { repository.setAutoplayEnabled(next) }
+        uiState.update {
+            it.copy(
+                autoplayEnabled = next,
+                statusBanner = if (next) "Autoplay radio enabled" else "Autoplay radio paused",
+                undoNotRecommendedTrackId = null
+            )
+        }
+    }
+
+    fun startRadio(seedTrack: Track, openPlatterAfter: Boolean = false) {
+        if (seedTrack.sourceType == SourceType.AUDIOBOOK || seedTrack.isLiveStream) return
+        resetRadioSession()
+        hasCustomSessionLoaded = true
+        uiState.update {
+            it.copy(
+                statusBanner = "Tuning radio from '${seedTrack.title}'...",
+                undoNotRecommendedTrackId = null
+            )
+        }
+        startRadioJob = scope.launch {
+            try {
+                val state = uiState.value
+                val vid = seedTrack.ytmVideoId
+                    ?: runCatching {
+                        repository.ytmProvider.search("${seedTrack.title} ${seedTrack.artist}".trim())
+                            .firstOrNull()?.ytmVideoId
+                    }.getOrNull()
+
+                val radioPage = vid?.let { id ->
+                    runCatching { repository.ytmProvider.loadRadioQueue(id, limit = 25) }.getOrNull()
+                }
+                if (radioPage != null) {
+                    radioSeedVideoId = radioPage.seedVideoId
+                    radioContinuationToken = radioPage.continuationToken
+                    radioRelatedBrowseId = radioPage.relatedBrowseId
+                    triedAutoplaySeedIds += radioPage.seedVideoId
+                }
+
+                var rawCandidates = radioPage?.tracks.orEmpty()
+                if (rawCandidates.isEmpty()) {
+                    rawCandidates = runCatching { repository.getCachedRelatedSongs(seedTrack.id, 20) }
+                        .getOrDefault(emptyList())
+                }
+                if (rawCandidates.isEmpty() && state.allTracks.isNotEmpty()) {
+                    val primaryArtist = RecommendationEngine.parseArtists(seedTrack.artist)
+                        .firstOrNull()?.lowercase().orEmpty()
+                    rawCandidates = state.allTracks.filter {
+                        it.id != seedTrack.id &&
+                            it.sourceType != SourceType.AUDIOBOOK &&
+                            (primaryArtist.isNotEmpty() && it.artist.lowercase().contains(primaryArtist))
+                    }
+                }
+
+                val filtered = filterForPlaybackQueue(rawCandidates, listOf(seedTrack), state)
+                if (filtered.isNotEmpty() && seedTrack.id.isNotBlank()) {
+                    runCatching { repository.cacheRelatedSongs(seedTrack.id, filtered) }
+                }
+
+                val queue = listOf(seedTrack) + filtered
+                controller.playQueue(queue, 0)
+                scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
+                uiState.update {
+                    it.copy(
+                        isPlatterExpanded = if (openPlatterAfter) true else it.isPlatterExpanded,
+                        statusBanner = if (filtered.isNotEmpty()) {
+                            "Radio queued · ${filtered.size} similar tracks"
+                        } else {
+                            "Playing '${seedTrack.title}'"
+                        },
+                        undoNotRecommendedTrackId = null
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
+    }
+
+    fun extendQueueWithAutoplayIfNeeded(anchorQueue: List<Track>, anchorIndex: Int) {
+        val state = uiState.value
+        if (!state.autoplayEnabled) return
+        if (anchorQueue.isEmpty() || anchorIndex < (anchorQueue.lastIndex - 1).coerceAtLeast(0)) return
+        val current = anchorQueue.getOrNull(anchorIndex) ?: return
+        if (current.sourceType == SourceType.AUDIOBOOK || current.isLiveStream) return
+        if (autoplayJob?.isActive == true) return
+
+        autoplayJob = scope.launch {
+            try {
+                val freshBatch = resolveFourStageAutoplayBatch(anchorQueue, anchorIndex, uiState.value)
+                if (freshBatch.isNotEmpty()) {
+                    controller.appendTracksToQueue(freshBatch)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
+    }
+
+    private suspend fun resolveFourStageAutoplayBatch(
+        anchorQueue: List<Track>,
+        anchorIndex: Int,
+        state: KissaUiState
+    ): List<Track> {
+        val mutedArtists = computeMutedArtists(state)
+        val recentSkipped = computeRecentSkippedIds(state)
+
+        // Stage 1: Continuation page from active YouTube Radio session
+        val activeCont = radioContinuationToken
+        if (!activeCont.isNullOrBlank()) {
+            val page = runCatching {
+                repository.ytmProvider.loadRadioQueue(radioSeedVideoId.orEmpty(), continuation = activeCont, limit = 20)
+            }.getOrNull()
+            radioContinuationToken = page?.continuationToken
+            if (page?.relatedBrowseId != null) radioRelatedBrowseId = page.relatedBrowseId
+            val kept = RecommendationEngine.filterQueueCandidates(
+                candidates = page?.tracks.orEmpty(),
+                existingQueue = anchorQueue,
+                notRecommendedIds = state.notRecommendedIds,
+                mutedArtists = mutedArtists,
+                recentSkippedIds = recentSkipped
+            )
+            if (kept.isNotEmpty()) return kept.take(15)
+        }
+
+        // Stage 2: Walk backward through ExoPlayer queue for untried non-local seeds (RDAMVM<vid>)
+        for (idx in anchorIndex.coerceIn(0, anchorQueue.lastIndex) downTo 0) {
+            val candidateSeed = anchorQueue[idx]
+            if (candidateSeed.sourceType == SourceType.LOCAL || candidateSeed.sourceType == SourceType.AUDIOBOOK) {
+                continue
+            }
+            val seedKey = candidateSeed.ytmVideoId ?: candidateSeed.id
+            if (!triedAutoplaySeedIds.add(seedKey)) continue
+
+            val vid = candidateSeed.ytmVideoId
+                ?: runCatching {
+                    repository.ytmProvider.search("${candidateSeed.title} ${candidateSeed.artist}".trim())
+                        .firstOrNull()?.ytmVideoId
+                }.getOrNull()
+
+            if (!vid.isNullOrBlank()) {
+                val page = runCatching {
+                    repository.ytmProvider.loadRadioQueue(vid, limit = 25)
+                }.getOrNull()
+                if (page != null) {
+                    radioSeedVideoId = page.seedVideoId
+                    radioContinuationToken = page.continuationToken
+                    if (page.relatedBrowseId != null) radioRelatedBrowseId = page.relatedBrowseId
+                    val kept = RecommendationEngine.filterQueueCandidates(
+                        candidates = page.tracks,
+                        existingQueue = anchorQueue,
+                        notRecommendedIds = state.notRecommendedIds,
+                        mutedArtists = mutedArtists,
+                        recentSkippedIds = recentSkipped
+                    )
+                    if (kept.isNotEmpty()) {
+                        runCatching { repository.cacheRelatedSongs(candidateSeed.id, kept) }
+                        return kept.take(15)
+                    }
+                }
+            }
+        }
+
+        // Stage 3: Related Browse endpoint extracted from /youtubei/v1/next
+        val relBrowseId = radioRelatedBrowseId
+        if (!relBrowseId.isNullOrBlank()) {
+            val related = runCatching {
+                repository.ytmProvider.loadBrowseTracks(relBrowseId, limit = 20)
+            }.getOrDefault(emptyList())
+            val kept = RecommendationEngine.filterQueueCandidates(
+                candidates = related,
+                existingQueue = anchorQueue,
+                notRecommendedIds = state.notRecommendedIds,
+                mutedArtists = mutedArtists,
+                recentSkippedIds = recentSkipped
+            )
+            if (kept.isNotEmpty()) return kept.take(15)
+        }
+
+        // Stage 4: Artist catalog fallback + offline library/Hi-Res similar tracks fallback
+        val fallbackSeed = anchorQueue.getOrNull(anchorIndex) ?: anchorQueue.lastOrNull()
+        if (fallbackSeed != null) {
+            val year = Calendar.getInstance().get(Calendar.YEAR).toString()
+            val (artistSongs, _) = runCatching {
+                repository.ytmProvider.loadArtistCatalog(fallbackSeed.artistBrowseId, fallbackSeed.artist, year, limit = 15)
+            }.getOrDefault(emptyList<Track>() to emptyList())
+            val cachedRel = runCatching { repository.getCachedRelatedSongs(fallbackSeed.id, 15) }
+                .getOrDefault(emptyList())
+            val libraryFallback = state.allTracks.filter { it.sourceType != SourceType.AUDIOBOOK && !it.isLiveStream }
+            val kept = RecommendationEngine.filterQueueCandidates(
+                candidates = (artistSongs + cachedRel + libraryFallback),
+                existingQueue = anchorQueue,
+                notRecommendedIds = state.notRecommendedIds,
+                mutedArtists = mutedArtists,
+                recentSkippedIds = recentSkipped
+            )
+            if (kept.isNotEmpty()) return kept.take(10)
+        }
+        return emptyList()
+    }
+
+    fun markNotRecommended(track: Track) {
+        val idsToBlock = buildSet {
+            add(track.id)
+            track.ytmVideoId?.takeIf { it.isNotBlank() }?.let { add("ytm_$it") }
+        }
+        lastNotRecommendedIds = idsToBlock
+        scope.launch {
+            idsToBlock.forEach { repository.markNotRecommended(it) }
+        }
+        controller.removeTrackIdsFromUpcomingQueue(idsToBlock)
+        val currentlyPlaying = playback.value.currentTrack
+        if (currentlyPlaying?.id == track.id && playback.value.queue.size > 1) {
+            controller.skipNext()
+        }
+        uiState.update {
+            it.copy(
+                statusBanner = "Won't recommend '${track.title}'",
+                undoNotRecommendedTrackId = track.id
+            )
+        }
+    }
+
+    fun undoNotRecommended() {
+        val targetId = uiState.value.undoNotRecommendedTrackId ?: return
+        val idsToUnblock = lastNotRecommendedIds.ifEmpty { setOf(targetId) }
+        lastNotRecommendedIds = emptySet()
+        scope.launch {
+            idsToUnblock.forEach { repository.unmarkNotRecommended(it) }
+        }
+        uiState.update {
+            it.copy(
+                statusBanner = "Restored to recommendations",
+                undoNotRecommendedTrackId = null
+            )
+        }
+    }
+
+    private fun resetRadioSession() {
+        startRadioJob?.cancel()
+        autoplayJob?.cancel()
+        radioSeedVideoId = null
+        radioContinuationToken = null
+        radioRelatedBrowseId = null
+        triedAutoplaySeedIds.clear()
+    }
+
+    private fun filterForPlaybackQueue(
+        candidates: List<Track>,
+        existingQueue: List<Track>,
+        state: KissaUiState
+    ): List<Track> = RecommendationEngine.filterQueueCandidates(
+        candidates = candidates,
+        existingQueue = existingQueue,
+        notRecommendedIds = state.notRecommendedIds,
+        mutedArtists = computeMutedArtists(state),
+        recentSkippedIds = computeRecentSkippedIds(state)
+    )
+
+    private fun computeMutedArtists(state: KissaUiState): Set<String> {
+        val cutoff = System.currentTimeMillis() - RecommendationEngine.SKIP_WINDOW_DAYS * 86_400_000L
+        val counts = HashMap<String, Int>()
+        state.skipSignals.filter { it.timestampMs >= cutoff }.forEach { sig ->
+            RecommendationEngine.parseArtists(sig.artist).forEach { a ->
+                val k = RecommendationEngine.normalizeArtistKey(a)
+                counts[k] = (counts[k] ?: 0) + 1
+            }
+        }
+        return counts.filterValues { it >= RecommendationEngine.ARTIST_MUTE_SKIP_THRESHOLD }.keys
+    }
+
+    private fun computeRecentSkippedIds(state: KissaUiState): Set<String> {
+        val cutoff = System.currentTimeMillis() - RecommendationEngine.SKIP_WINDOW_DAYS * 86_400_000L
+        return state.skipSignals.asSequence().filter { it.timestampMs >= cutoff }.mapTo(HashSet()) { it.trackId }
     }
 
     fun saveQueueAsPlaylist(name: String, note: String = "") {
@@ -731,9 +1027,30 @@ internal class KissaMusicCoordinator(
     fun logTrackPlayIfNeeded(track: Track) {
         if (lastLoggedTrackId != track.id) {
             lastLoggedTrackId = track.id
+            currentLogRowId = 0L
             scope.launch {
-                repository.logListeningSession(track, track.durationMs)
+                val insertedId = repository.logListeningSession(track, 0L)
+                if (lastLoggedTrackId == track.id) {
+                    currentLogRowId = insertedId
+                }
             }
+        }
+    }
+
+    fun commitTrackPlayProgress(trackId: String, playedMs: Long) {
+        val rowId = currentLogRowId
+        if (lastLoggedTrackId == trackId && rowId > 0L && playedMs > 0L) {
+            scope.launch {
+                repository.updateListeningSessionDuration(rowId, playedMs)
+            }
+        }
+    }
+
+    fun recordSkipIfEligible(track: Track, playedMs: Long) {
+        if (track.sourceType == SourceType.AUDIOBOOK || track.isLiveStream) return
+        if (!RecommendationEngine.shouldRecordSkip(playedMs, track.durationMs)) return
+        scope.launch {
+            repository.recordSkipSignal(track)
         }
     }
 
