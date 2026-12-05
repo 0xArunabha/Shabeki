@@ -121,6 +121,7 @@ import com.shabeki.player.ui.components.ShabekiMasthead
 import com.shabeki.player.ui.components.TasteEditorModalSheet
 import com.shabeki.player.ui.components.Top50PlaylistSheet
 import com.shabeki.player.ui.components.VintagePlaylistCover
+import com.shabeki.player.ui.components.rememberTopChromeCollapseState
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberReduceMotion
 import com.shabeki.player.ui.screens.AudiobookDeckSheet
@@ -569,6 +570,18 @@ fun ShabekiApp(
                 animationSpec = tween(220),
                 label = "shellOverlayDepthAlpha"
             )
+            val topChromeCollapseState = rememberTopChromeCollapseState()
+            val isOnSearch = (uiState.activeRoom == ShabekiRoom.DOSTOY && uiState.dostoyTab == DostoyDestination.CATALOG) ||
+                (uiState.activeRoom == ShabekiRoom.MUSIC && uiState.currentTab == MainDestination.SEARCH)
+            val isViewingMusicLibrary = uiState.activeRoom == ShabekiRoom.MUSIC &&
+                !isOnSearch &&
+                uiState.currentTab == MainDestination.CRATE
+            LaunchedEffect(isViewingMusicLibrary) {
+                if (!isViewingMusicLibrary) {
+                    topChromeCollapseState.expandSmoothly()
+                }
+            }
+
             // Dual-room Shabeki shell: Masthead Switch -> Active Room Canvas -> MiniPlatterStrip -> BottomBar
             Column(
                 modifier = Modifier
@@ -590,11 +603,9 @@ fun ShabekiApp(
                     isDarkSurface = colors.isDark,
                     onToggleSurface = viewModel::cycleSurfaceMode,
                     listenerProfile = uiState.listenerProfile,
-                    onOpenListenerPass = null
+                    onOpenListenerPass = null,
+                    collapseState = topChromeCollapseState
                 )
-
-                val isOnSearch = (uiState.activeRoom == ShabekiRoom.DOSTOY && uiState.dostoyTab == DostoyDestination.CATALOG) ||
-                    (uiState.activeRoom == ShabekiRoom.MUSIC && uiState.currentTab == MainDestination.SEARCH)
 
                 Box(
                     modifier = Modifier
@@ -921,7 +932,8 @@ fun ShabekiApp(
                             onOpenManageImports = viewModel::openManageImports,
                             onResyncPlaylist = viewModel::resyncImportedPlaylist,
                             onExportPlaylistCsv = { pl -> viewModel.exportPlaylistCsv(context, pl) },
-                            onConsumeRequestedPlaylistId = { requestedPlaylistId = null }
+                            onConsumeRequestedPlaylistId = { requestedPlaylistId = null },
+                            collapseState = topChromeCollapseState
                         )
                                     }
                                 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,13 +72,17 @@ internal fun AlbumsLibraryGrid(
     onPlayCrate: (AlbumCrate) -> Unit,
     onClearFilter: () -> Unit,
     modifier: Modifier = Modifier,
-    layoutMode: LibraryLayoutMode = LibraryLayoutMode.GRID
+    layoutMode: LibraryLayoutMode = LibraryLayoutMode.GRID,
+    onScrollableChanged: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
     val rows = remember(crates) { crates.chunked(2) }
+    val listState = rememberLazyListState()
+    ReportListScrollCapability(listState, onScrollableChanged)
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(if (layoutMode == LibraryLayoutMode.GRID) 12.dp else 8.dp)
@@ -265,12 +270,16 @@ internal fun ArtistsLibraryList(
     groups: List<ArtistGroup>,
     resolveCoverResId: (String?) -> Int,
     onSelectArtist: (ArtistGroup) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScrollableChanged: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
+    val listState = rememberLazyListState()
+    ReportListScrollCapability(listState, onScrollableChanged)
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -341,12 +350,16 @@ internal fun ArtistsLibraryList(
 internal fun FoldersLibraryList(
     groups: List<FolderGroup>,
     onSelectFolder: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScrollableChanged: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
+    val listState = rememberLazyListState()
+    ReportListScrollCapability(listState, onScrollableChanged)
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -424,13 +437,17 @@ internal fun PhysicalCrateDeckSection(
     onLoadCrateOnPlatter: (AlbumCrate) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onClearFilter: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScrollableChanged: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
     val activeCrate = crates.getOrNull(activeCrateIndex)
+    val listState = rememberLazyListState()
+    ReportListScrollCapability(listState, onScrollableChanged)
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

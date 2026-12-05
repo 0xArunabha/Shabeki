@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +73,20 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
+internal fun ReportListScrollCapability(
+    listState: LazyListState,
+    onScrollableChanged: ((Boolean) -> Unit)?
+) {
+    if (onScrollableChanged == null) return
+    val canScroll by remember(listState) {
+        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
+    LaunchedEffect(canScroll, onScrollableChanged) {
+        onScrollableChanged(canScroll)
+    }
+}
+
+@Composable
 internal fun SongsLibraryList(
     tracks: List<Track>,
     crateFilter: CrateFilter,
@@ -93,11 +110,13 @@ internal fun SongsLibraryList(
     onRemoveHiRes: (String) -> Unit = {},
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
-    onShareCard: ((Track) -> Unit)? = null
+    onShareCard: ((Track) -> Unit)? = null,
+    onScrollableChanged: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
     val listState = rememberLazyListState()
+    ReportListScrollCapability(listState, onScrollableChanged)
     val coroutineScope = rememberCoroutineScope()
 
     val showAzRail = tracks.size >= 20

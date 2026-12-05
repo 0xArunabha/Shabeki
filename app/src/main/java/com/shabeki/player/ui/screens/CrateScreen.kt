@@ -1,11 +1,6 @@
 package com.shabeki.player.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,13 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -84,12 +80,15 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.ShabekiHeaderIconButton
+import com.shabeki.player.ui.components.TopChromeCollapseState
+import com.shabeki.player.ui.components.rememberTopChromeCollapseState
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.ShabekiTheme
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import kotlin.math.roundToInt
 
 internal const val FAVORITES_SYNC_KEY = "__favorites__"
 
@@ -167,7 +166,8 @@ fun CrateScreen(
     onOpenManageImports: () -> Unit = {},
     onResyncPlaylist: (ShabekiPlaylist) -> Unit = {},
     onExportPlaylistCsv: (ShabekiPlaylist) -> Unit = {},
-    onConsumeRequestedPlaylistId: () -> Unit = {}
+    onConsumeRequestedPlaylistId: () -> Unit = {},
+    collapseState: TopChromeCollapseState = rememberTopChromeCollapseState()
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -331,11 +331,10 @@ fun CrateScreen(
         filteredCrates.indexOfFirst { it.id == selectedCrateId }.takeIf { it >= 0 } ?: 0
     }
 
-    var isTopChromeCollapsed by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val collapseThresholdPx = with(density) { 24.dp.toPx() }
-    val expandThresholdPx = with(density) { 12.dp.toPx() }
+    val collapsedEnoughForMenu by remember(collapseState) {
+        derivedStateOf { collapseState.crateCollapseFraction > 0.2f }
+    }
 
     LaunchedEffect(
         crateViewMode,
@@ -344,217 +343,26 @@ fun CrateScreen(
         selectedPlaylistDrill,
         quickHub,
         crateFilter,
-        layoutMode
+        layoutMode,
+        showLibrarySearch
     ) {
-        isTopChromeCollapsed = false
+        collapseState.expandSmoothly()
     }
 
-    LaunchedEffect(isTopChromeCollapsed) {
-        if (isTopChromeCollapsed) showSortMenu = false
+    LaunchedEffect(collapsedEnoughForMenu) {
+        if (collapsedEnoughForMenu) showSortMenu = false
     }
 
-    val chromeNestedScroll = remember(collapseThresholdPx, expandThresholdPx) {
-        object : NestedScrollConnection {
-            private var downAccumulatedPx = 0f
-            private var upAccumulatedPx = 0f
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source != NestedScrollSource.UserInput) {
-                    if (isTopChromeCollapsed && available.y > 2f && consumed.y == 0f) {
-                        downAccumulatedPx = 0f
-                        upAccumulatedPx = 0f
-                        isTopChromeCollapsed = false
-                    }
-                    return Offset.Zero
-                }
-
-                val consumedY = consumed.y
-                when {
-                    consumedY < -0.5f -> {
-                        upAccumulatedPx = 0f
-                        downAccumulatedPx += -consumedY
-                        if (!isTopChromeCollapsed && downAccumulatedPx >= collapseThresholdPx) {
-                            downAccumulatedPx = 0f
-                            isTopChromeCollapsed = true
-                        }
-                    }
-                    consumedY > 0.5f -> {
-                        downAccumulatedPx = 0f
-                        upAccumulatedPx += consumedY
-                        if (isTopChromeCollapsed && upAccumulatedPx >= expandThresholdPx) {
-                            upAccumulatedPx = 0f
-                            isTopChromeCollapsed = false
-                        }
-                    }
-                    available.y > 4f && isTopChromeCollapsed -> {
-                        downAccumulatedPx = 0f
-                        upAccumulatedPx = 0f
-                        isTopChromeCollapsed = false
-                    }
-                }
-                return Offset.Zero
-            }
-        }
+    LaunchedEffect(collapseState.maxTotalInt) {
+        collapseState.clampToBounds()
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
-            .nestedScroll(chromeNestedScroll)
+            .nestedScroll(collapseState.nestedScrollConnection)
     ) {
-        // 1. Collapsible Hero Header (Library title + Import / Manage / Search)
-        AnimatedVisibility(
-            visible = !isTopChromeCollapsed,
-            enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
-            exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(animationSpec = tween(150))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Library",
-                        style = typo.crateDisplay,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = buildString {
-                            append("${allTracks.size} ${if (allTracks.size == 1) "song" else "songs"}")
-                            if (totalLibraryDurationMs > 0L) {
-                                append(", ")
-                                append(formatCompactDuration(totalLibraryDurationMs))
-                            }
-                        },
-                        style = typo.monoMicro,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .shabekiTactilePress(pressedScale = 0.95f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainerHigh)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Import playlist") {
-                                onImportPlaylist()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileDownload,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "Import",
-                            style = typo.uiMicro,
-                            color = colors.primary,
-                            maxLines = 1
-                        )
-                    }
-
-                    if (importBatchCount > 0 || importedPlaylistsCount > 0) {
-                        ShabekiHeaderIconButton(
-                            icon = Icons.Rounded.Tune,
-                            contentDescription = "Manage imports",
-                            tint = colors.primary,
-                            onClick = onOpenManageImports
-                        )
-                    }
-
-                    ShabekiHeaderIconButton(
-                        icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                        contentDescription = if (showLibrarySearch) "Close library filter" else "Filter library",
-                        tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
-                        onClick = {
-                            if (showLibrarySearch) {
-                                onUpdateLibraryQuery("")
-                                showLibrarySearch = false
-                            } else {
-                                showLibrarySearch = true
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        // Expandable Library Search Bar
-        AnimatedVisibility(visible = showLibrarySearch || librarySearchQuery.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 4.dp)
-                    .heightIn(min = 42.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainerLowest)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (librarySearchQuery.isEmpty()) {
-                        Text(
-                            text = "Filter songs, albums, playlists…",
-                            style = typo.body,
-                            color = colors.outline,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = librarySearchQuery,
-                        onValueChange = onUpdateLibraryQuery,
-                        singleLine = true,
-                        textStyle = typo.body.copy(color = colors.onSurface),
-                        cursorBrush = SolidColor(colors.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (librarySearchQuery.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear filter",
-                        tint = colors.outline,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable(role = Role.Button, onClickLabel = "Clear filter") { onUpdateLibraryQuery("") }
-                    )
-                }
-            }
-        }
-
-        // 2-4. Collapsible Quick-Tiles, View Strip, Source Filters, Permission Callout & Control Bar
         val activePlaylistDrill = playlists.firstOrNull { it.id == selectedPlaylistDrill }
         val visibleTracksForSummary = when {
             crateViewMode == CrateViewMode.ARTISTS && selectedArtistDrill != null -> {
@@ -586,213 +394,8 @@ fun CrateScreen(
             } else emptyList()
         }
 
-        AnimatedVisibility(
-            visible = !isTopChromeCollapsed,
-            enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
-            exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(animationSpec = tween(150))
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // 2. Three Quick-Tiles (Favorites / Offline / Imported)
-                val favTileSelected = quickHub == LibraryQuickHub.FAVORITES ||
-                    (quickHub == LibraryQuickHub.NONE && crateFilter == CrateFilter.FAVORITES)
-                val offlineTileSelected = quickHub == LibraryQuickHub.OFFLINE
-                val importedTileSelected = quickHub == LibraryQuickHub.IMPORTED
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LibraryQuickHubTile(
-                        label = "Favorites",
-                        count = favoriteIds.size,
-                        icon = if (favTileSelected) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        selected = favTileSelected,
-                        onClick = {
-                            if (favTileSelected) {
-                                onSelectQuickHub(LibraryQuickHub.NONE)
-                                if (crateFilter == CrateFilter.FAVORITES) onSelectFilter(CrateFilter.ALL)
-                            } else {
-                                onSelectQuickHub(LibraryQuickHub.FAVORITES)
-                                onSelectFilter(CrateFilter.FAVORITES)
-                                if (crateViewMode == CrateViewMode.PLAYLISTS) onSelectViewMode(CrateViewMode.SONGS)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    LibraryQuickHubTile(
-                        label = "Offline",
-                        count = offlineTrackIds.size,
-                        icon = Icons.Rounded.DownloadDone,
-                        selected = offlineTileSelected,
-                        onClick = {
-                            if (offlineTileSelected) {
-                                onSelectQuickHub(LibraryQuickHub.NONE)
-                            } else {
-                                onSelectQuickHub(LibraryQuickHub.OFFLINE)
-                                if (crateFilter == CrateFilter.PLAYLISTS || crateFilter == CrateFilter.HISTORY) {
-                                    onSelectFilter(CrateFilter.ALL)
-                                }
-                                if (crateViewMode == CrateViewMode.PLAYLISTS || crateViewMode == CrateViewMode.DECK) {
-                                    onSelectViewMode(CrateViewMode.SONGS)
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    LibraryQuickHubTile(
-                        label = "Imported",
-                        count = importedPlaylistsCount,
-                        icon = Icons.Rounded.FileDownload,
-                        selected = importedTileSelected,
-                        onClick = {
-                            if (importedTileSelected) {
-                                onSelectQuickHub(LibraryQuickHub.NONE)
-                            } else {
-                                onSelectQuickHub(LibraryQuickHub.IMPORTED)
-                                onSelectViewMode(CrateViewMode.PLAYLISTS)
-                                selectedPlaylistDrill = null
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // 3. Direct View Strip (Songs · Albums · Artists · Playlists · Folders)
-                val viewTabs = remember {
-                    listOf(
-                        CrateViewMode.SONGS to "Songs",
-                        CrateViewMode.ALBUMS to "Albums",
-                        CrateViewMode.ARTISTS to "Artists",
-                        CrateViewMode.PLAYLISTS to "Playlists",
-                        CrateViewMode.FOLDERS to "Folders"
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    viewTabs.forEach { (mode, label) ->
-                        val isSelected = crateViewMode == mode ||
-                            (mode == CrateViewMode.ALBUMS && crateViewMode == CrateViewMode.DECK)
-                        LibraryChip(
-                            label = label,
-                            selected = isSelected,
-                            accent = true,
-                            onClick = {
-                                if (mode == CrateViewMode.PLAYLISTS) {
-                                    onSelectViewMode(CrateViewMode.PLAYLISTS)
-                                    selectedPlaylistDrill = null
-                                } else {
-                                    if (quickHub == LibraryQuickHub.IMPORTED) {
-                                        onSelectQuickHub(LibraryQuickHub.NONE)
-                                    }
-                                    if (crateFilter == CrateFilter.PLAYLISTS) {
-                                        onSelectFilter(CrateFilter.ALL)
-                                    }
-                                    onSelectViewMode(mode)
-                                }
-                            }
-                        )
-                    }
-                }
-
-                // Source Filter Strip when browsing Songs / Albums / Artists / Folders
-                if (crateViewMode != CrateViewMode.PLAYLISTS) {
-                    val sourceFilters = remember {
-                        listOf(
-                            CrateFilter.ALL to "All",
-                            CrateFilter.LOCAL to "Local",
-                            CrateFilter.YTM to "YT Music",
-                            CrateFilter.HI_RES to "Hi-Res",
-                            CrateFilter.HISTORY to "History"
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        sourceFilters.forEach { (filter, label) ->
-                            val selected = crateFilter == filter
-                            LibraryChip(
-                                label = label,
-                                selected = selected,
-                                accent = false,
-                                onClick = {
-                                    if (quickHub == LibraryQuickHub.FAVORITES || quickHub == LibraryQuickHub.IMPORTED) {
-                                        onSelectQuickHub(LibraryQuickHub.NONE)
-                                    }
-                                    onSelectFilter(filter)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Permission callout if Local audio isn't connected yet
-                if (!hasAudioPermission && (crateFilter == CrateFilter.ALL || crateFilter == CrateFilter.LOCAL) && crateViewMode != CrateViewMode.PLAYLISTS) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.surfaceContainerLow)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(2.5.dp)
-                                .height(22.dp)
-                                .background(colors.primary)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Allow audio access for local files",
-                                style = typo.body.copy(fontSize = 12.sp),
-                                color = colors.onSurface
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.primary)
-                                .clickable(onClick = onRequestAudioPermission)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Allow",
-                                style = typo.uiMicro,
-                                color = colors.onPrimary
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                }
-            }
-        }
-
-        // 4. Compact Control Row + Favorites Offline Bar (collapses on scroll when not inside a drill)
-        AnimatedVisibility(
-            visible = !isTopChromeCollapsed || activeDrill != null,
-            enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(180)),
-            exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+        val controlAndFavoritesSection: @Composable (Modifier) -> Unit = { sectionModifier ->
+            Column(modifier = sectionModifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1053,6 +656,401 @@ fun CrateScreen(
             }
         }
 
+        // 1-4. Continuous 1:1 scrubbed collapsible Library header & filter stack
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                    val fullH = placeable.height
+                    if (collapseState.maxCrateHeightPx != fullH) {
+                        collapseState.maxCrateHeightPx = fullH
+                    }
+                    val collapsed = collapseState.crateCollapsedInt.coerceIn(0, fullH)
+                    val visibleH = (fullH - collapsed).coerceIn(0, fullH)
+                    val p = if (fullH > 0) (collapsed.toFloat() / fullH.toFloat()).coerceIn(0f, 1f) else 0f
+                    layout(placeable.width, visibleH) {
+                        val yOffset = -(collapsed * 0.85f).roundToInt()
+                        placeable.placeRelativeWithLayer(0, yOffset) {
+                            alpha = (1f - ((p - 0.78f) / 0.22f).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 1. Library Title + Compact Stats + Search / Import / Manage
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val stage = (collapseState.crateCollapseFraction / 0.50f).coerceIn(0f, 1f)
+                            alpha = 1f - stage
+                            val scale = 1f - 0.045f * stage
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = -stage * 10.dp.toPx()
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        }
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Library",
+                            style = typo.crateDisplay,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append("${allTracks.size} ${if (allTracks.size == 1) "song" else "songs"}")
+                                if (totalLibraryDurationMs > 0L) {
+                                    append(", ")
+                                    append(formatCompactDuration(totalLibraryDurationMs))
+                                }
+                            },
+                            style = typo.monoMicro,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .shabekiTactilePress(pressedScale = 0.95f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainerHigh)
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button, onClickLabel = "Import playlist") {
+                                    onImportPlaylist()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Import",
+                                style = typo.uiMicro,
+                                color = colors.primary,
+                                maxLines = 1
+                            )
+                        }
+
+                        if (importBatchCount > 0 || importedPlaylistsCount > 0) {
+                            ShabekiHeaderIconButton(
+                                icon = Icons.Rounded.Tune,
+                                contentDescription = "Manage imports",
+                                tint = colors.primary,
+                                onClick = onOpenManageImports
+                            )
+                        }
+
+                        ShabekiHeaderIconButton(
+                            icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (showLibrarySearch) "Close library filter" else "Filter library",
+                            tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
+                            onClick = {
+                                if (showLibrarySearch) {
+                                    onUpdateLibraryQuery("")
+                                    showLibrarySearch = false
+                                } else {
+                                    showLibrarySearch = true
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // 2. Three Quick-Tiles (Favorites / Offline / Imported)
+                val favTileSelected = quickHub == LibraryQuickHub.FAVORITES ||
+                    (quickHub == LibraryQuickHub.NONE && crateFilter == CrateFilter.FAVORITES)
+                val offlineTileSelected = quickHub == LibraryQuickHub.OFFLINE
+                val importedTileSelected = quickHub == LibraryQuickHub.IMPORTED
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val stage = ((collapseState.crateCollapseFraction - 0.05f) / 0.55f).coerceIn(0f, 1f)
+                            alpha = 1f - stage
+                            val scale = 1f - 0.035f * stage
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 0.2f)
+                        }
+                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LibraryQuickHubTile(
+                        label = "Favorites",
+                        count = favoriteIds.size,
+                        icon = if (favTileSelected) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        selected = favTileSelected,
+                        onClick = {
+                            if (favTileSelected) {
+                                onSelectQuickHub(LibraryQuickHub.NONE)
+                                if (crateFilter == CrateFilter.FAVORITES) onSelectFilter(CrateFilter.ALL)
+                            } else {
+                                onSelectQuickHub(LibraryQuickHub.FAVORITES)
+                                onSelectFilter(CrateFilter.FAVORITES)
+                                if (crateViewMode == CrateViewMode.PLAYLISTS) onSelectViewMode(CrateViewMode.SONGS)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    LibraryQuickHubTile(
+                        label = "Offline",
+                        count = offlineTrackIds.size,
+                        icon = Icons.Rounded.DownloadDone,
+                        selected = offlineTileSelected,
+                        onClick = {
+                            if (offlineTileSelected) {
+                                onSelectQuickHub(LibraryQuickHub.NONE)
+                            } else {
+                                onSelectQuickHub(LibraryQuickHub.OFFLINE)
+                                if (crateFilter == CrateFilter.PLAYLISTS || crateFilter == CrateFilter.HISTORY) {
+                                    onSelectFilter(CrateFilter.ALL)
+                                }
+                                if (crateViewMode == CrateViewMode.PLAYLISTS || crateViewMode == CrateViewMode.DECK) {
+                                    onSelectViewMode(CrateViewMode.SONGS)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    LibraryQuickHubTile(
+                        label = "Imported",
+                        count = importedPlaylistsCount,
+                        icon = Icons.Rounded.FileDownload,
+                        selected = importedTileSelected,
+                        onClick = {
+                            if (importedTileSelected) {
+                                onSelectQuickHub(LibraryQuickHub.NONE)
+                            } else {
+                                onSelectQuickHub(LibraryQuickHub.IMPORTED)
+                                onSelectViewMode(CrateViewMode.PLAYLISTS)
+                                selectedPlaylistDrill = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // 3. View & Source Filter Strips + Permission Callout
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val stage = ((collapseState.crateCollapseFraction - 0.20f) / 0.60f).coerceIn(0f, 1f)
+                            alpha = 1f - stage
+                        }
+                ) {
+                    val viewTabs = remember {
+                        listOf(
+                            CrateViewMode.SONGS to "Songs",
+                            CrateViewMode.ALBUMS to "Albums",
+                            CrateViewMode.ARTISTS to "Artists",
+                            CrateViewMode.PLAYLISTS to "Playlists",
+                            CrateViewMode.FOLDERS to "Folders"
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        viewTabs.forEach { (mode, label) ->
+                            val isSelected = crateViewMode == mode ||
+                                (mode == CrateViewMode.ALBUMS && crateViewMode == CrateViewMode.DECK)
+                            LibraryChip(
+                                label = label,
+                                selected = isSelected,
+                                accent = true,
+                                onClick = {
+                                    if (mode == CrateViewMode.PLAYLISTS) {
+                                        onSelectViewMode(CrateViewMode.PLAYLISTS)
+                                        selectedPlaylistDrill = null
+                                    } else {
+                                        if (quickHub == LibraryQuickHub.IMPORTED) {
+                                            onSelectQuickHub(LibraryQuickHub.NONE)
+                                        }
+                                        if (crateFilter == CrateFilter.PLAYLISTS) {
+                                            onSelectFilter(CrateFilter.ALL)
+                                        }
+                                        onSelectViewMode(mode)
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (crateViewMode != CrateViewMode.PLAYLISTS) {
+                        val sourceFilters = remember {
+                            listOf(
+                                CrateFilter.ALL to "All",
+                                CrateFilter.LOCAL to "Local",
+                                CrateFilter.YTM to "YT Music",
+                                CrateFilter.HI_RES to "Hi-Res",
+                                CrateFilter.HISTORY to "History"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 18.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            sourceFilters.forEach { (filter, label) ->
+                                val selected = crateFilter == filter
+                                LibraryChip(
+                                    label = label,
+                                    selected = selected,
+                                    accent = false,
+                                    onClick = {
+                                        if (quickHub == LibraryQuickHub.FAVORITES || quickHub == LibraryQuickHub.IMPORTED) {
+                                            onSelectQuickHub(LibraryQuickHub.NONE)
+                                        }
+                                        onSelectFilter(filter)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (!hasAudioPermission && (crateFilter == CrateFilter.ALL || crateFilter == CrateFilter.LOCAL) && crateViewMode != CrateViewMode.PLAYLISTS) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceContainerLow)
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(22.dp)
+                                    .background(colors.primary)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Allow audio access for local files",
+                                    style = typo.body.copy(fontSize = 12.sp),
+                                    color = colors.onSurface
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.primary)
+                                    .clickable(onClick = onRequestAudioPermission)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Allow",
+                                    style = typo.uiMicro,
+                                    color = colors.onPrimary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                    }
+                }
+
+                if (activeDrill == null) {
+                    controlAndFavoritesSection(
+                        Modifier.graphicsLayer {
+                            val stage = ((collapseState.crateCollapseFraction - 0.36f) / 0.58f).coerceIn(0f, 1f)
+                            alpha = 1f - stage
+                        }
+                    )
+                }
+            }
+        }
+
+        // Expandable Library Search Bar (stays pinned when active)
+        AnimatedVisibility(visible = showLibrarySearch || librarySearchQuery.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 4.dp)
+                    .heightIn(min = 42.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainerLowest)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (librarySearchQuery.isEmpty()) {
+                        Text(
+                            text = "Filter songs, albums, playlists…",
+                            style = typo.body,
+                            color = colors.outline,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = librarySearchQuery,
+                        onValueChange = onUpdateLibraryQuery,
+                        singleLine = true,
+                        textStyle = typo.body.copy(color = colors.onSurface),
+                        cursorBrush = SolidColor(colors.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (librarySearchQuery.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear filter",
+                        tint = colors.outline,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable(role = Role.Button, onClickLabel = "Clear filter") { onUpdateLibraryQuery("") }
+                    )
+                }
+            }
+        }
+
+        if (activeDrill != null) {
+            controlAndFavoritesSection(Modifier)
+        }
+
         // 5. Active Content Surface
         when (crateViewMode) {
             CrateViewMode.SONGS -> {
@@ -1079,6 +1077,7 @@ fun CrateScreen(
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
                     onShareCard = onShareTrackCard,
+                    onScrollableChanged = { collapseState.canContentScroll = it },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1097,6 +1096,7 @@ fun CrateScreen(
                     onPlayCrate = onLoadCrateOnPlatter,
                     onClearFilter = { onUpdateLibraryQuery("") },
                     layoutMode = layoutMode,
+                    onScrollableChanged = { collapseState.canContentScroll = it },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1127,6 +1127,7 @@ fun CrateScreen(
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                         onShareCard = onShareTrackCard,
+                        onScrollableChanged = { collapseState.canContentScroll = it },
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -1134,6 +1135,7 @@ fun CrateScreen(
                         groups = artistGroups,
                         resolveCoverResId = resolveCoverResId,
                         onSelectArtist = { selectedArtistDrill = it.name },
+                        onScrollableChanged = { collapseState.canContentScroll = it },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1165,12 +1167,14 @@ fun CrateScreen(
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                         onShareCard = onShareTrackCard,
+                        onScrollableChanged = { collapseState.canContentScroll = it },
                         modifier = Modifier.weight(1f)
                     )
                 } else {
                     FoldersLibraryList(
                         groups = folderGroups,
                         onSelectFolder = { selectedFolderDrill = it },
+                        onScrollableChanged = { collapseState.canContentScroll = it },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1213,6 +1217,7 @@ fun CrateScreen(
                     onResyncPlaylist = onResyncPlaylist,
                     onExportPlaylistCsv = onExportPlaylistCsv,
                     onImportPlaylist = onImportPlaylist,
+                    onScrollableChanged = { collapseState.canContentScroll = it },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1228,6 +1233,7 @@ fun CrateScreen(
                     onLoadCrateOnPlatter = onLoadCrateOnPlatter,
                     onPlayTrack = onPlayTrack,
                     onClearFilter = { onUpdateLibraryQuery("") },
+                    onScrollableChanged = { collapseState.canContentScroll = it },
                     modifier = Modifier.weight(1f)
                 )
             }

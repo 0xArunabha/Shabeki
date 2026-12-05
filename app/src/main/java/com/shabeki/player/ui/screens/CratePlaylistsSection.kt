@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,7 +138,8 @@ internal fun PlaylistsLibrarySection(
     showOnlyImported: Boolean = false,
     onResyncPlaylist: (ShabekiPlaylist) -> Unit = {},
     onExportPlaylistCsv: (ShabekiPlaylist) -> Unit = {},
-    onImportPlaylist: () -> Unit = {}
+    onImportPlaylist: () -> Unit = {},
+    onScrollableChanged: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -155,8 +157,11 @@ internal fun PlaylistsLibrarySection(
         val originLabel = sourceBadgeLabel(activePlaylist.sourcePlatform)
         val isResyncing = resyncingPlaylistId == activePlaylist.id
         var menuOpen by remember(activePlaylist.id) { mutableStateOf(false) }
+        val detailListState = rememberLazyListState()
+        ReportListScrollCapability(detailListState, onScrollableChanged)
 
         LazyColumn(
+            state = detailListState,
             modifier = modifier.fillMaxWidth(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -504,7 +509,11 @@ internal fun PlaylistsLibrarySection(
         }
     }
 
+    val listState = rememberLazyListState()
+    ReportListScrollCapability(listState, onScrollableChanged)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
