@@ -131,6 +131,7 @@ internal class KissaSettingsCoordinator(
                 dostoyTab = tab,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
+                isLyricsStageOpen = false,
                 isAudiobookDeckExpanded = false,
                 selectedBookForDetail = null
             )
@@ -139,7 +140,7 @@ internal class KissaSettingsCoordinator(
 
     fun openActiveDeck(isAudiobookActive: Boolean) {
         if (isAudiobookActive) {
-            uiState.update { it.copy(isAudiobookDeckExpanded = true, isPlatterExpanded = false) }
+            uiState.update { it.copy(isAudiobookDeckExpanded = true, isPlatterExpanded = false, isLyricsStageOpen = false) }
         } else {
             openPlatter()
         }
@@ -150,7 +151,7 @@ internal class KissaSettingsCoordinator(
     }
 
     fun closePlatter() {
-        uiState.update { it.copy(isPlatterExpanded = false) }
+        uiState.update { it.copy(isPlatterExpanded = false, isLyricsStageOpen = false) }
     }
 
     fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
@@ -159,6 +160,7 @@ internal class KissaSettingsCoordinator(
                 isSettingsOpen = true,
                 settingsSection = section,
                 isPlatterExpanded = false,
+                isLyricsStageOpen = false,
                 isAudiobookDeckExpanded = false
             )
         }

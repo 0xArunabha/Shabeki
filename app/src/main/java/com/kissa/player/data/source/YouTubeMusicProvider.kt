@@ -762,6 +762,127 @@ class YouTubeMusicProvider(
         ProbeOutcome.OK
     }.getOrDefault(ProbeOutcome.FAILED)
 
+    /**
+     * Fetches synced TimedText captions (`fmt=json3` or XML) for a YouTube Music video ID when
+     * lyrics providers have no synced match, preferring non-ASR (manual) captions first.
+     */
+    suspend fun fetchCaptionsForVideo(videoId: String): Pair<String, Boolean>? = withContext(Dispatchers.IO) {
+        val cleanId = videoId.trim()
+        if (cleanId.isEmpty()) return@withContext null
+
+        val visitorData = ensureVisitorData(forceRefresh = false)
+        val profiles = listOf(
+            ClientProfile(
+                name = "ANDROID",
+                version = "21.26.364",
+                clientId = "3",
+                endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                origin = "https://www.youtube.com",
+                userAgent = ANDROID_YT_USER_AGENT,
+                extraClientFields = mapOf(
+                    "osName" to "Android",
+                    "osVersion" to "11",
+                    "androidSdkVersion" to 30
+                )
+            ),
+            ClientProfile(
+                name = "WEB_REMIX",
+                version = "1.20260707.12.00",
+                clientId = "67",
+                endpoint = "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
+                origin = "https://music.youtube.com",
+                userAgent = WEB_USER_AGENT
+            )
+        )
+
+        for (profile in profiles) {
+            val payload = JSONObject().apply {
+                put("videoId", cleanId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", profile.name)
+                        put("clientVersion", profile.version)
+                        put("hl", "en")
+                        put("gl", "US")
+                        if (!visitorData.isNullOrBlank()) put("visitorData", visitorData)
+                        profile.extraClientFields.forEach { (k, v) -> put(k, v) }
+                    })
+                })
+            }
+            val reqBuilder = Request.Builder()
+                .url(profile.endpoint)
+                .header("User-Agent", profile.userAgent)
+                .header("Origin", profile.origin)
+                .header("Referer", "${profile.origin}/")
+                .header("X-YouTube-Client-Name", profile.clientId)
+                .header("X-YouTube-Client-Version", profile.version)
+            if (!visitorData.isNullOrBlank()) {
+                reqBuilder.header("X-Goog-Visitor-Id", visitorData)
+            }
+            val root = runCatching {
+                httpClient.newCall(
+                    reqBuilder.post(payload.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) null else JSONObject(resp.body?.string() ?: return@use null)
+                }
+            }.getOrNull() ?: continue
+
+            val captionTracks = root.optJSONObject("captions")
+                ?.optJSONObject("playerCaptionsTracklistRenderer")
+                ?.optJSONArray("captionTracks") ?: continue
+            val chosenBaseUrl = pickBestCaptionBaseUrl(captionTracks) ?: continue
+
+            val sep = if (chosenBaseUrl.contains('?')) "&" else "?"
+            val json3Body = runCatching {
+                httpClient.newCall(
+                    Request.Builder().url("${chosenBaseUrl}${sep}fmt=json3")
+                        .header("User-Agent", WEB_USER_AGENT)
+                        .build()
+                ).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string()?.takeIf { it.isNotBlank() } else null
+                }
+            }.getOrNull()
+            if (json3Body != null && json3Body.trimStart().startsWith("{")) {
+                return@withContext json3Body to true
+            }
+
+            val xmlBody = runCatching {
+                httpClient.newCall(
+                    Request.Builder().url(chosenBaseUrl)
+                        .header("User-Agent", WEB_USER_AGENT)
+                        .build()
+                ).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string()?.takeIf { it.isNotBlank() } else null
+                }
+            }.getOrNull()
+            if (xmlBody != null) {
+                return@withContext xmlBody to false
+            }
+        }
+        null
+    }
+
+    private fun pickBestCaptionBaseUrl(tracks: JSONArray): String? {
+        var bestUrl: String? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until tracks.length()) {
+            val obj = tracks.optJSONObject(i) ?: continue
+            val url = obj.optString("baseUrl").takeIf { it.isNotBlank() } ?: continue
+            val kind = obj.optString("kind")
+            val lang = obj.optString("languageCode").lowercase()
+            var score = 0
+            if (kind != "asr") score += 50
+            if (lang.startsWith("en")) score += 10
+            if (score > bestScore) {
+                bestScore = score
+                bestUrl = url
+            }
+        }
+        return bestUrl
+    }
+
     private fun parseSearchTracks(root: JSONObject): List<Track> =
         parseResponsiveItems(root, limit = 25)
 
@@ -955,7 +1076,7 @@ class YouTubeMusicProvider(
                     codecLabel = "YTM AUDIO",
                     formatShort = "YTM",
                     yearLabel = album,
-                    linerNote = "Streamed via YouTube Music InnerTube ($subtitleRaw).",
+                    linerNote = "YouTube Music ($subtitleRaw).",
                     ytmVideoId = videoId,
                     artistBrowseId = artistBrowseId
                 )

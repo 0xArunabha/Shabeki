@@ -180,17 +180,35 @@ data class AlbumCrate(
 )
 
 @Immutable
+data class LyricWord(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String
+)
+
+@Immutable
 data class LyricLine(
     val timeMs: Long,
-    val text: String
+    val text: String,
+    val endTimeMs: Long = -1L,
+    val words: List<LyricWord> = emptyList(),
+    val agent: String? = null,
+    val isBackground: Boolean = false
 )
 
 @Immutable
 data class LyricsResult(
     val lines: List<LyricLine> = emptyList(),
     val isSynced: Boolean = false,
-    val sourceLabel: String = ""
+    val sourceLabel: String = "",
+    val offsetMs: Long = 0L
 )
+
+enum class LyricsMotionStyle(val label: String) {
+    SMOOTH("Smooth"),
+    CLASSIC("Classic"),
+    STATIC("Plain")
+}
 
 @Immutable
 data class ReplayGainInfo(

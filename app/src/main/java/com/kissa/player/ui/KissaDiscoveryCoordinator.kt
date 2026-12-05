@@ -371,11 +371,11 @@ internal class KissaDiscoveryCoordinator(
             )
             val quickPicksShelf = mixedQuickPicks.toRankedShelf(
                 key = "rec_quick_picks",
-                title = if (profile.recentSeedSongs.isNotEmpty()) "Made for you" else "Quick picks",
+                title = "Made for you",
                 sourceLine = if (profile.recentSeedSongs.isNotEmpty()) {
                     "Based on what you play"
                 } else {
-                    "From your tastes"
+                    "Based on what you picked"
                 }
             )
 

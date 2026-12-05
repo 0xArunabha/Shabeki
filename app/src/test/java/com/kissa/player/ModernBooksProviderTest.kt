@@ -76,7 +76,7 @@ class ModernBooksProviderTest {
         assertTrue(money.availabilityNote.contains("copyright", ignoreCase = true))
 
         val richDad = parsed[1]
-        assertTrue(richDad.availabilityNote.contains("Borrowable", ignoreCase = true))
+        assertTrue(richDad.availabilityNote.contains("borrow this book", ignoreCase = true))
         assertEquals("https://openlibrary.org/works/OL2010879W", richDad.externalUrl)
     }
 

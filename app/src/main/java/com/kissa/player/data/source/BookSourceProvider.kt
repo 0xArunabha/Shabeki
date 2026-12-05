@@ -87,9 +87,9 @@ internal suspend fun executePoliteHttpGet(
             Result.success(body)
         }
     } catch (_: UnknownHostException) {
-        Result.failure(IOException("Could not reach $sourceName — check your internet connection"))
+        Result.failure(IOException("Can't reach $sourceName. Check your internet."))
     } catch (_: SocketTimeoutException) {
-        Result.failure(IOException("$sourceName timed out — try again in a moment"))
+        Result.failure(IOException("$sourceName took too long. Try again."))
     } catch (t: Throwable) {
         Result.failure(IOException("$sourceName failed: ${t.message ?: t.javaClass.simpleName}", t))
     }

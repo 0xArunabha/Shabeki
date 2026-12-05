@@ -1,6 +1,7 @@
 package com.kissa.player.ui
 
 import androidx.compose.ui.graphics.Color
+import com.kissa.player.data.lyrics.AutoSyncStatus
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.AudioGearProfile
 import com.kissa.player.data.model.BookChapter
@@ -20,6 +21,7 @@ import com.kissa.player.data.model.LibraryLayoutMode
 import com.kissa.player.data.model.LibraryQuickHub
 import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.LyricsMotionStyle
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
@@ -79,8 +81,13 @@ data class KissaUiState(
     val lyricsSourceLabel: String = "",
     val isLoadingLyrics: Boolean = false,
     val lyricOffsetMs: Long = 0L,
+    val autoSyncStatus: AutoSyncStatus = AutoSyncStatus.Idle,
     val showLinerNotesSheet: Boolean = false,
     val linerNotesTab: Int = 0,
+    val isLyricsStageOpen: Boolean = false,
+    val lyricsMotionStyle: LyricsMotionStyle = LyricsMotionStyle.SMOOTH,
+    val liveLyricsPillEnabled: Boolean = false,
+    val floatingLyricsEnabled: Boolean = false,
     val albumSeedColor: Color? = null,
     val statusBanner: String? = null,
     val favoriteIds: Set<String> = emptySet(),

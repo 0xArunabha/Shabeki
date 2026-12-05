@@ -13,6 +13,8 @@ import com.kissa.player.audio.KissaController
 import com.kissa.player.audio.ReadAloudEngine
 import com.kissa.player.data.KissaRepository
 import com.kissa.player.data.db.KissaDatabase
+import com.kissa.player.data.lyrics.AudioPcmDecoder
+import com.kissa.player.data.lyrics.LyricsAutoSyncEngine
 import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
@@ -44,6 +46,9 @@ import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -92,6 +97,12 @@ class AppContainer(private val app: Application) {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cacheTrimMutex = Mutex()
+    private val _floatingLyricsSuppressed = MutableStateFlow(false)
+    val floatingLyricsSuppressed: StateFlow<Boolean> = _floatingLyricsSuppressed.asStateFlow()
+
+    fun setFloatingLyricsSuppressed(suppressed: Boolean) {
+        _floatingLyricsSuppressed.value = suppressed
+    }
 
     @Volatile
     var currentOpdsFeeds: List<OpdsFeedConfig> = OpdsBooksProvider.DEFAULT_PRESET_FEEDS
@@ -175,7 +186,22 @@ class AppContainer(private val app: Application) {
         radioProvider,
         database
     )
-    val lyricsRepository = LyricsRepository(httpClient)
+    val lyricsRepository = LyricsRepository(
+        httpClient = httpClient,
+        ytmProvider = ytmProvider,
+        trackLyricsDao = database.trackLyricsDao(),
+        cachedYtmAudioDao = database.cachedYtmAudioDao()
+    )
+    val audioPcmDecoder = AudioPcmDecoder(
+        context = app,
+        cachedYtmAudioDao = database.cachedYtmAudioDao(),
+        ytmProvider = ytmProvider,
+        navidromeProvider = navidromeProvider
+    )
+    val lyricsAutoSyncEngine = LyricsAutoSyncEngine(
+        decoder = audioPcmDecoder,
+        lyricsRepository = lyricsRepository
+    )
     val acousticsEngine = AcousticsEngine(app)
     val controller = KissaController(app, acousticsEngine, radioProvider)
     val readAloudEngine = ReadAloudEngine(app, repository, controller).also { engine ->

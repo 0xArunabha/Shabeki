@@ -63,6 +63,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import com.kissa.player.R
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1052,7 +1054,7 @@ internal fun OfflineCollectionSyncButton(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = if (allCached) "Offline ✓" else "Offline ($cachedCount/${ytmIds.size})",
+                    text = if (allCached) stringResource(R.string.playlist_offline) else "Offline ($cachedCount/${ytmIds.size})",
                     style = typo.uiMicro,
                     color = if (allCached) colors.surfaceContainerLowest else colors.onSurface,
                     maxLines = 1

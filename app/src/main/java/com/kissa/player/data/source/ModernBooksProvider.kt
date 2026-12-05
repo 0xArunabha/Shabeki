@@ -265,7 +265,7 @@ class ModernBooksProvider(
                 year = "2020",
                 coverId = 10389354L,
                 ebookAccess = "printdisabled",
-                description = "Timeless lessons on wealth, greed, and happiness — 19 short stories exploring the behavioral psychology behind everyday financial decisions."
+                description = "Nineteen short stories on wealth, greed, and happiness. Explores how everyday psychology shapes financial decisions."
             ),
             modernPreviewBook(
                 workId = "OL2010879W",
@@ -328,7 +328,7 @@ class ModernBooksProvider(
                 year = "2013",
                 coverId = 10873626L,
                 ebookAccess = "borrowable",
-                description = "A philosophical dialogue introducing Adlerian psychology — letting go of others' expectations to build self-determination and freedom."
+                description = "A dialogue introducing Adlerian psychology. Explores letting go of others' expectations to build freedom."
             )
         )
 
@@ -359,7 +359,7 @@ class ModernBooksProvider(
 
         fun buildAvailabilityNote(ebookAccess: String?): String = when (ebookAccess?.lowercase(Locale.ROOT)) {
             "borrowable" ->
-                "Borrowable on Open Library. Open the preview online or add your own file."
+                "You can borrow this book on Open Library, or add your own file."
             "printdisabled" ->
                 "This book is under copyright. Open the free preview online or add your own file."
             else ->

@@ -212,6 +212,17 @@ data class RelatedSongEntity(
     val cachedAtMs: Long
 )
 
+@Entity(tableName = "track_lyrics")
+data class TrackLyricsEntity(
+    @PrimaryKey val trackId: String,
+    val sourceLabel: String,
+    val isSynced: Boolean,
+    val linesJson: String,
+    val offsetMs: Long = 0L,
+    val isUserEdited: Boolean = false,
+    val updatedAtMs: Long
+)
+
 data class ForgottenFavoriteRow(
     val trackId: String,
     val title: String,
@@ -519,6 +530,21 @@ interface DailyReadingDao {
     suspend fun upsert(entry: DailyReadingEntity)
 }
 
+@Dao
+interface TrackLyricsDao {
+    @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
+    suspend fun getForTrackOnce(trackId: String): TrackLyricsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: TrackLyricsEntity)
+
+    @Query("UPDATE track_lyrics SET offsetMs = :offsetMs, updatedAtMs = :updatedAtMs WHERE trackId = :trackId")
+    suspend fun updateOffset(trackId: String, offsetMs: Long, updatedAtMs: Long)
+
+    @Query("DELETE FROM track_lyrics WHERE trackId = :trackId")
+    suspend fun deleteForTrack(trackId: String)
+}
+
 private val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
@@ -737,6 +763,24 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+private val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS track_lyrics (
+                trackId TEXT NOT NULL PRIMARY KEY,
+                sourceLabel TEXT NOT NULL,
+                isSynced INTEGER NOT NULL,
+                linesJson TEXT NOT NULL,
+                offsetMs INTEGER NOT NULL DEFAULT 0,
+                isUserEdited INTEGER NOT NULL DEFAULT 0,
+                updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         ListeningLogEntity::class,
@@ -751,9 +795,10 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
         BookBookmarkEntity::class,
         BookHighlightEntity::class,
         DailyReadingEntity::class,
-        RelatedSongEntity::class
+        RelatedSongEntity::class,
+        TrackLyricsEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class KissaDatabase : RoomDatabase() {
@@ -768,6 +813,7 @@ abstract class KissaDatabase : RoomDatabase() {
     abstract fun bookHighlightDao(): BookHighlightDao
     abstract fun dailyReadingDao(): DailyReadingDao
     abstract fun relatedSongDao(): RelatedSongDao
+    abstract fun trackLyricsDao(): TrackLyricsDao
 
     companion object {
         internal val ALL_MIGRATIONS = arrayOf(
@@ -777,7 +823,8 @@ abstract class KissaDatabase : RoomDatabase() {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         )
 
         @Volatile

@@ -46,6 +46,7 @@ import com.kissa.player.data.model.ImportBatchRecord
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.LastSessionMode
 import com.kissa.player.data.model.LibraryLayoutMode
+import com.kissa.player.data.model.LyricsMotionStyle
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.model.NavidromeConfig
@@ -402,6 +403,9 @@ class KissaRepository(
     private val scrobbleLbTokenKey = stringPreferencesKey("scrobble_lb_token")
     private val importBatchesJsonKey = stringPreferencesKey("import_batches_json_v1")
     private val libraryLayoutModeKey = stringPreferencesKey("library_layout_mode_v1")
+    private val lyricsMotionStyleKey = stringPreferencesKey("lyrics_motion_style_v1")
+    private val liveLyricsPillEnabledKey = booleanPreferencesKey("live_lyrics_pill_enabled_v1")
+    private val floatingLyricsEnabledKey = booleanPreferencesKey("floating_lyrics_enabled_v1")
     private val scrobbleLfmKeyKey = stringPreferencesKey("scrobble_lfm_key")
     private val scrobbleLfmSecretKey = stringPreferencesKey("scrobble_lfm_secret")
     private val scrobbleLfmSessionKey = stringPreferencesKey("scrobble_lfm_session")
@@ -713,6 +717,31 @@ class KissaRepository(
     val replayGainModeFlow: Flow<ReplayGainMode> = context.kissaPrefs.data.map { prefs ->
         val raw = prefs[replayGainModeKey]
         ReplayGainMode.entries.firstOrNull { it.name == raw } ?: ReplayGainMode.TRACK
+    }
+
+    val lyricsMotionStyleFlow: Flow<LyricsMotionStyle> = context.kissaPrefs.data.map { prefs ->
+        val raw = prefs[lyricsMotionStyleKey]
+        LyricsMotionStyle.entries.firstOrNull { it.name == raw } ?: LyricsMotionStyle.SMOOTH
+    }
+
+    suspend fun setLyricsMotionStyle(style: LyricsMotionStyle) {
+        context.kissaPrefs.edit { it[lyricsMotionStyleKey] = style.name }
+    }
+
+    val liveLyricsPillEnabledFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[liveLyricsPillEnabledKey] ?: (android.os.Build.VERSION.SDK_INT >= 36)
+    }
+
+    suspend fun setLiveLyricsPillEnabled(enabled: Boolean) {
+        context.kissaPrefs.edit { it[liveLyricsPillEnabledKey] = enabled }
+    }
+
+    val floatingLyricsEnabledFlow: Flow<Boolean> = context.kissaPrefs.data.map { prefs ->
+        prefs[floatingLyricsEnabledKey] ?: false
+    }
+
+    suspend fun setFloatingLyricsEnabled(enabled: Boolean) {
+        context.kissaPrefs.edit { it[floatingLyricsEnabledKey] = enabled }
     }
 
     val streamCacheLimitMbFlow: Flow<Int> = context.kissaPrefs.data.map { prefs ->

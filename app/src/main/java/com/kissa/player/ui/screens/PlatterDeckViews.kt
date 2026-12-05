@@ -72,9 +72,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -596,22 +599,53 @@ internal fun MonolithSleeveDeck(
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                val sleeveLine = activeLine!!.text
+                val sleeveLine = activeLine!!
                 AnimatedContent(
                     targetState = sleeveLine,
+                    contentKey = { "${it.timeMs}:${it.text}" },
                     transitionSpec = {
                         (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
                             (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
                     },
                     label = "sleeveLyricLine"
                 ) { line ->
-                    Text(
-                        text = stylizeScriptText(line, useSerif = true),
-                        style = typo.editorialSubhead.copy(fontSize = 14.sp, fontStyle = FontStyle.Italic).forScript(line, useSerif = true),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (line.words.isNotEmpty() && !isUnsyncedOnly) {
+                        val wordText = buildAnnotatedString {
+                            line.words.forEach { w ->
+                                val spoken = livePositionMs >= w.startMs
+                                withStyle(
+                                    SpanStyle(
+                                        color = if (spoken) colors.primary else colors.onSurface.copy(alpha = 0.72f),
+                                        fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                ) {
+                                    append(w.text)
+                                }
+                            }
+                        }
+                        Text(
+                            text = wordText,
+                            style = typo.editorialSubhead.copy(
+                                fontSize = 14.sp,
+                                fontStyle = FontStyle.Italic,
+                                fontFeatureSettings = "liga 0, clig 0"
+                            ).forScript(line.text, useSerif = true),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = stylizeScriptText(line.text, useSerif = true),
+                            style = typo.editorialSubhead.copy(
+                                fontSize = 14.sp,
+                                fontStyle = FontStyle.Italic,
+                                fontFeatureSettings = "liga 0, clig 0"
+                            ).forScript(line.text, useSerif = true),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

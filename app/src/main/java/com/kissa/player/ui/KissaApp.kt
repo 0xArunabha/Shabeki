@@ -90,6 +90,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kissa.player.IncomingAudioPlayback
 import com.kissa.player.IncomingBookImport
+import com.kissa.player.audio.FloatingLyricsOverlayManager
+import com.kissa.player.audio.LiveLyricsNotificationManager
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateViewMode
@@ -125,6 +127,7 @@ import com.kissa.player.ui.screens.BookReaderScreen
 import com.kissa.player.ui.screens.CrateScreen
 import com.kissa.player.ui.screens.DostoyRoomShell
 import com.kissa.player.ui.screens.LoungeScreen
+import com.kissa.player.ui.screens.LyricsStageScreen
 import com.kissa.player.ui.screens.PlatterScreen
 import com.kissa.player.ui.screens.SettingsScreen
 import com.kissa.player.ui.screens.UnifiedSearchScreen
@@ -367,6 +370,41 @@ fun KissaApp(
     }
 
     val currentHasPermission by rememberUpdatedState(uiState.hasAudioPermission)
+    var hasOverlayPermission by remember {
+        mutableStateOf(FloatingLyricsOverlayManager.canDrawOverlays(context))
+    }
+    var canPostPromotedNotifications by remember {
+        mutableStateOf(LiveLyricsNotificationManager.canPostPromoted(context))
+    }
+    var pendingEnableFloatingAfterSettings by remember { mutableStateOf(false) }
+    var pendingEnableLivePillAfterSettings by remember { mutableStateOf(false) }
+
+    val handleToggleFloatingLyrics: (Boolean) -> Unit = { enable ->
+        if (!enable) {
+            pendingEnableFloatingAfterSettings = false
+            viewModel.setFloatingLyricsEnabled(false)
+        } else if (FloatingLyricsOverlayManager.canDrawOverlays(context)) {
+            hasOverlayPermission = true
+            viewModel.setFloatingLyricsEnabled(true)
+        } else {
+            pendingEnableFloatingAfterSettings = true
+            FloatingLyricsOverlayManager.openOverlaySettings(context)
+        }
+    }
+
+    val handleToggleLiveLyricsPill: (Boolean) -> Unit = { enable ->
+        if (!enable) {
+            pendingEnableLivePillAfterSettings = false
+            viewModel.setLiveLyricsPillEnabled(false)
+        } else if (LiveLyricsNotificationManager.canPostPromoted(context)) {
+            canPostPromotedNotifications = true
+            viewModel.setLiveLyricsPillEnabled(true)
+        } else {
+            pendingEnableLivePillAfterSettings = true
+            LiveLyricsNotificationManager.openPromotionSettings(context)
+        }
+    }
+
     DisposableEffect(lifecycleOwner, audioPermission) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -374,6 +412,18 @@ fun KissaApp(
                     PackageManager.PERMISSION_GRANTED
                 if (granted && !currentHasPermission) {
                     viewModel.onPermissionUpdated(true)
+                }
+                val overlayNow = FloatingLyricsOverlayManager.canDrawOverlays(context)
+                hasOverlayPermission = overlayNow
+                if (pendingEnableFloatingAfterSettings && overlayNow) {
+                    pendingEnableFloatingAfterSettings = false
+                    viewModel.setFloatingLyricsEnabled(true)
+                }
+                val promotedNow = LiveLyricsNotificationManager.canPostPromoted(context)
+                canPostPromotedNotifications = promotedNow
+                if (pendingEnableLivePillAfterSettings && promotedNow) {
+                    pendingEnableLivePillAfterSettings = false
+                    viewModel.setLiveLyricsPillEnabled(true)
                 }
                 viewModel.onAppResumedForUpdate()
             }
@@ -442,10 +492,20 @@ fun KissaApp(
 
         BackHandler(
             enabled = uiState.isPlatterExpanded &&
+                !uiState.isLyricsStageOpen &&
                 !uiState.isAudiobookDeckExpanded &&
                 !uiState.showWelcomeOnboarding
         ) {
             viewModel.closePlatter()
+        }
+
+        BackHandler(
+            enabled = uiState.isPlatterExpanded &&
+                uiState.isLyricsStageOpen &&
+                !uiState.isAudiobookDeckExpanded &&
+                !uiState.showWelcomeOnboarding
+        ) {
+            viewModel.closeLyricsStage()
         }
 
         BackHandler(
@@ -463,6 +523,7 @@ fun KissaApp(
         ) {
             val hasFullScreenOverlay = uiState.isSettingsOpen ||
                 uiState.isPlatterExpanded ||
+                uiState.isLyricsStageOpen ||
                 uiState.activeReadingBook != null ||
                 uiState.isAudiobookDeckExpanded ||
                 uiState.selectedBookForDetail != null ||
@@ -1198,7 +1259,13 @@ fun KissaApp(
                     onSetMonoBass = viewModel::setMonoBass,
                     onSetTapeWarmth = viewModel::setTapeWarmth,
                     onSetEightD = viewModel::setEightD,
-                    onSetLoudnessBoostDb = viewModel::setLoudnessBoostDb
+                    onSetLoudnessBoostDb = viewModel::setLoudnessBoostDb,
+                    liveLyricsPillEnabled = uiState.liveLyricsPillEnabled,
+                    floatingLyricsEnabled = uiState.floatingLyricsEnabled,
+                    hasOverlayPermission = hasOverlayPermission,
+                    canPostPromotedNotifications = canPostPromotedNotifications,
+                    onToggleLiveLyricsPill = handleToggleLiveLyricsPill,
+                    onToggleFloatingLyrics = handleToggleFloatingLyrics
                 )
             }
 
@@ -1254,7 +1321,7 @@ fun KissaApp(
                     sleepRemainingSec = sleepRemainingSec,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onSetPlaybackSpeed = { sp -> viewModel.setSpeedAndPitch(sp, acoustics.pitchMultiplier) },
-                    onOpenLyrics = { viewModel.setLinerNotesVisible(true, initialTab = 0) },
+                    onOpenLyrics = viewModel::openLyricsStage,
                     onOpenQueue = { viewModel.setLinerNotesVisible(true, initialTab = 2) },
                     onToggleFavorite = { activeTrack?.id?.let(viewModel::toggleFavorite) },
                     onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
@@ -1264,6 +1331,53 @@ fun KissaApp(
                     onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
                     onStartRadio = activeTrack?.let { t -> { viewModel.startRadio(t) } },
                     onNotRecommended = activeTrack?.let { t -> { viewModel.markNotRecommended(t) } }
+                )
+            }
+
+            // Fullscreen Karaoke Lyrics Stage (above Now Playing)
+            AnimatedVisibility(
+                visible = uiState.isPlatterExpanded && uiState.isLyricsStageOpen,
+                enter = if (reduceMotion) {
+                    fadeIn(tween(140))
+                } else {
+                    slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220))
+                },
+                exit = if (reduceMotion) {
+                    fadeOut(tween(110))
+                } else {
+                    slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(180))
+                }
+            ) {
+                val activeTrack = playback.currentTrack
+                LyricsStageScreen(
+                    playback = playback,
+                    lyrics = uiState.lyrics,
+                    lyricsSynced = uiState.lyricsSynced,
+                    lyricsSourceLabel = uiState.lyricsSourceLabel,
+                    isLoadingLyrics = uiState.isLoadingLyrics,
+                    lyricOffsetMs = uiState.lyricOffsetMs,
+                    motionStyle = uiState.lyricsMotionStyle,
+                    albumSeedColor = uiState.albumSeedColor,
+                    positionMsFlow = viewModel.playbackPositionMs,
+                    resolveCoverResId = viewModel::resolveCoverResId,
+                    onSelectMotionStyle = viewModel::setLyricsMotionStyle,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSeekToMs = viewModel::seekTo,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onNudgeLyrics = viewModel::nudgeLyrics,
+                    onResetLyricOffset = viewModel::resetLyricOffset,
+                    onRefreshLyrics = viewModel::refreshActiveLyrics,
+                    onSaveEditedLyrics = viewModel::saveEditedLyrics,
+                    onResetEditedLyrics = viewModel::resetEditedLyrics,
+                    onShareLyricLines = activeTrack?.let { t ->
+                        { lines -> viewModel.shareLyricQuoteCard(context, t, lines) }
+                    },
+                    floatingLyricsEnabled = uiState.floatingLyricsEnabled && hasOverlayPermission,
+                    onToggleFloatingLyrics = handleToggleFloatingLyrics,
+                    autoSyncStatus = uiState.autoSyncStatus,
+                    onAutoSync = viewModel::autoSyncActiveLyrics,
+                    onClose = viewModel::closeLyricsStage
                 )
             }
 
@@ -1373,6 +1487,8 @@ fun KissaApp(
                     onStartRadio = activeTrack?.takeIf { !it.isLiveStream && it.sourceType != SourceType.AUDIOBOOK }?.let { t ->
                         { viewModel.startRadio(t) }
                     },
+                    onRefreshLyrics = viewModel::refreshActiveLyrics,
+                    onOpenFullLyrics = viewModel::openLyricsStage,
                     onDismiss = { viewModel.setLinerNotesVisible(false) },
                     positionMsFlow = viewModel.playbackPositionMs
                 )

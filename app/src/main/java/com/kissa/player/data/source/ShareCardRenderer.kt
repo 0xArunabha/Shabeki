@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
@@ -163,6 +165,87 @@ object ShareCardRenderer {
 
             drawFooter(canvas, mono, "Listening room")
             saveBitmapToShareUri(context, bmp, "shabeki_track_${track.id.hashCode().toUInt()}")
+        }
+    }
+
+    suspend fun renderLyricShareCard(
+        context: Context,
+        track: Track,
+        lines: List<String>
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanedLines = lines.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+            val bmp = Bitmap.createBitmap(CARD_W, CARD_H, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val serifItalic = loadTypeface(context, R.font.newsreader_italic, Typeface.SERIF, Typeface.ITALIC)
+            val sansBold = loadTypeface(context, R.font.ibm_plex_sans_semibold, Typeface.SANS_SERIF, Typeface.BOLD)
+            val sans = loadTypeface(context, R.font.ibm_plex_sans_regular, Typeface.SANS_SERIF, Typeface.NORMAL)
+            val mono = loadTypeface(context, R.font.space_mono_bold, Typeface.MONOSPACE, Typeface.BOLD)
+
+            drawCardFrame(canvas, mono, "Lyrics", track.sourceType.badge)
+
+            // Header track strip with compact square cover thumbnail
+            val artRect = RectF(84f, 180f, 224f, 320f)
+            val artBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE6DFD3.toInt() }
+            canvas.drawRoundRect(artRect, 18f, 18f, artBg)
+            val coverBmp = loadTrackBitmap(context, track)
+            if (coverBmp != null) {
+                canvas.save()
+                val clipPath = android.graphics.Path().apply { addRoundRect(artRect, 18f, 18f, android.graphics.Path.Direction.CW) }
+                canvas.clipPath(clipPath)
+                drawCenterCrop(canvas, coverBmp, artRect)
+                canvas.restore()
+            }
+
+            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF1E1B18.toInt()
+                textSize = 42f
+                typeface = sansBold
+            }
+            val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF115E63.toInt()
+                textSize = 30f
+                typeface = sans
+            }
+            val tText = TextUtils.ellipsize(track.title, titlePaint, CARD_W - 340f, TextUtils.TruncateAt.END).toString()
+            val aText = TextUtils.ellipsize(track.artist, artistPaint, CARD_W - 340f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(tText, 252f, 240f, titlePaint)
+            canvas.drawText(aText, 252f, 290f, artistPaint)
+
+            val quoteBlockTop = 385f
+            val quoteBlockHeight = 760f
+            val joinedQuote = cleanedLines.joinToString("\n")
+            val fontSize = when {
+                joinedQuote.length > 220 -> 40f
+                joinedQuote.length > 130 -> 48f
+                else -> 56f
+            }
+            val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF132223.toInt()
+                textSize = fontSize
+                typeface = serifItalic
+            }
+            val widthPx = CARD_W - 196
+            val staticLayout = StaticLayout.Builder
+                .obtain(joinedQuote, 0, joinedQuote.length, quotePaint, widthPx)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(10f, 1.15f)
+                .setIncludePad(false)
+                .build()
+
+            val accentBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF115E63.toInt() }
+            val drawnH = staticLayout.height.toFloat().coerceAtMost(quoteBlockHeight)
+            val startY = quoteBlockTop + ((quoteBlockHeight - drawnH) * 0.42f).coerceAtLeast(0f)
+            canvas.drawRoundRect(RectF(84f, startY, 92f, startY + drawnH), 4f, 4f, accentBar)
+
+            canvas.save()
+            canvas.translate(116f, startY)
+            canvas.clipRect(0f, 0f, widthPx.toFloat(), quoteBlockHeight)
+            staticLayout.draw(canvas)
+            canvas.restore()
+
+            drawFooter(canvas, mono, "Listening room")
+            saveBitmapToShareUri(context, bmp, "shabeki_lyrics_${track.id.hashCode().toUInt()}")
         }
     }
 

@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.stringResource
+import com.kissa.player.R
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -298,7 +300,7 @@ fun PlatterScreen(
                         }
                     }
                     Text(
-                        text = "NOW PLAYING",
+                        text = stringResource(R.string.now_playing_label),
                         style = typo.uiMicro,
                         color = colors.primary,
                         maxLines = 1,
@@ -434,7 +436,7 @@ fun PlatterScreen(
                     lyrics = lyrics,
                     positionMs = playback.positionMs + lyricOffsetMs,
                     resolveCoverResId = resolveCoverResId,
-                    onOpenLinerNotes = onOpenLinerNotes,
+                    onOpenLinerNotes = onOpenLyrics,
                     positionMsFlow = positionMsFlow,
                     lyricOffsetMs = lyricOffsetMs,
                     isPlaying = playback.isPlaying,

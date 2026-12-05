@@ -287,7 +287,7 @@ fun HotMusicShelf(
                         SourceType.RADIO -> buildString {
                             append(track.artist.ifBlank { "Radio" })
                             if (track.album.isNotBlank() && !track.album.equals(track.artist, ignoreCase = true)) {
-                                append(" · ")
+                                append(", ")
                                 append(track.album)
                             }
                         }
@@ -826,22 +826,12 @@ private fun HotCompactGroupHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = title,
-                    style = typo.editorialSubhead,
-                    color = colors.onSurface
-                )
-            }
+            Text(
+                text = title,
+                style = typo.editorialSubhead,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
+            )
             if (canSeeAll) {
                 Row(
                     modifier = Modifier
@@ -943,30 +933,18 @@ fun HotSeeAllSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(18.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = shelfTitle,
+                        style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily),
+                        color = colors.onSurface
                     )
-                    Column {
-                        Text(
-                            text = shelfTitle,
-                            style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily),
-                            color = colors.onSurface
-                        )
-                        Text(
-                            text = sourceLine,
-                            style = typo.body.copy(fontSize = 12.sp),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 2
-                        )
-                    }
+                    Text(
+                        text = sourceLine,
+                        style = typo.body.copy(fontSize = 12.sp),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2
+                    )
                 }
                 Box(
                     modifier = Modifier

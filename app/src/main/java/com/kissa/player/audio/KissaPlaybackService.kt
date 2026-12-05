@@ -54,6 +54,7 @@ import com.kissa.player.KissaApplication
 import com.kissa.player.MainActivity
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LyricsResult
 import com.kissa.player.data.model.ReplayGainInfo
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
@@ -67,8 +68,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -88,11 +91,24 @@ class KissaPlaybackService : MediaLibraryService() {
     private var latestFavoriteIds: Set<String> = emptySet()
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var flacProbeJob: Job? = null
+    private lateinit var liveLyricsNotificationManager: LiveLyricsNotificationManager
+    private lateinit var floatingLyricsOverlayManager: FloatingLyricsOverlayManager
+    private var liveLyricsPillEnabled = false
+    private var floatingLyricsEnabled = false
+    private var floatingSuppressedByStage = false
+    private var activeSurfaceTrack: Track? = null
+    private var activeSurfaceLyrics: LyricsResult? = null
+    private var surfaceLyricsLoadJob: Job? = null
+    private var surfaceTickerJob: Job? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val appContainer = (application as KissaApplication).container
+        liveLyricsNotificationManager = LiveLyricsNotificationManager(this)
+        floatingLyricsOverlayManager = FloatingLyricsOverlayManager(this) {
+            serviceScope.launch { appContainer.repository.setFloatingLyricsEnabled(false) }
+        }
 
         val httpFactory = OkHttpDataSource.Factory(appContainer.httpClient)
             .setUserAgent(SHABEKI_USER_AGENT)
@@ -342,6 +358,7 @@ class KissaPlaybackService : MediaLibraryService() {
                     )
                     ShabekiWidgetProvider.updateTrackState(this@KissaPlaybackService, stub, player.isPlaying)
                 }
+                refreshSurfaceLyricsForCurrentItem(appContainer)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -362,6 +379,7 @@ class KissaPlaybackService : MediaLibraryService() {
                     )
                     ShabekiWidgetProvider.updateTrackState(this@KissaPlaybackService, stub, isPlaying)
                 }
+                syncSurfaceTicker(appContainer)
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
@@ -381,6 +399,35 @@ class KissaPlaybackService : MediaLibraryService() {
 
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
             appContainer.acousticsEngine.attachAudioSession(player.audioSessionId)
+        }
+
+        serviceScope.launch {
+            appContainer.repository.liveLyricsPillEnabledFlow.collect { enabled ->
+                liveLyricsPillEnabled = enabled
+                if (enabled) refreshSurfaceLyricsForCurrentItem(appContainer)
+                else syncSurfaceTicker(appContainer)
+            }
+        }
+        serviceScope.launch {
+            appContainer.repository.floatingLyricsEnabledFlow.collect { enabled ->
+                floatingLyricsEnabled = enabled
+                if (enabled) refreshSurfaceLyricsForCurrentItem(appContainer)
+                else syncSurfaceTicker(appContainer)
+            }
+        }
+        serviceScope.launch {
+            appContainer.floatingLyricsSuppressed.collect { suppressed ->
+                floatingSuppressedByStage = suppressed
+                renderSystemLyricsSurfaces()
+                syncSurfaceTicker(appContainer)
+            }
+        }
+        serviceScope.launch {
+            appContainer.lyricsRepository.lyricsRevision.collect { updatedTrackId ->
+                if (player.currentMediaItem?.mediaId == updatedTrackId) {
+                    refreshSurfaceLyricsForCurrentItem(appContainer, reloadFromRepo = true)
+                }
+            }
         }
 
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -896,6 +943,10 @@ class KissaPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        surfaceTickerJob?.cancel()
+        surfaceLyricsLoadJob?.cancel()
+        floatingLyricsOverlayManager.hide()
+        liveLyricsNotificationManager.cancel()
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioDeviceCallback?.let { cb -> am?.unregisterAudioDeviceCallback(cb) }
         audioDeviceCallback = null
@@ -908,6 +959,112 @@ class KissaPlaybackService : MediaLibraryService() {
         }
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun buildTrackFromMediaItem(item: MediaItem?): Track? {
+        item ?: return null
+        val extras = item.mediaMetadata.extras
+        val sourceName = extras?.getString("source_type")
+        val sourceType = SourceType.entries.firstOrNull { it.name == sourceName } ?: SourceType.LOCAL
+        if (sourceType == SourceType.AUDIOBOOK || item.mediaId.startsWith("ab_")) return null
+        val title = item.mediaMetadata.title?.toString().orEmpty()
+            .ifBlank { extras?.getString("track_title").orEmpty() }
+        if (title.isBlank()) return null
+        val artist = item.mediaMetadata.artist?.toString().orEmpty()
+            .ifBlank { extras?.getString("track_artist").orEmpty() }
+        val mediaUri = item.localConfiguration?.uri?.toString().orEmpty()
+        val ytmVid = extras?.getString("ytm_video_id")
+            ?: mediaUri.takeIf { it.startsWith("ytm://") }?.removePrefix("ytm://")?.trim('/')
+        val duration = extras?.getLong("track_duration_ms", 0L)?.takeIf { it > 0L }
+            ?: player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        return Track(
+            id = item.mediaId,
+            title = title,
+            artist = artist,
+            album = item.mediaMetadata.albumTitle?.toString().orEmpty(),
+            catalogNumber = extras?.getString("catalog_number").orEmpty(),
+            sideCode = "",
+            durationMs = duration,
+            sourceType = sourceType,
+            mediaUri = mediaUri,
+            artworkUri = item.mediaMetadata.artworkUri?.toString(),
+            ytmVideoId = ytmVid,
+            localFilePath = extras?.getString("local_file_path")
+        )
+    }
+
+    private fun refreshSurfaceLyricsForCurrentItem(
+        appContainer: com.kissa.player.AppContainer,
+        reloadFromRepo: Boolean = false
+    ) {
+        val track = buildTrackFromMediaItem(player.currentMediaItem)
+        activeSurfaceTrack = track
+        if (track == null || (!liveLyricsPillEnabled && !floatingLyricsEnabled)) {
+            if (track == null) activeSurfaceLyrics = null
+            renderSystemLyricsSurfaces()
+            syncSurfaceTicker(appContainer)
+            return
+        }
+
+        val cached = appContainer.lyricsRepository.getCachedLyrics(track.id)
+        if (cached != null) {
+            activeSurfaceLyrics = cached
+            renderSystemLyricsSurfaces()
+            syncSurfaceTicker(appContainer)
+            if (!reloadFromRepo) return
+        } else {
+            activeSurfaceLyrics = null
+            renderSystemLyricsSurfaces()
+        }
+
+        surfaceLyricsLoadJob?.cancel()
+        surfaceLyricsLoadJob = serviceScope.launch {
+            val loaded = runCatching { appContainer.lyricsRepository.getLyricsResultForTrack(track) }.getOrNull()
+            if (player.currentMediaItem?.mediaId != track.id) return@launch
+            activeSurfaceLyrics = loaded
+            renderSystemLyricsSurfaces()
+            syncSurfaceTicker(appContainer)
+        }
+    }
+
+    private fun syncSurfaceTicker(appContainer: com.kissa.player.AppContainer) {
+        val pillNeedsTick = liveLyricsPillEnabled && LiveLyricsNotificationManager.isSupported()
+        val floatingNeedsTick = floatingLyricsEnabled && !floatingSuppressedByStage
+        val shouldTick = player.isPlaying && activeSurfaceTrack != null && (pillNeedsTick || floatingNeedsTick)
+        if (!shouldTick) {
+            surfaceTickerJob?.cancel()
+            surfaceTickerJob = null
+            renderSystemLyricsSurfaces()
+            return
+        }
+        if (surfaceTickerJob?.isActive == true) return
+        surfaceTickerJob = serviceScope.launch {
+            while (isActive && player.isPlaying && activeSurfaceTrack != null) {
+                renderSystemLyricsSurfaces()
+                delay(300L)
+            }
+        }
+    }
+
+    private fun renderSystemLyricsSurfaces() {
+        val track = activeSurfaceTrack
+        val playing = runCatching { player.isPlaying }.getOrDefault(false)
+        val posMs = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+        val snapshot = if (track != null && playing) {
+            LiveLyricsFormatter.resolveSnapshot(activeSurfaceLyrics, posMs, track.title, track.artist)
+        } else null
+
+        if (liveLyricsPillEnabled && track != null && playing && snapshot != null && snapshot.chipText.isNotBlank()) {
+            liveLyricsNotificationManager.update(snapshot, track.title)
+        } else {
+            liveLyricsNotificationManager.cancel()
+        }
+
+        if (floatingLyricsEnabled && !floatingSuppressedByStage && track != null && playing && snapshot != null) {
+            floatingLyricsOverlayManager.showOrUpdate(snapshot, track.title, track.artist)
+        } else {
+            floatingLyricsOverlayManager.hide()
+        }
     }
 
     companion object {

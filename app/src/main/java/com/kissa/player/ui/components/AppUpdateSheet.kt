@@ -53,6 +53,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.kissa.player.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -970,15 +972,16 @@ private fun QuietSecondaryAction(
     }
 }
 
+@Composable
 private fun phaseEyebrow(phase: AppUpdatePhase): String = when (phase) {
-    AppUpdatePhase.IDLE -> "UPDATE"
-    AppUpdatePhase.CHECKING -> "CHECKING"
-    AppUpdatePhase.UP_TO_DATE -> "UP TO DATE"
-    AppUpdatePhase.AVAILABLE -> "UPDATE READY"
-    AppUpdatePhase.DOWNLOADING -> "DOWNLOADING"
-    AppUpdatePhase.READY_TO_INSTALL -> "READY"
-    AppUpdatePhase.PERMISSION_REQUIRED -> "PERMISSION"
-    AppUpdatePhase.ERROR -> "TRY AGAIN"
+    AppUpdatePhase.IDLE -> stringResource(R.string.update_eyebrow_idle)
+    AppUpdatePhase.CHECKING -> stringResource(R.string.update_eyebrow_checking)
+    AppUpdatePhase.UP_TO_DATE -> stringResource(R.string.update_eyebrow_up_to_date)
+    AppUpdatePhase.AVAILABLE -> stringResource(R.string.update_eyebrow_available)
+    AppUpdatePhase.DOWNLOADING -> stringResource(R.string.update_eyebrow_downloading)
+    AppUpdatePhase.READY_TO_INSTALL -> stringResource(R.string.update_eyebrow_ready)
+    AppUpdatePhase.PERMISSION_REQUIRED -> stringResource(R.string.update_eyebrow_permission)
+    AppUpdatePhase.ERROR -> stringResource(R.string.update_eyebrow_error)
 }
 
 private fun phaseHeadline(phase: AppUpdatePhase): String = when (phase) {

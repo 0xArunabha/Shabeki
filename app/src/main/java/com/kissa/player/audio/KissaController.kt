@@ -905,6 +905,8 @@ class KissaController(
                 putString("catalog_number", track.catalogNumber)
                 putString("track_title", track.title)
                 putString("track_artist", track.artist)
+                putLong("track_duration_ms", track.durationMs)
+                track.ytmVideoId?.let { putString("ytm_video_id", it) }
                 track.offlineCacheKey?.let { putString("offline_cache_key", it) }
                 track.localFilePath?.let { putString("local_file_path", it) }
                 track.replayGain?.let { rg ->

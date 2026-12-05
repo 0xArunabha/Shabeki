@@ -122,7 +122,7 @@ object PlaylistShareCodec {
                         codecLabel = o.optString("codecLabel").ifBlank { "LOCAL" },
                         formatShort = o.optString("formatShort").ifBlank { "REF" },
                         yearLabel = o.optString("yearLabel"),
-                        linerNote = "Imported reference — match local file or search catalog to play"
+                        linerNote = "Shared from a friend's list. Find the song on your phone, or search for it."
                     )
                     metadataOnlyLocals++
                 }

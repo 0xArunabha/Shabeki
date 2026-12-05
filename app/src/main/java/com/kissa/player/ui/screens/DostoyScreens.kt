@@ -221,7 +221,6 @@ fun DostoyRoomShell(
 
 @Composable
 internal fun DostoyShelfHeader(
-    @Suppress("UNUSED_PARAMETER") eyebrow: String,
     title: String,
     actionLabel: String,
     onActionClick: () -> Unit

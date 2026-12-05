@@ -36,7 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import com.kissa.player.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -365,9 +367,8 @@ fun LoungeScreen(
             item(key = "lounge_recent_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "",
                         title = "Recently played",
-                        actionLabel = "History",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = onOpenLogbook
                     )
                     LazyRow(
@@ -394,9 +395,8 @@ fun LoungeScreen(
             item(key = "lounge_local_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "",
                         title = "On this phone",
-                        actionLabel = "All (${localCrates.size})",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenCrateSection(CrateFilter.LOCAL, CrateViewMode.ALBUMS) }
                     )
                     LazyRow(
@@ -421,10 +421,10 @@ fun LoungeScreen(
             item(key = "lounge_radio_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "Live FLAC streams",
                         title = "Lossless radio",
-                        actionLabel = "Stations",
-                        onActionClick = { onOpenMoodSearch("", SearchCatalogSource.RADIO) }
+                        actionLabel = stringResource(R.string.see_all_action),
+                        onActionClick = { onOpenMoodSearch("", SearchCatalogSource.RADIO) },
+                        sourceLine = "Radio streams"
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -451,10 +451,10 @@ fun LoungeScreen(
             item(key = "lounge_hires_featured_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "Internet Archive",
                         title = "Hi-res concerts",
-                        actionLabel = "See all",
-                        onActionClick = { onOpenMoodSearch("24bit concert", SearchCatalogSource.ARCHIVE_ORG) }
+                        actionLabel = stringResource(R.string.see_all_action),
+                        onActionClick = { onOpenMoodSearch("24bit concert", SearchCatalogSource.ARCHIVE_ORG) },
+                        sourceLine = "Internet Archive"
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -481,9 +481,8 @@ fun LoungeScreen(
             item(key = "lounge_hires_saved_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "",
                         title = "Saved hi-res",
-                        actionLabel = "See all",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenCrateSection(CrateFilter.HI_RES, CrateViewMode.SONGS) }
                     )
                     LazyRow(
@@ -510,9 +509,8 @@ fun LoungeScreen(
             item(key = "lounge_ytm_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "",
                         title = "Saved from YouTube Music",
-                        actionLabel = "See all",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenCrateSection(CrateFilter.YTM, CrateViewMode.SONGS) }
                     )
                     LazyRow(
@@ -843,10 +841,10 @@ private fun RadioStationSleeveCard(
 
 @Composable
 private fun LoungeShelfHeader(
-    eyebrow: String,
     title: String,
     actionLabel: String,
-    onActionClick: () -> Unit
+    onActionClick: () -> Unit,
+    sourceLine: String = ""
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -894,9 +892,9 @@ private fun LoungeShelfHeader(
                 )
             }
         }
-        if (eyebrow.isNotBlank()) {
+        if (sourceLine.isNotBlank()) {
             Text(
-                text = eyebrow,
+                text = sourceLine,
                 style = typo.body.copy(fontSize = 12.sp),
                 color = colors.onSurfaceVariant,
                 maxLines = 1,

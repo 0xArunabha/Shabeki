@@ -36,7 +36,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import com.kissa.player.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -185,9 +187,8 @@ internal fun DostoyDeskScreen(
             item(key = "dostoy_genre_${genre.name}") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DostoyShelfHeader(
-                        eyebrow = "Free e-books",
                         title = genre.title,
-                        actionLabel = "See all",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) }
                     )
                     LazyRow(
@@ -213,9 +214,8 @@ internal fun DostoyDeskScreen(
             item(key = "dostoy_audiobooks_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DostoyShelfHeader(
-                        eyebrow = "LibriVox",
                         title = "Audiobooks",
-                        actionLabel = "See all",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
                     )
                     LazyRow(
@@ -241,9 +241,8 @@ internal fun DostoyDeskScreen(
             item(key = "dostoy_recent_reads") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DostoyShelfHeader(
-                        eyebrow = "On this phone",
                         title = "Most read",
-                        actionLabel = "See all",
+                        actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
                     )
                     LazyRow(
@@ -351,9 +350,8 @@ internal fun DostoyDeskScreen(
         item(key = "dostoy_modern_shelf") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DostoyShelfHeader(
-                    eyebrow = "Open Library",
                     title = "Modern books",
-                    actionLabel = "See all",
+                    actionLabel = stringResource(R.string.see_all_action),
                     onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
                 )
                 if (isLoadingFeatured && modernBooks.isEmpty()) {

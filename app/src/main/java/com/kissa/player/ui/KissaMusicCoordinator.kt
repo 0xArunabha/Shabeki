@@ -6,9 +6,13 @@ import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
 import com.kissa.player.audio.ResolvedTrackAudioSpec
 import com.kissa.player.data.KissaRepository
+import com.kissa.player.data.lyrics.AutoSyncStatus
+import com.kissa.player.data.lyrics.LyricsAutoSyncEngine
 import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.LastSessionMode
+import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.LyricsResult
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.PendingScrobble
 import com.kissa.player.data.model.PlaybackSnapshot
@@ -54,13 +58,16 @@ internal class KissaMusicCoordinator(
     private val navidromeProvider: NavidromeProvider,
     private val scrobbleClient: ScrobbleClient,
     private val playback: StateFlow<PlaybackSnapshot>,
-    private val rescanTrigger: MutableStateFlow<Int>
+    private val rescanTrigger: MutableStateFlow<Int>,
+    private val lyricsAutoSyncEngine: LyricsAutoSyncEngine? = null
 ) {
     private var lastLoggedTrackId: String? = null
     private var currentLogRowId: Long = 0L
     private var lastScrobbledTrackId: String? = null
     private var ytmSearchJob: Job? = null
     private var activeTrackJob: Job? = null
+    private var lyricsRefreshJob: Job? = null
+    private var autoSyncJob: Job? = null
     private var startRadioJob: Job? = null
     private var autoplayJob: Job? = null
     private var radioSeedVideoId: String? = null
@@ -972,6 +979,7 @@ internal class KissaMusicCoordinator(
     }
 
     fun onActiveTrackChanged(track: Track) {
+        autoSyncJob?.cancel()
         if (track.sourceType == SourceType.AUDIOBOOK) {
             uiState.update {
                 it.copy(
@@ -979,7 +987,9 @@ internal class KissaMusicCoordinator(
                     lyricsSynced = false,
                     lyricsSourceLabel = "",
                     isLoadingLyrics = false,
-                    lyricOffsetMs = 0L
+                    lyricOffsetMs = 0L,
+                    autoSyncStatus = AutoSyncStatus.Idle,
+                    isLyricsStageOpen = false
                 )
             }
             return
@@ -992,14 +1002,15 @@ internal class KissaMusicCoordinator(
         }
 
         activeTrackJob?.cancel()
+        lyricsRefreshJob?.cancel()
         activeTrackJob = scope.launch {
             val seed = repository.extractAlbumSeedColor(track)
             if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
                 it.copy(
                     albumSeedColor = seed,
-                    isLoadingLyrics = true,
-                    lyricOffsetMs = 0L
+                    autoSyncStatus = AutoSyncStatus.Idle,
+                    isLoadingLyrics = true
                 )
             }
 
@@ -1094,9 +1105,159 @@ internal class KissaMusicCoordinator(
                     lyrics = loadedLyrics.lines,
                     lyricsSynced = loadedLyrics.isSynced,
                     lyricsSourceLabel = loadedLyrics.sourceLabel,
+                    lyricOffsetMs = loadedLyrics.offsetMs,
                     isLoadingLyrics = false
                 )
             }
+        }
+    }
+
+    fun nudgeLyrics(deltaMs: Long) {
+        val newOffset = (uiState.value.lyricOffsetMs + deltaMs).coerceIn(-10_000L, 10_000L)
+        uiState.update { it.copy(lyricOffsetMs = newOffset) }
+        persistLyricOffset(newOffset)
+    }
+
+    fun resetLyricOffset() {
+        uiState.update { it.copy(lyricOffsetMs = 0L) }
+        persistLyricOffset(0L)
+    }
+
+    fun refreshActiveLyrics() {
+        val track = playback.value.currentTrack ?: return
+        if (track.sourceType == SourceType.AUDIOBOOK) return
+        lyricsRefreshJob?.cancel()
+        lyricsRefreshJob = scope.launch {
+            uiState.update { it.copy(isLoadingLyrics = true) }
+            try {
+                val refreshed = lyricsRepository.getLyricsResultForTrack(track, forceRefresh = true)
+                if (playback.value.currentTrack?.id != track.id) return@launch
+                uiState.update {
+                    it.copy(
+                        lyrics = refreshed.lines,
+                        lyricsSynced = refreshed.isSynced,
+                        lyricsSourceLabel = refreshed.sourceLabel,
+                        lyricOffsetMs = refreshed.offsetMs,
+                        isLoadingLyrics = false
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (playback.value.currentTrack?.id == track.id) {
+                    uiState.update { it.copy(isLoadingLyrics = false) }
+                }
+            }
+        }
+    }
+
+    fun autoSyncActiveLyrics() {
+        val engine = lyricsAutoSyncEngine ?: return
+        val track = playback.value.currentTrack ?: return
+        if (uiState.value.autoSyncStatus is AutoSyncStatus.Analyzing) return
+        val currentSnapshot = uiState.value
+        val currentLyrics = LyricsResult(
+            lines = currentSnapshot.lyrics,
+            isSynced = currentSnapshot.lyricsSynced,
+            sourceLabel = currentSnapshot.lyricsSourceLabel,
+            offsetMs = currentSnapshot.lyricOffsetMs
+        )
+
+        autoSyncJob?.cancel()
+        autoSyncJob = scope.launch {
+            uiState.update { it.copy(autoSyncStatus = AutoSyncStatus.Analyzing) }
+            try {
+                val (updated, status) = engine.autoSyncTrack(track, currentLyrics)
+                if (playback.value.currentTrack?.id != track.id) return@launch
+                uiState.update { state ->
+                    if (updated != null) {
+                        state.copy(
+                            lyrics = updated.lines,
+                            lyricsSynced = updated.isSynced,
+                            lyricsSourceLabel = updated.sourceLabel,
+                            lyricOffsetMs = updated.offsetMs,
+                            autoSyncStatus = status
+                        )
+                    } else {
+                        state.copy(autoSyncStatus = status)
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (playback.value.currentTrack?.id == track.id) {
+                    uiState.update {
+                        it.copy(autoSyncStatus = AutoSyncStatus.Failed("Auto sync failed. Try nudging by hand."))
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearAutoSyncStatus() {
+        uiState.update { it.copy(autoSyncStatus = AutoSyncStatus.Idle) }
+    }
+
+    fun saveEditedLyrics(lines: List<LyricLine>, offsetMs: Long) {
+        val track = playback.value.currentTrack ?: return
+        if (track.sourceType == SourceType.AUDIOBOOK) return
+        lyricsRefreshJob?.cancel()
+        lyricsRefreshJob = scope.launch {
+            val saved = lyricsRepository.saveUserEditedLyrics(track, lines, offsetMs)
+            if (playback.value.currentTrack?.id != track.id) return@launch
+            uiState.update {
+                it.copy(
+                    lyrics = saved.lines,
+                    lyricsSynced = saved.isSynced,
+                    lyricsSourceLabel = saved.sourceLabel,
+                    lyricOffsetMs = saved.offsetMs,
+                    isLoadingLyrics = false
+                )
+            }
+        }
+    }
+
+    fun resetEditedLyrics() {
+        val track = playback.value.currentTrack ?: return
+        if (track.sourceType == SourceType.AUDIOBOOK) return
+        lyricsRefreshJob?.cancel()
+        lyricsRefreshJob = scope.launch {
+            uiState.update { it.copy(isLoadingLyrics = true) }
+            try {
+                val restored = lyricsRepository.clearUserOverrideAndRefresh(track)
+                if (playback.value.currentTrack?.id != track.id) return@launch
+                uiState.update {
+                    it.copy(
+                        lyrics = restored.lines,
+                        lyricsSynced = restored.isSynced,
+                        lyricsSourceLabel = restored.sourceLabel,
+                        lyricOffsetMs = restored.offsetMs,
+                        isLoadingLyrics = false
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (playback.value.currentTrack?.id == track.id) {
+                    uiState.update { it.copy(isLoadingLyrics = false) }
+                }
+            }
+        }
+    }
+
+    private fun persistLyricOffset(offsetMs: Long) {
+        val track = playback.value.currentTrack ?: return
+        if (track.sourceType == SourceType.AUDIOBOOK) return
+        val snapshot = uiState.value
+        val currentResult = if (snapshot.lyrics.isNotEmpty() || snapshot.lyricsSourceLabel.isNotBlank()) {
+            LyricsResult(
+                lines = snapshot.lyrics,
+                isSynced = snapshot.lyricsSynced,
+                sourceLabel = snapshot.lyricsSourceLabel,
+                offsetMs = offsetMs
+            )
+        } else {
+            null
+        }
+        scope.launch {
+            lyricsRepository.saveOffset(track, currentResult, offsetMs)
         }
     }
 

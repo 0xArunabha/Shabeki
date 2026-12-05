@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -74,12 +76,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.SourceType
@@ -125,7 +130,9 @@ fun LinerNotesSheet(
     autoplayEnabled: Boolean = true,
     onToggleAutoplay: () -> Unit = {},
     onStartRadio: (() -> Unit)? = null,
-    positionMsFlow: StateFlow<Long>? = null
+    positionMsFlow: StateFlow<Long>? = null,
+    onRefreshLyrics: (() -> Unit)? = null,
+    onOpenFullLyrics: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -240,7 +247,9 @@ fun LinerNotesSheet(
                         lyricOffsetMs = lyricOffsetMs,
                         onSeekToMs = onSeekToMs,
                         onNudgeLyrics = onNudgeLyrics,
-                        onResetLyricOffset = onResetLyricOffset
+                        onResetLyricOffset = onResetLyricOffset,
+                        onRefreshLyrics = onRefreshLyrics,
+                        onOpenFullLyrics = onOpenFullLyrics
                     )
                     1 -> LinerNotesTabContent(track = track)
                     2 -> QueueTabContent(
@@ -284,7 +293,9 @@ private fun LyricsTabContent(
     lyricOffsetMs: Long,
     onSeekToMs: (Long) -> Unit,
     onNudgeLyrics: (Long) -> Unit,
-    onResetLyricOffset: () -> Unit
+    onResetLyricOffset: () -> Unit,
+    onRefreshLyrics: (() -> Unit)? = null,
+    onOpenFullLyrics: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -312,6 +323,10 @@ private fun LyricsTabContent(
                 style = typo.body,
                 color = colors.onSurfaceVariant
             )
+            if (onRefreshLyrics != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OffsetBadge("Search again") { onRefreshLyrics() }
+            }
         }
         return
     }
@@ -331,12 +346,20 @@ private fun LyricsTabContent(
                     style = typo.uiMicro,
                     color = colors.primary
                 )
-                if (lyricsSourceLabel.isNotBlank()) {
-                    Text(
-                        text = lyricsSourceLabel,
-                        style = typo.monoMicro,
-                        color = colors.outline
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (lyricsSourceLabel.isNotBlank()) {
+                        Text(
+                            text = lyricsSourceLabel,
+                            style = typo.monoMicro,
+                            color = colors.outline
+                        )
+                    }
+                    if (onRefreshLyrics != null) {
+                        OffsetBadge("Retry sync") { onRefreshLyrics() }
+                    }
                 }
             }
             LazyColumn(
@@ -373,7 +396,7 @@ private fun LyricsTabContent(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Subtle timing offset nudge bar
+        // Subtle timing offset nudge bar + source pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -381,11 +404,48 @@ private fun LyricsTabContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Timing offset",
-                style = typo.uiMicro,
-                color = colors.onSurfaceVariant
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (lyricsSourceLabel.isNotBlank()) lyricsSourceLabel else "Timing offset",
+                    style = typo.uiMicro,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (onRefreshLyrics != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onRefreshLyrics)
+                            .padding(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh lyrics",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                if (onOpenFullLyrics != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenFullLyrics)
+                            .padding(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = "Fullscreen lyrics",
+                            tint = colors.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OffsetBadge("-0.5s") { onNudgeLyrics(-500L) }
                 val secText = "${if (lyricOffsetMs >= 0) "+" else ""}${"%.1f".format(lyricOffsetMs / 1000f)}s"
@@ -414,6 +474,19 @@ private fun LyricsTabContent(
                     ),
                     label = "lyricRowScale"
                 )
+                val isSecondaryAgent = line.agent == "v2"
+                val baseFontSize = when {
+                    line.isBackground && isActive -> 15.sp
+                    line.isBackground -> 13.5.sp
+                    isActive -> 19.sp
+                    else -> 16.sp
+                }
+                val textColor = when {
+                    line.isBackground && isActive -> colors.onSurface.copy(alpha = 0.85f)
+                    isActive -> colors.onSurface
+                    else -> colors.onSurfaceVariant.copy(alpha = 0.68f)
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -425,7 +498,10 @@ private fun LyricsTabContent(
                         .clip(RoundedCornerShape(6.dp))
                         .background(lineBg)
                         .clickable { onSeekToMs(line.timeMs.coerceAtLeast(0L)) }
-                        .padding(vertical = 6.dp, horizontal = 6.dp),
+                        .padding(
+                            vertical = 6.dp,
+                            horizontal = if (line.isBackground) 16.dp else 6.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -435,17 +511,45 @@ private fun LyricsTabContent(
                             .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stylizeScriptText(line.text, useSerif = true),
-                            style = typo.editorialSubhead.copy(
-                                fontSize = if (isActive) 19.sp else 16.sp,
-                                fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
-                                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
-                            ).forScript(line.text, useSerif = true),
-                            color = if (isActive) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.68f)
-                        )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = if (isSecondaryAgent) Alignment.End else Alignment.Start
+                    ) {
+                        if (isActive && line.words.isNotEmpty()) {
+                            val wordAnnotated = buildAnnotatedString {
+                                line.words.forEach { word ->
+                                    val spoken = livePosMs >= word.startMs
+                                    withStyle(
+                                        SpanStyle(
+                                            color = if (spoken) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                            fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    ) {
+                                        append(word.text)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = wordAnnotated,
+                                style = typo.editorialSubhead.copy(
+                                    fontSize = baseFontSize,
+                                    fontStyle = FontStyle.Italic,
+                                    fontFeatureSettings = "liga 0, clig 0"
+                                ).forScript(line.text, useSerif = true)
+                            )
+                        } else {
+                            Text(
+                                text = stylizeScriptText(line.text, useSerif = true),
+                                style = typo.editorialSubhead.copy(
+                                    fontSize = baseFontSize,
+                                    fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
+                                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
+                                ).forScript(line.text, useSerif = true),
+                                color = textColor
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = formatTimecode(line.timeMs.coerceAtLeast(0L)),
                         style = typo.monoMicro,

@@ -31,6 +31,8 @@ import com.kissa.player.data.model.LibraryLayoutMode
 import com.kissa.player.data.model.LibraryQuickHub
 import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.LyricLine
+import com.kissa.player.data.model.LyricsMotionStyle
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.MonoBassConfig
 import com.kissa.player.data.model.MonthlyLedgerSummary
@@ -211,7 +213,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         navidromeProvider = navidromeProvider,
         scrobbleClient = scrobbleClient,
         playback = playback,
-        rescanTrigger = rescanTrigger
+        rescanTrigger = rescanTrigger,
+        lyricsAutoSyncEngine = container.lyricsAutoSyncEngine
     )
 
     private val booksCoordinator = KissaBooksCoordinator(
@@ -428,6 +431,33 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 controller.setCrossfadeSeconds(sec)
                 _uiState.update { it.copy(crossfadeSeconds = sec) }
             }
+        }
+
+        viewModelScope.launch {
+            repository.lyricsMotionStyleFlow.collect { style ->
+                _uiState.update { it.copy(lyricsMotionStyle = style) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.liveLyricsPillEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(liveLyricsPillEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.floatingLyricsEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(floatingLyricsEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            _uiState
+                .map { it.isPlatterExpanded && it.isLyricsStageOpen }
+                .distinctUntilChanged()
+                .collect { suppressed ->
+                    container.setFloatingLyricsSuppressed(suppressed)
+                }
         }
 
         viewModelScope.launch {
@@ -906,13 +936,49 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showLinerNotesSheet = visible, linerNotesTab = initialTab) }
     }
 
-    fun nudgeLyrics(deltaMs: Long) {
-        _uiState.update { it.copy(lyricOffsetMs = (it.lyricOffsetMs + deltaMs).coerceIn(-10_000L, 10_000L)) }
+    fun openLyricsStage() {
+        _uiState.update { it.copy(isLyricsStageOpen = true, showLinerNotesSheet = false) }
     }
 
-    fun resetLyricOffset() {
-        _uiState.update { it.copy(lyricOffsetMs = 0L) }
+    fun closeLyricsStage() {
+        _uiState.update { it.copy(isLyricsStageOpen = false) }
     }
+
+    fun setLyricsMotionStyle(style: LyricsMotionStyle) {
+        _uiState.update { it.copy(lyricsMotionStyle = style) }
+        viewModelScope.launch {
+            repository.setLyricsMotionStyle(style)
+        }
+    }
+
+    fun setLiveLyricsPillEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(liveLyricsPillEnabled = enabled) }
+        viewModelScope.launch {
+            repository.setLiveLyricsPillEnabled(enabled)
+        }
+    }
+
+    fun setFloatingLyricsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(floatingLyricsEnabled = enabled) }
+        viewModelScope.launch {
+            repository.setFloatingLyricsEnabled(enabled)
+        }
+    }
+
+    fun nudgeLyrics(deltaMs: Long) = musicCoordinator.nudgeLyrics(deltaMs)
+
+    fun resetLyricOffset() = musicCoordinator.resetLyricOffset()
+
+    fun refreshActiveLyrics() = musicCoordinator.refreshActiveLyrics()
+
+    fun saveEditedLyrics(lines: List<LyricLine>, offsetMs: Long) =
+        musicCoordinator.saveEditedLyrics(lines, offsetMs)
+
+    fun resetEditedLyrics() = musicCoordinator.resetEditedLyrics()
+
+    fun autoSyncActiveLyrics() = musicCoordinator.autoSyncActiveLyrics()
+
+    fun clearAutoSyncStatus() = musicCoordinator.clearAutoSyncStatus()
 
     fun dismissBanner() = settingsCoordinator.dismissBanner()
     fun setEqEnabled(enabled: Boolean) = settingsCoordinator.setEqEnabled(enabled)
@@ -935,6 +1001,14 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun shareTrackCard(context: Context, track: Track) {
         viewModelScope.launch {
             ShareCardRenderer.renderTrackShareCard(context, track)
+                .onSuccess { uri -> launchImageShare(context, uri, "${track.title}, ${track.artist}") }
+                .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
+        }
+    }
+
+    fun shareLyricQuoteCard(context: Context, track: Track, lines: List<String>) {
+        viewModelScope.launch {
+            ShareCardRenderer.renderLyricShareCard(context, track, lines)
                 .onSuccess { uri -> launchImageShare(context, uri, "${track.title}, ${track.artist}") }
                 .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
         }

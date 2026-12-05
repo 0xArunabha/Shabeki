@@ -652,7 +652,7 @@ class ArchiveBooksProvider(
             )
             val ebookBookId = "eb_${doc.identifier}"
             val ebookCover = "https://archive.org/services/img/${doc.identifier}"
-            val ebookDesc = description.ifBlank { "Open public-domain digital edition from Internet Archive (${chosen.format})." }
+            val ebookDesc = description.ifBlank { "A free Internet Archive edition (${chosen.format})." }
             val editions = sortedCandidates.distinctBy { it.format }.map { cand ->
                 BookEdition(
                     id = "eb_${doc.identifier}_${cand.format}",
@@ -732,7 +732,7 @@ class ArchiveBooksProvider(
             val lang = BookMergeEngine.normalizeLanguage(doc.language)
             val bookId = "eb_${doc.identifier}"
             val coverUrl = "https://archive.org/services/img/${doc.identifier}"
-            val desc = "Internet Archive public-domain digital edition — tap to resolve EPUB/TXT."
+            val desc = "A free Internet Archive edition. Tap to open it."
             return BookItem(
                 id = bookId,
                 archiveId = doc.identifier,

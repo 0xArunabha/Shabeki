@@ -72,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -81,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.BuildConfig
+import com.kissa.player.R
+import com.kissa.player.audio.LiveLyricsNotificationManager
 import com.kissa.player.data.model.AcousticsState
 import com.kissa.player.data.model.AudioGearProfile
 import com.kissa.player.data.model.BookItem
@@ -240,7 +243,13 @@ fun SettingsScreen(
     onSetMonoBass: (MonoBassConfig) -> Unit = {},
     onSetTapeWarmth: (TapeWarmthConfig) -> Unit = {},
     onSetEightD: (EightDRotationConfig) -> Unit = {},
-    onSetLoudnessBoostDb: (Float) -> Unit = {}
+    onSetLoudnessBoostDb: (Float) -> Unit = {},
+    liveLyricsPillEnabled: Boolean = false,
+    floatingLyricsEnabled: Boolean = false,
+    hasOverlayPermission: Boolean = false,
+    canPostPromotedNotifications: Boolean = false,
+    onToggleLiveLyricsPill: (Boolean) -> Unit = {},
+    onToggleFloatingLyrics: (Boolean) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -302,7 +311,7 @@ fun SettingsScreen(
                 )
             }
             Text(
-                text = "Both Rooms",
+                text = "Both rooms",
                 style = typo.body.copy(fontSize = 12.sp),
                 color = colors.onSurfaceVariant
             )
@@ -345,10 +354,18 @@ fun SettingsScreen(
                     streamCacheLimitMb = streamCacheLimitMb,
                     tasteCount = tasteCount,
                     appUpdate = appUpdate,
+                    liveLyricsPillEnabled = liveLyricsPillEnabled,
+                    floatingLyricsEnabled = floatingLyricsEnabled,
+                    hasOverlayPermission = hasOverlayPermission,
+                    canPostPromotedNotifications = canPostPromotedNotifications,
                     onSelectSection = onSelectSection,
                     onSelectSurfaceMode = onSelectSurfaceMode,
                     onSetSleepTimer = onSetSleepTimer,
-                    onEditInterests = onEditInterests
+                    onEditInterests = onEditInterests,
+                    onToggleLiveLyricsPill = onToggleLiveLyricsPill,
+                    onToggleFloatingLyrics = onToggleFloatingLyrics,
+                    onCheckForUpdates = onCheckForUpdates,
+                    onOpenUpdateSheet = onOpenUpdateSheet
                 )
 
                 SettingsSection.ACOUSTICS -> AcousticsScreen(
@@ -522,10 +539,18 @@ private fun SettingsOverviewBody(
     streamCacheLimitMb: Int,
     tasteCount: Int,
     appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    liveLyricsPillEnabled: Boolean = false,
+    floatingLyricsEnabled: Boolean = false,
+    hasOverlayPermission: Boolean = false,
+    canPostPromotedNotifications: Boolean = false,
     onSelectSection: (SettingsSection) -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit,
-    onEditInterests: () -> Unit
+    onEditInterests: () -> Unit,
+    onToggleLiveLyricsPill: (Boolean) -> Unit = {},
+    onToggleFloatingLyrics: (Boolean) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -550,9 +575,9 @@ private fun SettingsOverviewBody(
             )
         }
 
-        // Group 1: Appearance & Home Interests (placed right at top for instant reach)
+        // 1. Appearance
         item {
-            SettingsGroupSection(label = "Appearance") {
+            SettingsGroupSection(label = stringResource(R.string.settings_group_appearance)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -628,33 +653,6 @@ private fun SettingsOverviewBody(
                     icon = Icons.Rounded.Tune,
                     onClick = onEditInterests
                 )
-            }
-        }
-
-        // Group 2: Audio & Reading
-        item {
-            SettingsGroupSection(label = "Audio and reading") {
-                val soundSubtitle = buildList {
-                    add(acoustics.autoEqName?.let { "AutoEQ: $it" } ?: acoustics.presetName)
-                    if (acoustics.stage3D.isActive && !acoustics.usbBitPerfectActive) {
-                        add("3D ${acoustics.stage3D.preset.label}")
-                    }
-                    add(if (acoustics.eqEnabled && !acoustics.usbBitPerfectActive) "EQ on" else "EQ off")
-                }.joinToString(", ")
-                val soundBadge = when {
-                    acoustics.usbBitPerfectActive -> "Direct USB"
-                    acoustics.stage3D.isActive -> "3D"
-                    acoustics.autoEqName != null -> "AutoEQ"
-                    acoustics.eqEnabled -> "On"
-                    else -> "Off"
-                }
-                SettingsHubRow(
-                    title = "Sound",
-                    subtitle = soundSubtitle,
-                    icon = Icons.Rounded.GraphicEq,
-                    badge = soundBadge,
-                    onClick = { onSelectSection(SettingsSection.ACOUSTICS) }
-                )
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "Reading",
@@ -662,16 +660,54 @@ private fun SettingsOverviewBody(
                     icon = Icons.Rounded.AutoStories,
                     onClick = { onSelectSection(SettingsSection.READER) }
                 )
+                KissaLedgerDivider()
+                SettingsSwitchRow(
+                    title = "Floating lyrics",
+                    subtitle = when {
+                        floatingLyricsEnabled && hasOverlayPermission -> "Shows current lyrics over other apps."
+                        !hasOverlayPermission -> "Allow display over apps in settings."
+                        else -> "Off"
+                    },
+                    checked = floatingLyricsEnabled && hasOverlayPermission,
+                    onCheckedChange = onToggleFloatingLyrics
+                )
+                if (LiveLyricsNotificationManager.isSupported()) {
+                    KissaLedgerDivider()
+                    SettingsSwitchRow(
+                        title = "Status bar lyrics",
+                        subtitle = when {
+                            liveLyricsPillEnabled && canPostPromotedNotifications -> "Shows current lyric line in the status bar."
+                            !canPostPromotedNotifications -> "Allow live updates in system settings."
+                            else -> "Off"
+                        },
+                        checked = liveLyricsPillEnabled && canPostPromotedNotifications,
+                        onCheckedChange = onToggleLiveLyricsPill
+                    )
+                }
             }
         }
 
-        // Group 3: Sources, Downloads & Backups
+        // 2. Library
         item {
             val enabledFeeds = opdsFeeds.count { it.enabled }
             val navidromeLive = navidromeConfig.isConfigured && navidromeConfig.enabled
             val capSuffix = if (CacheLimitPolicy.isUnlimited(streamCacheLimitMb)) "" else " cap"
             val capText = CacheLimitPolicy.formatCapLabel(streamCacheLimitMb) + capSuffix
-            SettingsGroupSection(label = "Sources and backup") {
+            val soundSubtitle = buildList {
+                add(acoustics.autoEqName?.let { "AutoEQ: $it" } ?: acoustics.presetName)
+                if (acoustics.stage3D.isActive && !acoustics.usbBitPerfectActive) {
+                    add("3D ${acoustics.stage3D.preset.label}")
+                }
+                add(if (acoustics.eqEnabled && !acoustics.usbBitPerfectActive) "EQ on" else "EQ off")
+            }.joinToString(", ")
+            val soundBadge = when {
+                acoustics.usbBitPerfectActive -> "Direct USB"
+                acoustics.stage3D.isActive -> "3D"
+                acoustics.autoEqName != null -> "AutoEQ"
+                acoustics.eqEnabled -> "On"
+                else -> "Off"
+            }
+            SettingsGroupSection(label = stringResource(R.string.settings_group_library)) {
                 SettingsHubRow(
                     title = "Sources",
                     subtitle = "$enabledFeeds ${if (enabledFeeds == 1) "source" else "sources"}, ${if (navidromeLive) "server on" else "no server"}",
@@ -688,17 +724,13 @@ private fun SettingsOverviewBody(
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Backup",
-                    subtitle = "$playlistCount playlists, $favoriteCount favorites, saved notes",
-                    icon = Icons.Rounded.FileUpload,
-                    onClick = { onSelectSection(SettingsSection.BACKUP) }
+                    title = "Sound",
+                    subtitle = soundSubtitle,
+                    icon = Icons.Rounded.GraphicEq,
+                    badge = soundBadge,
+                    onClick = { onSelectSection(SettingsSection.ACOUSTICS) }
                 )
-            }
-        }
-
-        // Group 4: Activity & Updates
-        item {
-            SettingsGroupSection(label = "Activity and app") {
+                KissaLedgerDivider()
                 SettingsHubRow(
                     title = "History",
                     subtitle = "${logs.size} plays, ${totalListenMin} min",
@@ -712,7 +744,66 @@ private fun SettingsOverviewBody(
                     icon = Icons.Rounded.LibraryMusic,
                     onClick = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
                 )
-                KissaLedgerDivider()
+            }
+        }
+
+        // 3. Backup
+        item {
+            SettingsGroupSection(label = stringResource(R.string.settings_group_backup)) {
+                SettingsHubRow(
+                    title = "Backup",
+                    subtitle = "$playlistCount playlists, $favoriteCount favorites, saved notes",
+                    icon = Icons.Rounded.FileUpload,
+                    onClick = { onSelectSection(SettingsSection.BACKUP) }
+                )
+            }
+        }
+
+        // 4. Updates
+        item {
+            val availableRelease = appUpdate.release
+            SettingsGroupSection(label = stringResource(R.string.settings_group_updates)) {
+                SettingsHubRow(
+                    title = when {
+                        appUpdate.phase == AppUpdatePhase.CHECKING -> stringResource(R.string.settings_updates_checking)
+                        appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Downloading update"
+                        appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
+                            appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED ->
+                            stringResource(R.string.settings_updates_ready)
+                        appUpdate.phase == AppUpdatePhase.ERROR -> stringResource(R.string.settings_updates_failed)
+                        availableRelease != null -> "New version v${availableRelease.versionName}"
+                        else -> stringResource(R.string.settings_updates_check)
+                    },
+                    subtitle = when {
+                        appUpdate.phase == AppUpdatePhase.DOWNLOADING ->
+                            stringResource(R.string.settings_updates_tap_progress)
+                        appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
+                            appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED ->
+                            "Tap to install v${availableRelease?.versionName.orEmpty()}"
+                        appUpdate.phase == AppUpdatePhase.ERROR ->
+                            appUpdate.errorMessage ?: stringResource(R.string.settings_updates_tap_retry)
+                        availableRelease != null -> stringResource(R.string.settings_updates_tap_changes)
+                        else -> "Version ${BuildConfig.VERSION_NAME}"
+                    },
+                    icon = Icons.Rounded.Refresh,
+                    badge = availableRelease?.let { "v${it.versionName}" },
+                    onClick = {
+                        if (availableRelease != null ||
+                            appUpdate.phase == AppUpdatePhase.DOWNLOADING ||
+                            appUpdate.phase == AppUpdatePhase.ERROR
+                        ) {
+                            onOpenUpdateSheet()
+                        } else {
+                            onCheckForUpdates()
+                        }
+                    }
+                )
+            }
+        }
+
+        // 5. About
+        item {
+            SettingsGroupSection(label = stringResource(R.string.settings_group_about)) {
                 SettingsHubRow(
                     title = "About Shabeki",
                     subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
@@ -748,6 +839,47 @@ private fun SettingsGroupSection(
         ) {
             content()
         }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Switch, onClickLabel = title) { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = colors.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = typo.body.copy(fontSize = 12.sp),
+                color = colors.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onPrimary,
+                checkedTrackColor = colors.primary
+            )
+        )
     }
 }
 

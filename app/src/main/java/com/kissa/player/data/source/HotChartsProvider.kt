@@ -919,7 +919,7 @@ class HotChartsProvider(
                     codecLabel = if (listens > 0) "$listens plays" else "Chart",
                     formatShort = "Hot",
                     yearLabel = "This week",
-                    linerNote = "ListenBrainz weekly top chart on YouTube Music"
+                    linerNote = "Plays through YouTube Music"
                 )
             }
             return out
@@ -954,7 +954,7 @@ class HotChartsProvider(
                     codecLabel = "$regionTag CHART",
                     formatShort = "TOP 50",
                     yearLabel = regionTag,
-                    linerNote = "Apple Music $regionTag chart via YouTube Music"
+                    linerNote = "Plays through YouTube Music"
                 )
             }
             return out
@@ -1002,7 +1002,7 @@ class HotChartsProvider(
                     codecLabel = "$regionTag CHART",
                     formatShort = "TOP 50",
                     yearLabel = regionTag,
-                    linerNote = "$regionTag Top 50 via YouTube Music"
+                    linerNote = "Plays through YouTube Music"
                 )
             }
             return out
