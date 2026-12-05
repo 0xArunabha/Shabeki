@@ -1020,7 +1020,7 @@ internal fun MusicSearchResultsPane(
                                 onShareCard = { onShareTrackCard(track) },
                                 onStartRadio = onStartRadio?.let { fn -> { fn(track) } },
                                 onNotRecommended = onNotRecommended?.let { fn -> { fn(track) } },
-                                onClick = { onPlayLibraryTrack(track, libraryMatches) }
+                                onClick = { onPlayLibraryTrack(track, listOf(track)) }
                             )
                         }
                     }
@@ -1224,7 +1224,7 @@ internal fun MusicSearchResultsPane(
                                     onPlayNext = { onPlayNext(track) },
                                     onAddToQueue = { onAddToQueue(track) },
                                     onShareCard = { onShareTrackCard(track) },
-                                    onSpin = { onPlayHiResTrack(track, navidromeResults) }
+                                    onSpin = { onPlayHiResTrack(track, listOf(track)) }
                                 )
                             }
                         }

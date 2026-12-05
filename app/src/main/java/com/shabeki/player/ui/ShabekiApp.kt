@@ -638,16 +638,30 @@ fun ShabekiApp(
                             onSubmitMusicSearch = { viewModel.searchYouTubeMusic(recordHistory = true) },
                             onSelectQuickMusicQuery = { q -> viewModel.searchYouTubeMusic(q, recordHistory = true) },
                             onSelectSourceTab = viewModel::setSearchSourceTab,
-                            onPlayLibraryTrack = { track, list ->
-                                viewModel.playTrack(track, list, openPlatterAfter = false)
+                            onPlayLibraryTrack = { track, _ ->
+                                viewModel.playTrack(
+                                    track = track,
+                                    queueContext = listOf(track),
+                                    openPlatterAfter = false,
+                                    searchQueryHint = uiState.discoverQuery
+                                )
                             },
                             onPlayYtmTrack = { track ->
-                                viewModel.playAndSaveYtmTrack(track, openPlatterAfter = false)
+                                viewModel.playAndSaveYtmTrack(
+                                    track = track,
+                                    openPlatterAfter = false,
+                                    searchQueryHint = uiState.discoverQuery
+                                )
                             },
                             onSaveYtmTrack = viewModel::saveYtmTrackOnly,
                             onRemoveSavedYtmTrack = viewModel::removeSavedYtmTrack,
                             onPlayHiResTrack = { track, list ->
-                                viewModel.playAndSaveHiResTrack(track, list, openPlatterAfter = false)
+                                viewModel.playAndSaveHiResTrack(
+                                    track = track,
+                                    queueContext = list,
+                                    openPlatterAfter = false,
+                                    searchQueryHint = if (list.size <= 1) uiState.discoverQuery else null
+                                )
                             },
                             onSaveHiResTrack = viewModel::saveHiResTrackOnly,
                             onRemoveSavedHiResTrack = viewModel::removeSavedHiResTrack,

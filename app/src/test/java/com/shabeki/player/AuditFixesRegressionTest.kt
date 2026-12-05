@@ -107,4 +107,85 @@ class AuditFixesRegressionTest {
         assertTrue(content.contains("\"columnName\": \"isUserEdited\""))
         assertFalse(content.contains("DELETE FROM track_lyrics"))
     }
+
+    @Test
+    fun recommendationEnginePrioritizesSameGenreAndArtistOverUnrelatedTracks() {
+        val seed = com.shabeki.player.data.model.Track(
+            id = "seed_jazz",
+            title = "Blue in Green",
+            artist = "Miles Davis",
+            album = "Kind of Blue",
+            catalogNumber = "COL-1355",
+            sideCode = "A1",
+            durationMs = 327_000L,
+            sourceType = com.shabeki.player.data.model.SourceType.YTM,
+            linerNote = "Modal Jazz",
+            mediaUri = "ytm://seed_jazz"
+        )
+        val unrelated = com.shabeki.player.data.model.Track(
+            id = "t_edm",
+            title = "Bass Drop",
+            artist = "DJ Test",
+            album = "Club",
+            catalogNumber = "EDM-01",
+            sideCode = "A1",
+            durationMs = 210_000L,
+            sourceType = com.shabeki.player.data.model.SourceType.YTM,
+            linerNote = "Dubstep",
+            mediaUri = "ytm://t_edm"
+        )
+        val sameGenre = com.shabeki.player.data.model.Track(
+            id = "t_jazz",
+            title = "Autumn Leaves",
+            artist = "Bill Evans",
+            album = "Portrait in Jazz",
+            catalogNumber = "RLP-315",
+            sideCode = "A1",
+            durationMs = 360_000L,
+            sourceType = com.shabeki.player.data.model.SourceType.YTM,
+            linerNote = "Jazz",
+            mediaUri = "ytm://t_jazz"
+        )
+        val sameArtist = com.shabeki.player.data.model.Track(
+            id = "t_miles",
+            title = "So What",
+            artist = "Miles Davis",
+            album = "Live 1964",
+            catalogNumber = "COL-02",
+            sideCode = "A1",
+            durationMs = 540_000L,
+            sourceType = com.shabeki.player.data.model.SourceType.YTM,
+            mediaUri = "ytm://t_miles"
+        )
+
+        val ranked = com.shabeki.player.data.source.RecommendationEngine.rankSameGenreOrArtistTracks(
+            seed = seed,
+            candidates = listOf(unrelated, sameArtist, sameGenre),
+            searchQuery = "jazz classics"
+        )
+        assertEquals(listOf("t_jazz", "t_miles", "t_edm"), ranked.map { it.id })
+    }
+
+    @Test
+    fun genreContinuationQueryUsesSearchHintOrArtistCleanly() {
+        val track = com.shabeki.player.data.model.Track(
+            id = "g2",
+            title = "Midnight Pretenders",
+            artist = "Tomoko Aran",
+            album = "Fuyu Kukan",
+            catalogNumber = "WMP-01",
+            sideCode = "A1",
+            durationMs = 340_000L,
+            sourceType = com.shabeki.player.data.model.SourceType.YTM,
+            mediaUri = "ytm://g2"
+        )
+        assertEquals(
+            "Tomoko Aran similar artists songs",
+            com.shabeki.player.data.source.RecommendationEngine.buildGenreContinuationQuery(track, "Midnight Pretenders")
+        )
+        assertEquals(
+            "japanese city pop similar songs",
+            com.shabeki.player.data.source.RecommendationEngine.buildGenreContinuationQuery(track, "japanese city pop")
+        )
+    }
 }

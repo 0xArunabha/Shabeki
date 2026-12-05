@@ -896,17 +896,28 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
     fun clearRecentMusicSearches() = musicCoordinator.clearRecentMusicSearches()
     fun openMoodInSearch(moodQuery: String, source: SearchCatalogSource = SearchCatalogSource.ALL) =
         musicCoordinator.openMoodInSearch(moodQuery, source)
-    fun playAndSaveHiResTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) =
-        musicCoordinator.playAndSaveHiResTrack(track, queueContext, openPlatterAfter)
+    fun playAndSaveHiResTrack(
+        track: Track,
+        queueContext: List<Track>,
+        openPlatterAfter: Boolean = false,
+        searchQueryHint: String? = null
+    ) = musicCoordinator.playAndSaveHiResTrack(track, queueContext, openPlatterAfter, searchQueryHint)
     fun saveHiResTrackOnly(track: Track) = musicCoordinator.saveHiResTrackOnly(track)
     fun removeSavedHiResTrack(trackId: String) = musicCoordinator.removeSavedHiResTrack(trackId)
     fun refreshFeaturedHiRes() = musicCoordinator.refreshFeaturedHiRes()
     fun playCrate(crate: AlbumCrate, startIndex: Int = 0, openPlatterAfter: Boolean = true) =
         musicCoordinator.playCrate(crate, startIndex, openPlatterAfter)
-    fun playTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) =
-        musicCoordinator.playTrack(track, queueContext, openPlatterAfter)
-    fun playAndSaveYtmTrack(track: Track, openPlatterAfter: Boolean = true) =
-        musicCoordinator.playAndSaveYtmTrack(track, openPlatterAfter)
+    fun playTrack(
+        track: Track,
+        queueContext: List<Track>,
+        openPlatterAfter: Boolean = false,
+        searchQueryHint: String? = null
+    ) = musicCoordinator.playTrack(track, queueContext, openPlatterAfter, searchQueryHint)
+    fun playAndSaveYtmTrack(
+        track: Track,
+        openPlatterAfter: Boolean = true,
+        searchQueryHint: String? = null
+    ) = musicCoordinator.playAndSaveYtmTrack(track, openPlatterAfter, searchQueryHint = searchQueryHint)
     fun saveYtmTrackOnly(track: Track) = musicCoordinator.saveYtmTrackOnly(track)
     fun removeSavedYtmTrack(trackId: String) = musicCoordinator.removeSavedYtmTrack(trackId)
     fun togglePlayPause() = musicCoordinator.togglePlayPause()

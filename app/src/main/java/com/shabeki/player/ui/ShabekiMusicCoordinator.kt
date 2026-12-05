@@ -75,6 +75,7 @@ internal class ShabekiMusicCoordinator(
     private var radioSeedVideoId: String? = null
     private var radioContinuationToken: String? = null
     private var radioRelatedBrowseId: String? = null
+    private var searchSeedQuery: String? = null
     private val triedAutoplaySeedIds = HashSet<String>()
     private var lastNotRecommendedIds: Set<String> = emptySet()
     private var lastYtmQuery: String? = null
@@ -363,11 +364,16 @@ internal class ShabekiMusicCoordinator(
         scope.launch { repository.clearMusicSearches() }
     }
 
-    fun playAndSaveHiResTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {
+    fun playAndSaveHiResTrack(
+        track: Track,
+        queueContext: List<Track>,
+        openPlatterAfter: Boolean = false,
+        searchQueryHint: String? = null
+    ) {
         scope.launch {
             repository.saveHiResTrackToCrate(track)
         }
-        playTrack(track, queueContext, openPlatterAfter = openPlatterAfter)
+        playTrack(track, queueContext, openPlatterAfter = openPlatterAfter, searchQueryHint = searchQueryHint)
     }
 
     fun saveHiResTrackOnly(track: Track) {
@@ -423,11 +429,18 @@ internal class ShabekiMusicCoordinator(
         }
     }
 
-    fun playTrack(track: Track, queueContext: List<Track>, openPlatterAfter: Boolean = false) {
+    fun playTrack(
+        track: Track,
+        queueContext: List<Track>,
+        openPlatterAfter: Boolean = false,
+        searchQueryHint: String? = null
+    ) {
         resetRadioSession()
+        searchSeedQuery = searchQueryHint?.trim()?.takeIf { it.isNotEmpty() }
         hasCustomSessionLoaded = true
-        val idx = queueContext.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
-        controller.playQueue(queueContext.ifEmpty { listOf(track) }, idx)
+        val normalizedQueue = queueContext.ifEmpty { listOf(track) }
+        val idx = normalizedQueue.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
+        controller.playQueue(normalizedQueue, idx)
         scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
         uiState.update {
             it.copy(
@@ -435,6 +448,10 @@ internal class ShabekiMusicCoordinator(
                 statusBanner = null,
                 undoNotRecommendedTrackId = null
             )
+        }
+        val snap = playback.value
+        if (normalizedQueue.size == 1 && uiState.value.autoplayEnabled && snap.repeatMode == 0 && !snap.repeatOne) {
+            extendQueueWithAutoplayIfNeeded(normalizedQueue, 0)
         }
     }
 
@@ -591,10 +608,10 @@ internal class ShabekiMusicCoordinator(
             if (kept.isNotEmpty()) return kept.take(15)
         }
 
-        // Stage 2: Walk backward through ExoPlayer queue for untried non-local seeds (RDAMVM<vid>)
+        // Stage 2: Walk backward through ExoPlayer queue for untried music seeds (RDAMVM<vid>)
         for (idx in anchorIndex.coerceIn(0, anchorQueue.lastIndex) downTo 0) {
             val candidateSeed = anchorQueue[idx]
-            if (candidateSeed.sourceType == SourceType.LOCAL || candidateSeed.sourceType == SourceType.AUDIOBOOK) {
+            if (candidateSeed.sourceType == SourceType.AUDIOBOOK || candidateSeed.isLiveStream) {
                 continue
             }
             val seedKey = candidateSeed.ytmVideoId ?: candidateSeed.id
@@ -645,24 +662,36 @@ internal class ShabekiMusicCoordinator(
             if (kept.isNotEmpty()) return kept.take(15)
         }
 
-        // Stage 4: Artist catalog fallback + offline library/Hi-Res similar tracks fallback
+        // Stage 4: Genre/vibe YTM search fallback + artist catalog + ranked same-genre offline library fallback
         val fallbackSeed = anchorQueue.getOrNull(anchorIndex) ?: anchorQueue.lastOrNull()
         if (fallbackSeed != null) {
+            val activeHint = searchSeedQuery.orEmpty()
+            val genreQuery = RecommendationEngine.buildGenreContinuationQuery(fallbackSeed, activeHint)
+            val genreSongs = if (genreQuery.isNotBlank()) {
+                runCatching { repository.ytmProvider.search(genreQuery) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
             val year = Calendar.getInstance().get(Calendar.YEAR).toString()
             val (artistSongs, _) = runCatching {
                 repository.ytmProvider.loadArtistCatalog(fallbackSeed.artistBrowseId, fallbackSeed.artist, year, limit = 15)
             }.getOrDefault(emptyList<Track>() to emptyList())
             val cachedRel = runCatching { repository.getCachedRelatedSongs(fallbackSeed.id, 15) }
                 .getOrDefault(emptyList())
-            val libraryFallback = state.allTracks.filter { it.sourceType != SourceType.AUDIOBOOK && !it.isLiveStream }
+            val rawLibraryFallback = state.allTracks.filter { it.sourceType != SourceType.AUDIOBOOK && !it.isLiveStream }
+            val rankedLibraryFallback = RecommendationEngine.rankSameGenreOrArtistTracks(
+                seed = fallbackSeed,
+                candidates = rawLibraryFallback,
+                searchQuery = activeHint
+            )
             val kept = RecommendationEngine.filterQueueCandidates(
-                candidates = (artistSongs + cachedRel + libraryFallback),
+                candidates = (genreSongs + artistSongs + cachedRel + rankedLibraryFallback),
                 existingQueue = anchorQueue,
                 notRecommendedIds = state.notRecommendedIds,
                 mutedArtists = mutedArtists,
                 recentSkippedIds = recentSkipped
             )
-            if (kept.isNotEmpty()) return kept.take(10)
+            if (kept.isNotEmpty()) return kept.take(15)
         }
         return emptyList()
     }
@@ -710,6 +739,7 @@ internal class ShabekiMusicCoordinator(
         radioSeedVideoId = null
         radioContinuationToken = null
         radioRelatedBrowseId = null
+        searchSeedQuery = null
         triedAutoplaySeedIds.clear()
     }
 
@@ -757,13 +787,14 @@ internal class ShabekiMusicCoordinator(
     fun playAndSaveYtmTrack(
         track: Track,
         openPlatterAfter: Boolean = true,
-        queueContext: List<Track> = emptyList()
+        queueContext: List<Track> = emptyList(),
+        searchQueryHint: String? = null
     ) {
         scope.launch {
             repository.saveYtmTrackToCrate(track)
         }
-        val list = queueContext.ifEmpty { uiState.value.ytmResults.ifEmpty { listOf(track) } }
-        playTrack(track, list, openPlatterAfter = openPlatterAfter)
+        val list = queueContext.ifEmpty { listOf(track) }
+        playTrack(track, list, openPlatterAfter = openPlatterAfter, searchQueryHint = searchQueryHint)
     }
 
     fun saveYtmTrackOnly(track: Track) {

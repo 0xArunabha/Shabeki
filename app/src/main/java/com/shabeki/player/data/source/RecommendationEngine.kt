@@ -445,6 +445,80 @@ object RecommendationEngine {
         return (matched + discoveryPool).distinctBy { "${it.browseId}|${it.params.orEmpty()}" }
     }
 
+    /**
+     * Ranks [candidates] by similarity to [seed]'s style/tags (`linerNote`, `album`, `folderName`),
+     * artists, and optional [searchQuery], keeping similar and same-artist tracks ahead of unrelated
+     * library items while preserving relative order on ties.
+     */
+    fun rankSameGenreOrArtistTracks(
+        seed: Track,
+        candidates: List<Track>,
+        searchQuery: String = ""
+    ): List<Track> {
+        if (candidates.size <= 1) return candidates
+        val seedStyleTokens = tokenizeTags("${seed.linerNote} ${seed.album} ${seed.folderName}")
+        val seedArtists = parseArtists(seed.artist).mapTo(HashSet()) { normalizeArtistKey(it) }
+        val queryTokens = tokenizeQueryHints(searchQuery)
+        if (seedStyleTokens.isEmpty() && seedArtists.isEmpty() && queryTokens.isEmpty()) {
+            return candidates
+        }
+        return candidates.sortedByDescending { candidate ->
+            var score = 0
+            val candStyleTokens = tokenizeTags("${candidate.linerNote} ${candidate.album} ${candidate.folderName}")
+            if (seedStyleTokens.isNotEmpty() && candStyleTokens.any { it in seedStyleTokens }) {
+                score += 4
+            }
+            if (seedArtists.isNotEmpty() &&
+                parseArtists(candidate.artist).any { normalizeArtistKey(it) in seedArtists }
+            ) {
+                score += 3
+            }
+            if (queryTokens.isNotEmpty()) {
+                val candMeta = "${candidate.linerNote} ${candidate.artist} ${candidate.album} ${candidate.folderName}".lowercase()
+                if (queryTokens.any { it in candMeta }) {
+                    score += 2
+                }
+            }
+            score
+        }
+    }
+
+    /**
+     * Builds an online radio/genre search fallback query when `/next` radio yields no tracks for [seed].
+     */
+    fun buildGenreContinuationQuery(seed: Track, searchQuery: String = ""): String {
+        val cleanedQuery = cleanSearchHint(searchQuery)
+        val seedArtist = seed.artist.trim().takeIf {
+            it.isNotEmpty() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube Music", ignoreCase = true)
+        }
+        if (cleanedQuery.isNotEmpty() && !cleanedQuery.equals(seed.title.trim(), ignoreCase = true)) {
+            return "$cleanedQuery similar songs"
+        }
+        if (!seedArtist.isNullOrBlank()) {
+            return "$seedArtist similar artists songs"
+        }
+        return if (cleanedQuery.isNotEmpty()) "$cleanedQuery similar songs" else ""
+    }
+
+    private fun tokenizeTags(raw: String): Set<String> = raw
+        .lowercase()
+        .split(TAG_SPLIT_REGEX)
+        .map { it.trim() }
+        .filter { it.length >= 3 && it !in GENERIC_MEDIA_WORDS }
+        .toSet()
+
+    private fun tokenizeQueryHints(raw: String): Set<String> = cleanSearchHint(raw)
+        .lowercase()
+        .split(TAG_SPLIT_REGEX)
+        .map { it.trim() }
+        .filter { it.length >= 3 && it !in GENERIC_MEDIA_WORDS }
+        .toSet()
+
+    private fun cleanSearchHint(raw: String): String = raw
+        .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
     fun List<Track>.toRankedShelf(
         key: String,
         title: String,
@@ -457,5 +531,10 @@ object RecommendationEngine {
     )
 
     private val ARTIST_SPLIT_REGEX = Regex("""\s*(?:feat\.?|ft\.?|&|;|,|/|\sx\s)\s*""", RegexOption.IGNORE_CASE)
+    private val TAG_SPLIT_REGEX = Regex("""[\s,/|;&·]+""")
+    private val GENERIC_MEDIA_WORDS = setOf(
+        "song", "songs", "music", "audio", "video", "official", "lyrics", "lyric",
+        "hd", "hq", "live", "remix", "cover", "unknown", "other", "youtube"
+    )
     private const val MS_PER_DAY = 86_400_000L
 }
