@@ -1,8 +1,10 @@
 package com.shabeki.player.ui.components
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -21,17 +23,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
@@ -54,7 +56,8 @@ fun RulerSeekbar(
     modifier: Modifier = Modifier,
     positionMsFlow: StateFlow<Long>? = null,
     isLiveStream: Boolean = false,
-    progressLabel: String = "Played"
+    progressLabel: String = "Played",
+    centerMetaText: String? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -73,6 +76,11 @@ fun RulerSeekbar(
             stiffness = 480f
         ),
         label = "rulerScrubFocus"
+    )
+    val haloRadius by animateDpAsState(
+        targetValue = if (!isLiveStream && isScrubbing) 14.dp else 9.dp,
+        animationSpec = tween(160),
+        label = "rulerThumbHalo"
     )
 
     val displayedFraction = if (!isLiveStream && isScrubbing) scrubFraction else liveFraction
@@ -114,94 +122,77 @@ fun RulerSeekbar(
                 }
         ) {
             val w = size.width
-            val centerY = size.height * 0.56f
+            val trackY = size.height - 8.dp.toPx()
             val tickCount = 32
-            val fillWidth = (w * displayedFraction).coerceIn(0f, w)
-            val markerRadius = (7f + 3f * scrubFocus).dp.toPx()
-            val markerX = fillWidth.coerceIn(markerRadius, (w - markerRadius).coerceAtLeast(markerRadius))
+            val activeX = (w * displayedFraction).coerceIn(0f, w)
 
-            // Calibrated millimeter tick marks (nearby ticks illuminate & lift while scrubbing)
+            // Vernier ticks sitting above the track
             for (i in 0..tickCount) {
-                val x = (i / tickCount.toFloat()) * w
+                val frac = i.toFloat() / tickCount
+                val x = w * frac
+                val isMajor = i % 4 == 0
                 val proximity = if (scrubFocus > 0.01f && w > 0f) {
-                    (1f - (abs(x - markerX) / (w * 0.14f))).coerceIn(0f, 1f)
+                    (1f - (abs(x - activeX) / (w * 0.14f))).coerceIn(0f, 1f)
                 } else {
                     0f
                 }
-                val baseTickHeight = when {
-                    i % 8 == 0 -> 13.dp.toPx()
-                    i % 4 == 0 -> 9.dp.toPx()
-                    else -> 5.dp.toPx()
-                }
-                val tickHeight = baseTickHeight + (2.5f * proximity * scrubFocus).dp.toPx()
-                val baseColor = if (i % 4 == 0) {
-                    colors.outline.copy(alpha = 0.72f)
+                val tickHeight = (if (isMajor) 12.dp.toPx() else 6.dp.toPx()) +
+                    (2.dp * proximity * scrubFocus).toPx()
+                val isPassed = frac <= displayedFraction
+                val baseColor = if (isPassed) {
+                    colors.primary.copy(alpha = if (isMajor) 0.65f else 0.35f)
                 } else {
-                    colors.outlineVariant.copy(alpha = 0.58f)
+                    colors.outlineVariant.copy(alpha = if (isMajor) 0.72f else 0.40f)
                 }
-                val tickColor = lerp(baseColor, colors.primary, proximity * 0.85f * scrubFocus)
+                val tickColor = lerp(baseColor, colors.primary, proximity * 0.4f * scrubFocus)
                 drawLine(
                     color = tickColor,
-                    start = Offset(x, centerY - tickHeight),
-                    end = Offset(x, centerY - 2.dp.toPx()),
-                    strokeWidth = (1f + 0.5f * proximity * scrubFocus).dp.toPx()
+                    start = Offset(x, trackY - 3.dp.toPx()),
+                    end = Offset(x, trackY - 3.dp.toPx() - tickHeight),
+                    strokeWidth = (if (isMajor) 1.25.dp else 1.dp).toPx(),
+                    cap = StrokeCap.Round
                 )
             }
 
-            // Recessed groove track (expands subtly under fingertip during scrub)
-            val trackHeight = (4f + 2f * scrubFocus).dp.toPx()
-            val trackTop = centerY - trackHeight / 2f
-            drawRoundRect(
-                color = colors.surfaceContainerHighest,
-                topLeft = Offset(0f, trackTop),
-                size = Size(w, trackHeight),
-                cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+            // Inactive track
+            val trackStroke = (2.5f + 0.8f * scrubFocus).dp.toPx()
+            drawLine(
+                color = colors.outlineVariant.copy(alpha = 0.42f),
+                start = Offset(0f, trackY),
+                end = Offset(w, trackY),
+                strokeWidth = trackStroke,
+                cap = StrokeCap.Round
             )
 
-            // Active terracotta groove fill
-            if (fillWidth > 0f) {
-                drawRoundRect(
-                    color = colors.primary,
-                    topLeft = Offset(0f, trackTop),
-                    size = Size(fillWidth, trackHeight),
-                    cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-                )
-            }
+            // Active played track
+            drawLine(
+                color = colors.primary,
+                start = Offset(0f, trackY),
+                end = Offset(activeX, trackY),
+                strokeWidth = trackStroke,
+                cap = StrokeCap.Round
+            )
 
-            // Tactile scrub halo around needle head
-            if (scrubFocus > 0.01f) {
-                drawCircle(
-                    color = colors.primary.copy(alpha = 0.16f * scrubFocus),
-                    radius = (8f + 9f * scrubFocus).dp.toPx(),
-                    center = Offset(markerX, centerY)
-                )
-            }
-
-            // Floating stylus needle head marker
+            // Precision dial thumb + animated halo
+            val thumbCenter = Offset(activeX.coerceIn(4.dp.toPx(), (w - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())), trackY)
             drawCircle(
-                color = Color.Black.copy(alpha = 0.16f + 0.06f * scrubFocus),
-                radius = markerRadius + 0.5.dp.toPx(),
-                center = Offset(markerX, centerY + (1f + 1.4f * scrubFocus).dp.toPx())
+                color = colors.primary.copy(alpha = if (isScrubbing) 0.26f else 0.16f),
+                radius = haloRadius.toPx(),
+                center = thumbCenter
             )
             drawCircle(
-                color = colors.surfaceBright,
-                radius = markerRadius,
-                center = Offset(markerX, centerY)
-            )
-            drawCircle(
-                color = colors.primary.copy(alpha = 0.35f + 0.35f * scrubFocus),
-                radius = markerRadius,
-                center = Offset(markerX, centerY),
-                style = Stroke(width = (1f + 0.4f * scrubFocus).dp.toPx())
+                color = colors.surfaceContainerLowest,
+                radius = 5.5.dp.toPx(),
+                center = thumbCenter
             )
             drawCircle(
                 color = colors.primary,
-                radius = (2.8f + 1.0f * scrubFocus).dp.toPx(),
-                center = Offset(markerX, centerY)
+                radius = (3f + 0.6f * scrubFocus).dp.toPx(),
+                center = thumbCenter
             )
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -210,23 +201,28 @@ fun RulerSeekbar(
         ) {
             Text(
                 text = formatTimecode(displayedPositionMs),
-                style = typo.monoBold,
+                style = typo.monoBold.copy(fontSize = 11.sp),
                 color = colors.primary,
                 modifier = Modifier.graphicsLayer {
-                    val s = 1f + 0.12f * scrubFocus
+                    val s = 1f + 0.10f * scrubFocus
                     scaleX = s
                     scaleY = s
                 }
             )
+            val middleText = centerMetaText?.takeIf { it.isNotBlank() }
+                ?: if (isLiveStream) "LIVE" else "$progressLabel $groovePercent%"
             Text(
-                text = if (isLiveStream) "Live" else "$progressLabel $groovePercent%",
-                style = typo.monoMicro,
-                color = colors.outline
+                text = middleText,
+                style = typo.monoMicro.copy(fontSize = 10.sp, letterSpacing = 0.6.sp),
+                color = colors.outline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             Text(
                 text = if (isLiveStream) "--:--" else "-${formatTimecode(remainingMs)}",
-                style = typo.monoLabel,
-                color = colors.secondary
+                style = typo.monoLabel.copy(fontSize = 11.sp),
+                color = colors.onSurfaceVariant
             )
         }
     }

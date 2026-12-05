@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +37,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -65,7 +66,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -286,39 +290,38 @@ internal fun PlatterMoreButton(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val bgColor by animateColorAsState(
-        targetValue = if (active) colors.primaryContainer.copy(alpha = 0.7f) else Color.Transparent,
-        animationSpec = tween(200),
-        label = "platterMoreBg"
-    )
-    val contentColor by animateColorAsState(
+    val iconColor by animateColorAsState(
         targetValue = if (active) colors.primary else colors.onSurfaceVariant,
-        animationSpec = tween(200),
-        label = "platterMoreFg"
+        animationSpec = tween(180),
+        label = "platterMoreIcon"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.outline,
+        animationSpec = tween(180),
+        label = "platterMoreLabel"
     )
     Column(
         modifier = modifier
             .shabekiTactilePress(pressedScale = 0.92f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bgColor)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(19.dp)
+            tint = iconColor,
+            modifier = Modifier.size(20.dp)
         )
         Text(
             text = label,
             style = typo.bodyMedium.copy(
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = contentColor,
+            color = labelColor,
             maxLines = 1,
             softWrap = false
         )
@@ -448,127 +451,99 @@ internal fun MonolithSleeveDeck(
     }
 
     val hasRealLyrics = activeLine != null
+    val editionTag = remember(track?.sourceType, track?.catalogNumber) {
+        if (track?.sourceType == SourceType.ARCHIVE_ORG) {
+            track.catalogNumber.takeIf { it.isNotBlank() } ?: "HI-RES"
+        } else {
+            null
+        }
+    }
+
     Column(
-        modifier = Modifier
-            .widthIn(max = 340.dp)
-            .fillMaxWidth()
-            .then(
-                if (hasRealLyrics) Modifier else Modifier.padding(horizontal = 4.dp)
-            )
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.58f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(if (hasRealLyrics) 1.24f else 1.12f)
-                .pointerInput(track?.id) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (swipeDragOffset <= -swipeThresholdPx) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onSkipNext()
-                            } else if (swipeDragOffset >= swipeThresholdPx) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onSkipPrevious()
-                            }
-                            swipeDragOffset = 0f
-                        },
-                        onDragCancel = { swipeDragOffset = 0f },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            swipeDragOffset = (swipeDragOffset + dragAmount * 0.72f)
-                                .coerceIn(-swipeThresholdPx * 1.45f, swipeThresholdPx * 1.45f)
-                        }
-                    )
-                },
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle vinyl peeking out right side of gatefold sleeve, spinning gently when active
-            Canvas(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset { androidx.compose.ui.unit.IntOffset(peekingDiscOffset.roundToPx(), 0) }
-                    .padding(end = 6.dp)
-                    .size(204.dp)
-                    .graphicsLayer { rotationZ = vinylAngle }
-            ) {
-                val c = Offset(size.width / 2f, size.height / 2f)
-                val r = size.minDimension / 2f
-                drawCircle(color = colors.vinylBody, radius = r, center = c)
-                for (g in 1..6) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = if (g % 2 == 0) 0.11f else 0.06f),
-                        radius = r * (0.45f + g * 0.08f),
-                        center = c,
-                        style = Stroke(width = 1f)
-                    )
-                }
-                // Warm specular sheen arc that turns visibly with disc angle
-                drawArc(
-                    color = Color.White.copy(alpha = 0.12f),
-                    startAngle = -28f,
-                    sweepAngle = 52f,
-                    useCenter = false,
-                    topLeft = Offset(c.x - r * 0.78f, c.y - r * 0.78f),
-                    size = androidx.compose.ui.geometry.Size(r * 1.56f, r * 1.56f),
-                    style = Stroke(width = 16f)
-                )
-            }
+            val sleeveSize = (maxWidth * 0.78f).coerceAtMost(292.dp)
+            val vinylSize = sleeveSize * 0.93f
+            val vinylPeek = 40.dp
 
-            // Heavyweight Cardstock Sleeve with side Japanese OBI band beside art (never covering cover text)
-            AnimatedContent(
-                targetState = track,
-                contentKey = { it?.id ?: "" },
+            Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = animatedSwipeOffset
-                        rotationZ = (animatedSwipeOffset / swipeThresholdPx) * 2.5f
-                    },
-                transitionSpec = {
-                    (slideInHorizontally(tween(240)) { it / 5 } +
-                        scaleIn(initialScale = 0.94f, animationSpec = tween(240)) +
-                        fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
-                },
-                label = "sleeveArtworkSwap"
-            ) { renderedTrack ->
-                Row(
+                    .width(sleeveSize + vinylPeek)
+                    .height(sleeveSize),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                // Lit vinyl record peeking out the right edge behind the sleeve
+                VinylDiscCanvas(
+                    accentColor = colors.primary,
+                    coreColor = colors.surfaceContainerLowest,
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .shadow(6.dp, RoundedCornerShape(6.dp))
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(20.dp)
-                            .background(colors.primaryContainer)
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "L\nT\nD",
-                            style = typo.monoBold.copy(fontSize = 10.sp, lineHeight = 11.sp),
-                            color = colors.onPrimaryContainer
-                        )
-                        Text(
-                            text = renderedTrack?.sideCode ?: "A1",
-                            style = typo.monoMicro.copy(fontSize = 10.sp),
-                            color = colors.onPrimaryContainer
-                        )
-                    }
+                        .size(vinylSize)
+                        .align(Alignment.CenterEnd)
+                        .offset {
+                            androidx.compose.ui.unit.IntOffset(
+                                ((peekingDiscOffset.toPx()) * 0.4f).toInt(),
+                                0
+                            )
+                        }
+                        .graphicsLayer { rotationZ = vinylAngle }
+                )
+
+                // Frameless Gatefold Cover Sleeve with swipe-to-skip gesture
+                AnimatedContent(
+                    targetState = track,
+                    contentKey = { it?.id ?: "" },
+                    modifier = Modifier
+                        .size(sleeveSize)
+                        .align(Alignment.CenterStart)
+                        .pointerInput(track?.id) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (swipeDragOffset <= -swipeThresholdPx) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onSkipNext()
+                                    } else if (swipeDragOffset >= swipeThresholdPx) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onSkipPrevious()
+                                    }
+                                    swipeDragOffset = 0f
+                                },
+                                onDragCancel = { swipeDragOffset = 0f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    swipeDragOffset = (swipeDragOffset + dragAmount * 0.72f)
+                                        .coerceIn(-swipeThresholdPx * 1.45f, swipeThresholdPx * 1.45f)
+                                }
+                            )
+                        }
+                        .graphicsLayer {
+                            translationX = animatedSwipeOffset
+                            rotationZ = (animatedSwipeOffset / swipeThresholdPx) * 2.5f
+                        },
+                    transitionSpec = {
+                        (slideInHorizontally(tween(240)) { it / 5 } +
+                            scaleIn(initialScale = 0.94f, animationSpec = tween(240)) +
+                            fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
+                    },
+                    label = "sleeveArtworkSwap"
+                ) { renderedTrack ->
                     Box(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(1f)
+                            .fillMaxSize()
+                            .shadow(
+                                elevation = 24.dp,
+                                shape = RoundedCornerShape(8.dp),
+                                ambientColor = Color.Black,
+                                spotColor = Color.Black
+                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
                     ) {
                         TrackCoverImage(
                             track = renderedTrack,
@@ -576,94 +551,207 @@ internal fun MonolithSleeveDeck(
                             contentDescription = renderedTrack?.album ?: "Cover",
                             targetSizePx = 1024
                         )
+
+                        // Subtle physical paper-sleeve crease + hairline catchlight
+                        Canvas(Modifier.fillMaxSize()) {
+                            val creaseX = 10.dp.toPx()
+                            drawLine(
+                                color = Color.Black.copy(alpha = 0.24f),
+                                start = Offset(creaseX, 0f),
+                                end = Offset(creaseX, size.height),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.08f),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+
+                        // Flush Obi Strip rendered only for curated archival pressings
+                        if (!editionTag.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(24.dp)
+                                    .background(Color(0xFF141B1A).copy(alpha = 0.90f))
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = editionTag.uppercase(),
+                                    color = colors.primary,
+                                    style = typo.monoMicro.copy(fontSize = 8.sp, letterSpacing = 1.4.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.graphicsLayer { rotationZ = -90f }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Only surface live lyrics bar on the sleeve when actual synced/unsynced lyrics are present.
-        if (hasRealLyrics) {
-            Column(
+        // Clean inline synced lyrics pill (single subtle line below sleeve, opens full Lyrics)
+        val allowLyricsEntry = track != null && !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK
+        if (hasRealLyrics || allowLyricsEntry) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shabekiTactilePress(pressedScale = 0.98f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenLinerNotes)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Lyrics",
-                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.primary
+                    .shabekiTactilePress(pressedScale = 0.985f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        colors.surfaceContainer.copy(alpha = if (colors.isDark) 0.46f else 0.72f)
                     )
-                    if (isPlaying) {
-                        AnimatedEqualizerBars(
-                            isPlaying = true,
-                            color = colors.primary,
-                            barCount = 3,
-                            modifier = Modifier.size(width = 13.dp, height = 10.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                val sleeveLine = activeLine!!
-                AnimatedContent(
-                    targetState = sleeveLine,
-                    contentKey = { "${it.timeMs}:${it.text}" },
-                    transitionSpec = {
-                        (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
-                    },
-                    label = "sleeveLyricLine"
-                ) { line ->
-                    if (line.words.isNotEmpty() && !isUnsyncedOnly) {
-                        val livePositionMs = readLivePositionMs()
-                        val wordText = buildAnnotatedString {
-                            line.words.forEach { w ->
-                                val spoken = livePositionMs >= w.startMs
-                                withStyle(
-                                    SpanStyle(
-                                        color = if (spoken) colors.primary else colors.onSurface.copy(alpha = 0.72f),
-                                        fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                ) {
-                                    append(w.text)
+                    .clickable(onClick = onOpenLinerNotes)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (hasRealLyrics) {
+                    val sleeveLine = activeLine!!
+                    AnimatedContent(
+                        targetState = sleeveLine,
+                        contentKey = { "${it.timeMs}:${it.text}" },
+                        transitionSpec = {
+                            (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                                (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
+                        },
+                        label = "sleeveLyricLine"
+                    ) { line ->
+                        if (line.words.isNotEmpty() && !isUnsyncedOnly) {
+                            val livePositionMs = readLivePositionMs()
+                            val wordText = buildAnnotatedString {
+                                line.words.forEach { w ->
+                                    val spoken = livePositionMs >= w.startMs
+                                    withStyle(
+                                        SpanStyle(
+                                            color = if (spoken) colors.primary else colors.onSurface.copy(alpha = 0.76f),
+                                            fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    ) {
+                                        append(w.text)
+                                    }
                                 }
                             }
+                            Text(
+                                text = wordText,
+                                style = typo.editorialSubhead.copy(
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    fontFeatureSettings = "liga 0, clig 0"
+                                ).forScript(line.text, useSerif = true),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(
+                                text = stylizeScriptText(line.text, useSerif = true),
+                                style = typo.editorialSubhead.copy(
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    fontFeatureSettings = "liga 0, clig 0"
+                                ).forScript(line.text, useSerif = true),
+                                color = colors.primary.copy(alpha = 0.94f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(
-                            text = wordText,
-                            style = typo.editorialSubhead.copy(
-                                fontSize = 14.sp,
-                                fontStyle = FontStyle.Italic,
-                                fontFeatureSettings = "liga 0, clig 0"
-                            ).forScript(line.text, useSerif = true),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            text = stylizeScriptText(line.text, useSerif = true),
-                            style = typo.editorialSubhead.copy(
-                                fontSize = 14.sp,
-                                fontStyle = FontStyle.Italic,
-                                fontFeatureSettings = "liga 0, clig 0"
-                            ).forScript(line.text, useSerif = true),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                } else {
+                    Text(
+                        text = "View lyrics",
+                        style = typo.editorialSubhead.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            fontStyle = FontStyle.Italic
+                        ),
+                        color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VinylDiscCanvas(
+    accentColor: Color,
+    coreColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val outerRadius = size.minDimension / 2f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF161A1A), Color(0xFF0A0D0D), Color(0xFF050707)),
+                center = center,
+                radius = outerRadius
+            ),
+            radius = outerRadius,
+            center = center
+        )
+
+        val grooveStart = outerRadius * 0.42f
+        val grooveEnd = outerRadius * 0.96f
+        val step = 3.2.dp.toPx()
+        var r = grooveStart
+        var index = 0
+        while (r < grooveEnd) {
+            val alpha = if (index % 3 == 0) 0.11f else 0.05f
+            drawCircle(
+                color = Color.White.copy(alpha = alpha),
+                radius = r,
+                center = center,
+                style = Stroke(width = 0.75.dp.toPx())
+            )
+            r += step
+            index++
+        }
+
+        val sheenInset = outerRadius * 0.18f
+        val sheenSize = Size(size.width - sheenInset * 2f, size.height - sheenInset * 2f)
+        val sheenTopLeft = Offset(sheenInset, sheenInset)
+        drawArc(
+            color = Color.White.copy(alpha = 0.09f),
+            startAngle = -55f,
+            sweepAngle = 42f,
+            useCenter = false,
+            topLeft = sheenTopLeft,
+            size = sheenSize,
+            style = Stroke(width = outerRadius * 0.34f, cap = StrokeCap.Butt)
+        )
+        drawArc(
+            color = Color.White.copy(alpha = 0.05f),
+            startAngle = 125f,
+            sweepAngle = 42f,
+            useCenter = false,
+            topLeft = sheenTopLeft,
+            size = sheenSize,
+            style = Stroke(width = outerRadius * 0.34f, cap = StrokeCap.Butt)
+        )
+
+        drawCircle(
+            color = accentColor.copy(alpha = 0.65f),
+            radius = outerRadius * 0.32f,
+            center = center
+        )
+        drawCircle(
+            color = coreColor,
+            radius = outerRadius * 0.06f,
+            center = center
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.16f),
+            radius = outerRadius - 0.5.dp.toPx(),
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
+        )
     }
 }
 

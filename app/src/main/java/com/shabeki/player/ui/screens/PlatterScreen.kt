@@ -19,8 +19,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,12 +41,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -53,6 +54,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,6 +78,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,185 +177,139 @@ fun PlatterScreen(
     val ambientWashColor = remember(colors.primary, animatedSeedColor) {
         lerp(colors.primary, animatedSeedColor, 0.58f)
     }
+    val bottomEdgeColor = if (isDarkSurface) Color(0xFF0D1312) else colors.surfaceContainerLow
     val backdropBrush = Brush.verticalGradient(
-        colors = listOf(
-            ambientWashColor.copy(alpha = (if (isDarkSurface) 0.19f else 0.11f) * ambientGlow),
-            colors.surface,
-            colors.surface
+        colorStops = arrayOf(
+            0.0f to lerp(colors.surface, ambientWashColor, (if (isDarkSurface) 0.24f else 0.14f) * ambientGlow),
+            0.55f to colors.surface,
+            1.0f to bottomEdgeColor
         )
     )
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { translationY = animatedPullY }
             .background(colors.surface)
             .background(backdropBrush)
-            .clickable(
-                enabled = false,
-                onClick = {}
-            )
+            .clickable(enabled = false, onClick = {})
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Tactile handle bar + header row (pull down on header zone to collapse)
+        val extraSpace = (maxHeight - 680.dp).coerceAtLeast(0.dp)
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (onClosePlatter != null) {
-                        Modifier.pointerInput(onClosePlatter) {
-                            detectVerticalDragGestures(
-                                onDragEnd = {
-                                    if (sheetPullY > dismissThresholdPx) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onClosePlatter()
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Pull-down collapse zone + Borderless Top Bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (onClosePlatter != null) {
+                            Modifier.pointerInput(onClosePlatter) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (sheetPullY > dismissThresholdPx) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onClosePlatter()
+                                        }
+                                        sheetPullY = 0f
+                                    },
+                                    onDragCancel = { sheetPullY = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        sheetPullY = (sheetPullY + dragAmount)
+                                            .coerceIn(0f, dismissThresholdPx * 2f)
                                     }
-                                    sheetPullY = 0f
-                                },
-                                onDragCancel = { sheetPullY = 0f },
-                                onVerticalDrag = { _, dragAmount ->
-                                    sheetPullY = (sheetPullY + dragAmount)
-                                        .coerceIn(0f, dismissThresholdPx * 2f)
-                                }
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (onClosePlatter != null) {
+                        IconButton(
+                            onClick = onClosePlatter,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Collapse Now Playing",
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     } else {
-                        Modifier
+                        Spacer(modifier = Modifier.size(44.dp))
                     }
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (onClosePlatter != null) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp, bottom = 4.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(colors.outlineVariant.copy(alpha = 0.65f))
-                )
-            }
 
-            // Balanced Platter Header (Collapse · NOW PLAYING · intrinsic View toggle)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (onClosePlatter != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .shabekiTactilePress(pressedScale = 0.90f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.surfaceContainer)
-                            .border(
-                                1.dp,
-                                colors.outlineVariant.copy(alpha = 0.50f),
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Collapse Now Playing",
-                                onClick = onClosePlatter
-                            ),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Collapse Now Playing",
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(20.dp)
+                        AnimatedEqualizerBars(
+                            isPlaying = playback.isPlaying,
+                            color = colors.primary,
+                            barCount = 3,
+                            modifier = Modifier.size(width = 14.dp, height = 13.dp)
+                        )
+                        Text(
+                            text = "Now playing",
+                            color = colors.primary,
+                            style = typo.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
-                } else {
-                    Spacer(modifier = Modifier.size(40.dp))
-                }
 
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-                ) {
-                    AnimatedContent(
-                        targetState = playback.isPlaying,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                        label = "platterHeaderEq"
-                    ) { playing ->
-                        if (playing) {
-                            AnimatedEqualizerBars(
-                                isPlaying = true,
-                                color = colors.primary,
-                                barCount = 3,
-                                modifier = Modifier.size(width = 13.dp, height = 11.dp)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.outline)
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.now_playing_label),
-                        style = typo.uiMicro,
-                        color = colors.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false
-                    )
-                }
-
-                val toggleLabel = if (deckMode == PlatterDeckMode.SLEEVE) "Turntable" else "Cover"
-                Row(
-                    modifier = Modifier
-                        .shabekiTactilePress(pressedScale = 0.94f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainerHigh)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Switch to $toggleLabel view",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleDeckMode()
-                            }
-                        )
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = deckMode,
-                        transitionSpec = {
-                            (scaleIn(initialScale = 0.84f, animationSpec = tween(180)) + fadeIn(tween(180))) togetherWith
-                                (scaleOut(targetScale = 0.84f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                    val isTurntable = deckMode == PlatterDeckMode.TURNTABLE
+                    val chipLabel = if (isTurntable) "Cover" else "Turntable"
+                    Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleDeckMode()
                         },
-                        label = "deckToggleChip"
-                    ) { currentMode ->
-                        val chipLabel = if (currentMode == PlatterDeckMode.SLEEVE) "Turntable" else "Cover"
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isTurntable) {
+                            colors.primary.copy(alpha = 0.16f)
+                        } else {
+                            colors.surfaceContainerHigh.copy(alpha = 0.72f)
+                        }
+                    ) {
                         Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = if (currentMode == PlatterDeckMode.SLEEVE) Icons.Rounded.Album else Icons.Rounded.PhotoLibrary,
+                                imageVector = if (isTurntable) Icons.Rounded.PhotoLibrary else Icons.Rounded.Album,
                                 contentDescription = null,
                                 tint = colors.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = chipLabel,
-                                style = typo.bodyMedium.copy(fontSize = 12.sp),
-                                color = colors.onSurfaceVariant,
+                                color = if (isTurntable) colors.primary else colors.onSurface.copy(alpha = 0.9f),
+                                style = typo.bodyMedium.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -358,101 +317,98 @@ fun PlatterScreen(
                     }
                 }
             }
-        }
 
-        // Optional status / flip-record / error toast strip
-        val displayBanner = playback.flipPauseMessage ?: statusBanner
-        AnimatedVisibility(visible = !displayBanner.isNullOrBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
+            // Optional status / flip-record / error toast strip
+            val displayBanner = playback.flipPauseMessage ?: statusBanner
+            AnimatedVisibility(visible = !displayBanner.isNullOrBlank()) {
+                Row(
                     modifier = Modifier
-                        .width(2.5.dp)
-                        .height(14.dp)
-                        .background(colors.primary)
-                )
-                Text(
-                    text = displayBanner.orEmpty(),
-                    style = typo.uiMicro,
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss",
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(15.dp)
-                        .clickable(onClick = onDismissBanner)
-                )
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .height(14.dp)
+                            .background(colors.primary)
+                    )
+                    Text(
+                        text = displayBanner.orEmpty(),
+                        style = typo.uiMicro,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(15.dp)
+                            .clickable(onClick = onDismissBanner)
+                    )
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp + extraSpace * 0.44f))
 
-        // Swappable Centerpiece: Tactile Turntable OR Monolith Gatefold Sleeve
-        AnimatedContent(
-            targetState = deckMode,
-            transitionSpec = {
-                (scaleIn(
-                    initialScale = 0.94f,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f)
-                ) + fadeIn(tween(240))) togetherWith
-                    (scaleOut(targetScale = 0.96f, animationSpec = tween(160)) + fadeOut(tween(160)))
-            },
-            label = "deckMode"
-        ) { mode ->
-            when (mode) {
-                PlatterDeckMode.TURNTABLE -> TurntableDeck(
-                    track = track,
-                    isPlaying = playback.isPlaying,
-                    progressFraction = fallbackFraction,
-                    positionMsFlow = positionMsFlow,
-                    durationMs = safeDuration,
-                    speedMultiplier = speedMultiplier,
-                    resolveCoverResId = resolveCoverResId,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onScrubDeltaFraction = { deltaFrac ->
-                        val curPos = positionMsFlow?.value ?: playback.positionMs
-                        val targetMs = (curPos + (deltaFrac * safeDuration).toLong())
-                            .coerceIn(0L, safeDuration)
-                        onSeekToMs(targetMs)
-                    },
-                    albumSeedColor = albumSeedColor
-                )
+            // Swappable Centerpiece: Tactile Turntable OR Frameless Sleeve + Lit Peeking Vinyl + Inline Lyrics
+            AnimatedContent(
+                targetState = deckMode,
+                transitionSpec = {
+                    (scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f)
+                    ) + fadeIn(tween(240))) togetherWith
+                        (scaleOut(targetScale = 0.96f, animationSpec = tween(160)) + fadeOut(tween(160)))
+                },
+                label = "deckMode"
+            ) { mode ->
+                when (mode) {
+                    PlatterDeckMode.TURNTABLE -> TurntableDeck(
+                        track = track,
+                        isPlaying = playback.isPlaying,
+                        progressFraction = fallbackFraction,
+                        positionMsFlow = positionMsFlow,
+                        durationMs = safeDuration,
+                        speedMultiplier = speedMultiplier,
+                        resolveCoverResId = resolveCoverResId,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onScrubDeltaFraction = { deltaFrac ->
+                            val curPos = positionMsFlow?.value ?: playback.positionMs
+                            val targetMs = (curPos + (deltaFrac * safeDuration).toLong())
+                                .coerceIn(0L, safeDuration)
+                            onSeekToMs(targetMs)
+                        },
+                        albumSeedColor = albumSeedColor
+                    )
 
-                PlatterDeckMode.SLEEVE -> MonolithSleeveDeck(
-                    track = track,
-                    lyrics = lyrics,
-                    positionMs = playback.positionMs + lyricOffsetMs,
-                    resolveCoverResId = resolveCoverResId,
-                    onOpenLinerNotes = onOpenLyrics,
-                    positionMsFlow = positionMsFlow,
-                    lyricOffsetMs = lyricOffsetMs,
-                    isPlaying = playback.isPlaying,
-                    onSkipPrevious = onSkipPrevious,
-                    onSkipNext = onSkipNext
-                )
+                    PlatterDeckMode.SLEEVE -> MonolithSleeveDeck(
+                        track = track,
+                        lyrics = lyrics,
+                        positionMs = playback.positionMs + lyricOffsetMs,
+                        resolveCoverResId = resolveCoverResId,
+                        onOpenLinerNotes = onOpenLyrics,
+                        positionMsFlow = positionMsFlow,
+                        lyricOffsetMs = lyricOffsetMs,
+                        isPlaying = playback.isPlaying,
+                        onSkipPrevious = onSkipPrevious,
+                        onSkipNext = onSkipNext
+                    )
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp + extraSpace * 0.56f))
 
-        // Clean Metadata + Heart/Menu row, with full-width telemetry below so "SIDE ..." never truncates
-        Column(modifier = Modifier.fillMaxWidth()) {
+            // Track Title + Subtitle + Balanced Borderless Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedContent(
@@ -469,23 +425,28 @@ fun PlatterScreen(
                         val trackTitle = renderedTrack?.title ?: "Nothing playing"
                         Text(
                             text = stylizeScriptText(trackTitle, useSerif = true),
-                            style = typo.trackHeadline.forScript(trackTitle, useSerif = true),
+                            style = typo.trackHeadline.copy(
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                                fontStyle = FontStyle.Italic,
+                                fontWeight = FontWeight.Normal
+                            ).forScript(trackTitle, useSerif = true),
                             color = colors.onSurface,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         val artistLine = if (renderedTrack != null) {
-                            listOf(renderedTrack.artist, renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist })
-                                .filterNotNull()
-                                .filter { it.isNotBlank() }
-                                .joinToString(", ")
+                            listOfNotNull(
+                                renderedTrack.artist.takeIf { it.isNotBlank() },
+                                renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist }
+                            ).joinToString(" · ")
                         } else {
                             "Shabeki"
                         }
                         val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) ", buffering" else ""
                         Text(
                             text = stylizeScriptText(fullArtistLine),
-                            style = typo.body.forScript(fullArtistLine),
+                            style = typo.body.copy(fontSize = 14.sp).forScript(fullArtistLine),
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -493,42 +454,21 @@ fun PlatterScreen(
                     }
                 }
                 if (track != null) {
-                    Spacer(Modifier.width(10.dp))
-                    val heartBg by animateColorAsState(
-                        targetValue = if (isFavorite) colors.primaryContainer else colors.surfaceContainer,
-                        animationSpec = tween(220),
-                        label = "platterHeartBg"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .shabekiTactilePress(pressedScale = 0.88f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(heartBg)
-                            .border(
-                                1.dp,
-                                if (isFavorite) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant.copy(alpha = 0.45f),
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = if (isFavorite) "Remove from favorites" else "Save to favorites",
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onToggleFavorite()
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite()
+                        }
                     ) {
                         AnimatedHeartIcon(
                             isFavorite = isFavorite,
                             activeTint = colors.primary,
                             inactiveTint = colors.onSurfaceVariant,
-                            size = 20.dp
+                            size = 23.dp
                         )
                     }
                     if (onStartRadio != null || onNotRecommended != null) {
-                        Spacer(Modifier.width(4.dp))
                         com.shabeki.player.ui.components.ShabekiTrackOverflowMenu(
                             isFavorite = isFavorite,
                             onToggleFavorite = onToggleFavorite,
@@ -548,262 +488,160 @@ fun PlatterScreen(
                     }
                 }
             }
-            if (track != null) {
-                val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
-                val trackNumberText = if (playback.queue.size > 1 && queueIdx >= 0) {
-                    "${queueIdx + 1} of ${playback.queue.size}"
-                } else {
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Tactile Vernier Ruler Scrubber + Unified Center Track/Source Metadata
+            val centerMetaText = remember(track?.id, playback.queue, track?.isLiveStream, track?.sourceType) {
+                if (track == null) {
                     null
-                }
-                val formatTag = if (track.isLiveStream) {
-                    "Live"
                 } else {
-                    track.sourceType.badge
-                }
-                val sideText = track.sideCode
-                    .takeIf { it.isNotBlank() }
-                    ?.let { code ->
-                        when (code.uppercase()) {
-                            "A", "SIDE A" -> "First half"
-                            "B", "SIDE B" -> "Second half"
-                            else -> code
-                        }
+                    val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
+                    val posPart = if (playback.queue.size > 1 && queueIdx >= 0) {
+                        "${queueIdx + 1} OF ${playback.queue.size}"
+                    } else {
+                        null
                     }
-                PlatterSpecLedger(
-                    trackNumberText = trackNumberText,
-                    formatTag = formatTag,
-                    isLiveStream = track.isLiveStream,
-                    sideText = sideText
-                )
+                    val srcPart = if (track.isLiveStream) "LIVE" else track.sourceType.badge.uppercase()
+                    listOfNotNull(posPart, srcPart).joinToString(" · ")
+                }
             }
-        }
+            RulerSeekbar(
+                positionMs = playback.positionMs,
+                durationMs = safeDuration,
+                onSeekToMs = onSeekToMs,
+                positionMsFlow = positionMsFlow,
+                isLiveStream = track?.isLiveStream == true,
+                centerMetaText = centerMetaText
+            )
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-        // Calibrated Millimeter-Ruler Seekbar
-        RulerSeekbar(
-            positionMs = playback.positionMs,
-            durationMs = safeDuration,
-            onSeekToMs = onSeekToMs,
-            positionMsFlow = positionMsFlow,
-            isLiveStream = track?.isLiveStream == true
-        )
+            // 5-Control Transport Row: Bare Shuffle + Dot · Prev · Play/Pause Squircle · Next · Bare Repeat + Dot
+            val playButtonCorner by animateDpAsState(
+                targetValue = when {
+                    playback.isPlaying -> 20.dp
+                    playback.isBuffering -> 24.dp
+                    else -> 26.dp
+                },
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = 420f
+                ),
+                label = "platterPlayCorner"
+            )
+            val repeatActive = playback.repeatOne || playback.repeatMode != 0
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // 5-Control Precision Transport Console: Shuffle · Previous · Play/Pause · Next · Repeat
-        val playButtonCorner by animateDpAsState(
-            targetValue = when {
-                playback.isPlaying -> 16.dp
-                playback.isBuffering -> 21.dp
-                else -> 26.dp
-            },
-            animationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = 420f
-            ),
-            label = "platterPlayCorner"
-        )
-        val shuffleBg by animateColorAsState(
-            targetValue = if (playback.shuffleEnabled) colors.primaryContainer else colors.surfaceContainer,
-            animationSpec = tween(180),
-            label = "platterShuffleBg"
-        )
-        val shuffleTint by animateColorAsState(
-            targetValue = if (playback.shuffleEnabled) colors.primary else colors.onSurfaceVariant,
-            animationSpec = tween(180),
-            label = "platterShuffleTint"
-        )
-        val repeatActive = playback.repeatOne || playback.repeatMode != 0
-        val repeatBg by animateColorAsState(
-            targetValue = if (repeatActive) colors.primaryContainer else colors.surfaceContainer,
-            animationSpec = tween(180),
-            label = "platterRepeatBg"
-        )
-        val repeatTint by animateColorAsState(
-            targetValue = if (repeatActive) colors.primary else colors.onSurfaceVariant,
-            animationSpec = tween(180),
-            label = "platterRepeatTint"
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .shabekiTactilePress(pressedScale = 0.90f)
-                    .clip(CircleShape)
-                    .background(shuffleBg)
-                    .border(
-                        1.dp,
-                        if (playback.shuffleEnabled) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.45f),
-                        CircleShape
-                    )
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleShuffle()
-                        }
-                    ),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = if (playback.shuffleEnabled) "Shuffle on" else "Shuffle off",
-                    tint = shuffleTint,
-                    modifier = Modifier.size(18.dp)
+                PlatterModeToggleIcon(
+                    icon = Icons.Rounded.Shuffle,
+                    contentDescription = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
+                    isActive = playback.shuffleEnabled,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleShuffle()
+                    }
                 )
-            }
 
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .shabekiTactilePress(pressedScale = 0.90f)
-                    .clip(CircleShape)
-                    .background(colors.surfaceContainer)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), CircleShape)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = "Previous track",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipPrevious()
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Previous track",
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSkipPrevious()
+                    },
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    modifier = Modifier.size(54.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Previous track",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
 
-            Box(
-                modifier = Modifier
-                    .width(74.dp)
-                    .height(54.dp)
-                    .shabekiTactilePress(pressedScale = 0.92f)
-                    .shabekiBufferingAura(
+                Box(
+                    modifier = Modifier
+                        .width(82.dp)
+                        .height(64.dp)
+                        .shabekiTactilePress(pressedScale = 0.92f)
+                        .shabekiBufferingAura(
+                            isBuffering = playback.isBuffering,
+                            color = colors.primary,
+                            cornerRadius = playButtonCorner
+                        )
+                        .clip(RoundedCornerShape(playButtonCorner))
+                        .background(colors.primary)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = when {
+                                playback.isPlaying -> "Pause"
+                                playback.isBuffering -> "Pause buffering"
+                                else -> "Play"
+                            },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onTogglePlayPause()
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ShabekiPlayPauseIcon(
+                        isPlaying = playback.isPlaying,
                         isBuffering = playback.isBuffering,
-                        color = colors.primary,
-                        cornerRadius = playButtonCorner
+                        tint = colors.onPrimary,
+                        size = 32.dp,
+                        labelPrefix = "platterPlayPauseMorph"
                     )
-                    .shadow(4.dp, RoundedCornerShape(playButtonCorner))
-                    .clip(RoundedCornerShape(playButtonCorner))
-                    .background(colors.primary)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = when {
-                            playback.isPlaying -> "Pause"
-                            playback.isBuffering -> "Pause buffering"
-                            else -> "Play"
-                        },
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onTogglePlayPause()
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                ShabekiPlayPauseIcon(
-                    isPlaying = playback.isPlaying,
-                    isBuffering = playback.isBuffering,
-                    tint = colors.onPrimary,
-                    size = 28.dp,
-                    labelPrefix = "platterPlayPauseMorph"
-                )
-            }
+                }
 
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .shabekiTactilePress(pressedScale = 0.90f)
-                    .clip(CircleShape)
-                    .background(colors.surfaceContainer)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), CircleShape)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = "Next track",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipNext()
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next track",
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSkipNext()
+                    },
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    modifier = Modifier.size(54.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next track",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
 
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .shabekiTactilePress(pressedScale = 0.90f)
-                    .clip(CircleShape)
-                    .background(repeatBg)
-                    .border(
-                        1.dp,
-                        if (repeatActive) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.45f),
-                        CircleShape
-                    )
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = "Cycle repeat mode",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleRepeatOne()
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (playback.repeatOne || playback.repeatMode == 1) {
+                PlatterModeToggleIcon(
+                    icon = if (playback.repeatOne || playback.repeatMode == 1) {
                         Icons.Rounded.RepeatOne
                     } else {
                         Icons.Rounded.Repeat
                     },
-                    contentDescription = when {
-                        playback.repeatOne || playback.repeatMode == 1 -> "Repeat one"
-                        playback.repeatMode != 0 -> "Repeat queue"
-                        else -> "Repeat off"
-                    },
-                    tint = repeatTint,
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = "Cycle repeat mode",
+                    isActive = repeatActive,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleRepeatOne()
+                    }
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-        // ONE "More" row holding Equaliser · Sleep · Speed · Lyrics · Queue
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLow)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "MORE",
-                style = typo.uiMicro,
-                color = colors.outline,
-                modifier = Modifier.padding(horizontal = 6.dp)
-            )
+            // Simplified Borderless 4-Icon Utility Dock (Sound · Sleep · Speed · Queue)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -820,38 +658,29 @@ fun PlatterScreen(
                     label = "Sound",
                     icon = Icons.Rounded.GraphicEq,
                     active = false,
-                    onClick = onOpenAcoustics,
-                    modifier = Modifier.weight(1f)
+                    onClick = onOpenAcoustics
                 )
                 PlatterMoreButton(
                     label = sleepLabel,
-                    icon = Icons.Rounded.Timer,
+                    icon = Icons.Rounded.Bedtime,
                     active = sleepTimerOption != SleepTimerOption.OFF,
-                    onClick = { showSleepSheet = true },
-                    modifier = Modifier.weight(1f)
+                    onClick = { showSleepSheet = true }
                 )
                 PlatterMoreButton(
                     label = speedLabel,
                     icon = Icons.Rounded.Speed,
                     active = kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f,
-                    onClick = { showSpeedSheet = true },
-                    modifier = Modifier.weight(1f)
-                )
-                PlatterMoreButton(
-                    label = "Lyrics",
-                    icon = Icons.Rounded.Lyrics,
-                    active = false,
-                    onClick = onOpenLyrics,
-                    modifier = Modifier.weight(1f)
+                    onClick = { showSpeedSheet = true }
                 )
                 PlatterMoreButton(
                     label = "Queue",
                     icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     active = false,
-                    onClick = onOpenQueue,
-                    modifier = Modifier.weight(1f)
+                    onClick = onOpenQueue
                 )
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 
@@ -880,70 +709,39 @@ fun PlatterScreen(
 }
 
 @Composable
-private fun PlatterSpecLedger(
-    trackNumberText: String?,
-    formatTag: String,
-    isLiveStream: Boolean,
-    sideText: String?
+private fun PlatterModeToggleIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    onClick: () -> Unit
 ) {
     val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    Row(
-        modifier = Modifier.padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (trackNumberText != null) {
-            Text(
-                text = trackNumberText,
-                style = typo.monoBold,
-                color = colors.primary,
-                maxLines = 1,
-                softWrap = false
-            )
-            PlatterSpecDivider()
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isLiveStream) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(colors.primary)
-                )
-            }
-            Text(
-                text = formatTag,
-                style = typo.body.copy(fontSize = 12.sp),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-        if (sideText != null) {
-            PlatterSpecDivider()
-            Text(
-                text = sideText,
-                style = typo.body.copy(fontSize = 12.sp),
-                color = colors.outline,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun PlatterSpecDivider() {
-    val colors = LocalShabekiColors.current
-    Box(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(1.dp)
-            .height(10.dp)
-            .background(colors.outlineVariant.copy(alpha = 0.75f))
-    )
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
+            ),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isActive) colors.primary else colors.outline,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(if (isActive) colors.primary else Color.Transparent)
+        )
+    }
 }
