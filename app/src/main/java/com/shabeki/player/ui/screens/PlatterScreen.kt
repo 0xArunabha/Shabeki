@@ -512,7 +512,9 @@ fun PlatterScreen(
                 onSeekToMs = onSeekToMs,
                 positionMsFlow = positionMsFlow,
                 isLiveStream = track?.isLiveStream == true,
-                centerMetaText = centerMetaText
+                centerMetaText = centerMetaText,
+                isPlaying = playback.isPlaying,
+                waveformSeed = track?.id?.hashCode() ?: 0
             )
 
             Spacer(modifier = Modifier.height(22.dp))

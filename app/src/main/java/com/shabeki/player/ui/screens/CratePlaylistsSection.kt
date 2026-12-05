@@ -106,6 +106,12 @@ private fun sourceBadgeLabel(sourcePlatform: String?): String? {
     return MigrationSource.labelFor(clean)
 }
 
+internal enum class PlaylistSortOrder(val label: String) {
+    FILED("Order"),
+    NAME("A–Z"),
+    TRACKS("Most songs")
+}
+
 @Composable
 internal fun PlaylistsLibrarySection(
     playlists: List<ShabekiPlaylist>,
@@ -136,6 +142,8 @@ internal fun PlaylistsLibrarySection(
     layoutMode: LibraryLayoutMode = LibraryLayoutMode.LIST,
     resyncingPlaylistId: String? = null,
     showOnlyImported: Boolean = false,
+    showOnlyCustom: Boolean = false,
+    sortOrder: PlaylistSortOrder = PlaylistSortOrder.FILED,
     onResyncPlaylist: (ShabekiPlaylist) -> Unit = {},
     onExportPlaylistCsv: (ShabekiPlaylist) -> Unit = {},
     onImportPlaylist: () -> Unit = {},
@@ -163,7 +171,7 @@ internal fun PlaylistsLibrarySection(
         LazyColumn(
             state = detailListState,
             modifier = modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "pl_header_${activePlaylist.id}") {
@@ -499,13 +507,19 @@ internal fun PlaylistsLibrarySection(
         return
     }
 
-    val filteredPlaylists = remember(playlists, queryLower, showOnlyImported) {
-        playlists.filter { pl ->
+    val filteredPlaylists = remember(playlists, queryLower, showOnlyImported, showOnlyCustom, sortOrder) {
+        val base = playlists.filter { pl ->
             (!showOnlyImported || pl.isImported) &&
+                (!showOnlyCustom || !pl.isImported) &&
                 (queryLower.isBlank() ||
                     pl.name.lowercase().contains(queryLower) ||
                     pl.note.lowercase().contains(queryLower) ||
                     (pl.sourcePlatform?.lowercase()?.contains(queryLower) == true))
+        }
+        when (sortOrder) {
+            PlaylistSortOrder.FILED -> base
+            PlaylistSortOrder.NAME -> base.sortedBy { it.name.lowercase() }
+            PlaylistSortOrder.TRACKS -> base.sortedByDescending { it.tracks.size }
         }
     }
 
@@ -524,11 +538,13 @@ internal fun PlaylistsLibrarySection(
                     title = when {
                         queryLower.isNotBlank() -> "No matching playlists"
                         showOnlyImported -> "No imported playlists"
+                        showOnlyCustom -> "No custom playlists yet"
                         else -> "No playlists yet"
                     },
                     subtitle = when {
                         queryLower.isNotBlank() -> "Try another search term."
                         showOnlyImported -> "Import playlists from Spotify, Apple Music, YouTube, CSV, or text."
+                        showOnlyCustom -> "Create your own playlist or switch to All to browse imported ones."
                         else -> "Create a playlist or import one from Spotify, Apple Music, YouTube, CSV, or text."
                     },
                     primaryLabel = when {

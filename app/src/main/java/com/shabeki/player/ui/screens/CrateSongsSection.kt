@@ -174,8 +174,8 @@ internal fun SongsLibraryList(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 18.dp,
-                end = if (showAzRail) 30.dp else 18.dp,
+                start = 16.dp,
+                end = if (showAzRail) 28.dp else 16.dp,
                 top = 4.dp,
                 bottom = 24.dp
             ),
