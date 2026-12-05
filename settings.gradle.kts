@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KissaPlayer"
+rootProject.name = "Shabeki"
 include(":app")

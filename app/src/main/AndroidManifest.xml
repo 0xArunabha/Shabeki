@@ -18,7 +18,7 @@
         android:maxSdkVersion="32" />
 
     <application
-        android:name=".KissaApplication"
+        android:name=".ShabekiApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -27,7 +27,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.KissaPlayer">
+        android:theme="@style/Theme.Shabeki">
 
         <activity
             android:name=".MainActivity"
@@ -166,7 +166,7 @@
 
         <!-- MediaLibraryService / MediaBrowserService must stay exported for Android Auto & system media controllers -->
         <service
-            android:name=".audio.KissaPlaybackService"
+            android:name=".audio.ShabekiPlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback"
             tools:ignore="ExportedService">

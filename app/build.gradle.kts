@@ -14,7 +14,7 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.kissa.player"
+    namespace = "com.shabeki.player"
     compileSdk {
         version = release(37)
     }
