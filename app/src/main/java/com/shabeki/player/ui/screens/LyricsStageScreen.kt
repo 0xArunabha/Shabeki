@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,18 +67,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -113,6 +115,7 @@ import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -154,9 +157,16 @@ fun LyricsStageScreen(
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberReduceMotion()
 
-    val rawPosMs = positionMsFlow?.collectAsStateWithLifecycle()?.value ?: playback.positionMs
+    val posFlowState = positionMsFlow?.collectAsStateWithLifecycle()
+    val latestFallbackPosMs by rememberUpdatedState(playback.positionMs)
+    val latestOffsetMs by rememberUpdatedState(lyricOffsetMs)
+    val readRawPosMs: () -> Long = remember(posFlowState) {
+        { posFlowState?.value ?: latestFallbackPosMs }
+    }
+    val readEffectivePosMs: () -> Long = remember(posFlowState) {
+        { (posFlowState?.value ?: latestFallbackPosMs) + latestOffsetMs }
+    }
     val safeDuration = playback.durationMs.coerceAtLeast(track?.durationMs ?: 1L).coerceAtLeast(1L)
-    val effectivePosMs = rawPosMs + lyricOffsetMs
 
     var isSyncEditorOpen by remember(track?.id) { mutableStateOf(false) }
     var isShareSelectionMode by remember(track?.id) { mutableStateOf(false) }
@@ -464,7 +474,7 @@ fun LyricsStageScreen(
                         lyricsSynced = lyricsSynced,
                         lyricOffsetMs = lyricOffsetMs,
                         sourceLabel = lyricsSourceLabel,
-                        currentPlaybackMs = rawPosMs,
+                        positionProvider = readRawPosMs,
                         autoSyncStatus = autoSyncStatus,
                         onAutoSync = onAutoSync,
                         onSeekToMs = onSeekToMs,
@@ -509,26 +519,43 @@ fun LyricsStageScreen(
                 }
 
                 else -> {
-                    val hasRealTimestamps = lyricsSynced && lyrics.any { it.timeMs >= 0L }
-                    val activeIdx = remember(lyrics, effectivePosMs, hasRealTimestamps) {
-                        if (hasRealTimestamps) LyricsTimingEngine.findActiveLineIndex(lyrics, effectivePosMs) else -1
+                    val hasRealTimestamps = remember(lyricsSynced, lyrics) {
+                        lyricsSynced && lyrics.any { it.timeMs >= 0L }
                     }
-                    val listState = rememberLazyListState()
-                    var userBrowsing by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(listState) {
-                        snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
-                            if (inProgress) userBrowsing = true
+                    val activeIdx by remember(lyrics, hasRealTimestamps, readEffectivePosMs) {
+                        derivedStateOf {
+                            if (hasRealTimestamps) LyricsTimingEngine.findActiveLineIndex(lyrics, readEffectivePosMs()) else -1
                         }
                     }
-                    LaunchedEffect(userBrowsing) {
-                        if (userBrowsing) {
-                            delay(4200L)
+                    val listState = rememberLazyListState()
+                    var isUserDragging by remember { mutableStateOf(false) }
+                    var userBrowsing by remember(track?.id) { mutableStateOf(false) }
+
+                    LaunchedEffect(listState) {
+                        listState.interactionSource.interactions.collect { interaction ->
+                            when (interaction) {
+                                is DragInteraction.Start -> {
+                                    isUserDragging = true
+                                    userBrowsing = true
+                                }
+                                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                                    isUserDragging = false
+                                }
+                            }
+                        }
+                    }
+                    LaunchedEffect(userBrowsing, isUserDragging) {
+                        if (userBrowsing && !isUserDragging) {
+                            snapshotFlow { listState.isScrollInProgress }.first { !it }
+                            delay(3200L)
                             userBrowsing = false
                         }
                     }
-                    LaunchedEffect(activeIdx, userBrowsing, hasRealTimestamps, isShareSelectionMode) {
+                    LaunchedEffect(activeIdx, userBrowsing, hasRealTimestamps, isShareSelectionMode, track?.id) {
                         if (hasRealTimestamps && activeIdx >= 0 && !userBrowsing && !isShareSelectionMode) {
+                            if (abs(activeIdx - listState.firstVisibleItemIndex) > 12) {
+                                listState.scrollToItem((activeIdx - 4).coerceAtLeast(0))
+                            }
                             listState.animateScrollToItem(activeIdx.coerceAtLeast(0))
                         }
                     }
@@ -597,7 +624,7 @@ fun LyricsStageScreen(
                                     isActive -> 1.035f
                                     else -> 0.96f
                                 }
-                                val animScale by animateFloatAsState(
+                                val animScaleState = animateFloatAsState(
                                     targetValue = targetScale,
                                     animationSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -605,14 +632,19 @@ fun LyricsStageScreen(
                                     ),
                                     label = "stageLineScale"
                                 )
-                                val blurRadius = when {
-                                    isShareSelectionMode || !hasRealTimestamps -> 0.dp
-                                    userBrowsing || reduceMotion -> 0.dp
-                                    motionStyle != LyricsMotionStyle.SMOOTH -> 0.dp
-                                    distance >= 3 -> 2.dp
-                                    distance == 2 -> 1.dp
-                                    else -> 0.dp
+                                val targetAlpha = when {
+                                    isShareSelectionMode || !hasRealTimestamps -> 1f
+                                    isActive -> 1f
+                                    userBrowsing || reduceMotion || motionStyle != LyricsMotionStyle.SMOOTH -> 0.86f
+                                    distance >= 3 -> 0.44f
+                                    distance == 2 -> 0.62f
+                                    else -> 0.80f
                                 }
+                                val animAlphaState = animateFloatAsState(
+                                    targetValue = targetAlpha,
+                                    animationSpec = tween(220),
+                                    label = "stageLineAlpha"
+                                )
 
                                 val isSecondaryAgent = line.agent == "v2"
                                 val textAlign = if (isSecondaryAgent) TextAlign.End else TextAlign.Start
@@ -628,25 +660,28 @@ fun LyricsStageScreen(
                                     isActive -> 35.sp
                                     else -> 29.sp
                                 }
-                                val lineStyle = typo.editorialSubhead.copy(
-                                    fontSize = fontSize,
-                                    lineHeight = lineHeight,
-                                    fontStyle = if (line.isBackground || isActive) FontStyle.Italic else FontStyle.Normal,
-                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
-                                )
+                                val lineStyle = remember(typo, fontSize, lineHeight, line.isBackground, isActive) {
+                                    typo.editorialSubhead.copy(
+                                        fontSize = fontSize,
+                                        lineHeight = lineHeight,
+                                        fontStyle = if (line.isBackground || isActive) FontStyle.Italic else FontStyle.Normal,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                }
 
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .graphicsLayer {
-                                            scaleX = animScale
-                                            scaleY = animScale
+                                            val s = animScaleState.value
+                                            scaleX = s
+                                            scaleY = s
+                                            alpha = animAlphaState.value
                                             transformOrigin = TransformOrigin(
                                                 if (isSecondaryAgent) 1f else 0f,
                                                 0.5f
                                             )
                                         }
-                                        .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
                                         .clip(RoundedCornerShape(10.dp))
                                         .then(
                                             if (isSelected) {
@@ -682,7 +717,7 @@ fun LyricsStageScreen(
                                     LyricSweepText(
                                         line = line,
                                         nextLineStartMs = nextStart,
-                                        positionMs = effectivePosMs,
+                                        positionProvider = readEffectivePosMs,
                                         isActive = isActive && !isShareSelectionMode,
                                         isPast = isPast && !isShareSelectionMode,
                                         motionStyle = motionStyle,
@@ -702,12 +737,12 @@ fun LyricsStageScreen(
                                         isActive &&
                                         !isShareSelectionMode &&
                                         nextStart > lineEnd &&
-                                        (nextStart - lineEnd) >= 6000L &&
-                                        effectivePosMs > lineEnd + 600L
+                                        (nextStart - lineEnd) >= 6000L
                                     ) {
-                                        Spacer(modifier = Modifier.height(10.dp))
                                         InstrumentalInterludeDots(
-                                            progress = ((effectivePosMs - lineEnd).toFloat() / (nextStart - lineEnd).toFloat()).coerceIn(0f, 1f),
+                                            lineEndMs = lineEnd,
+                                            nextStartMs = nextStart,
+                                            positionProvider = readEffectivePosMs,
                                             color = colors.primary
                                         )
                                     }
@@ -786,7 +821,7 @@ fun LyricsStageScreen(
         } else if (!isSyncEditorOpen) {
             StageMiniTransport(
                 isPlaying = playback.isPlaying,
-                positionMs = rawPosMs,
+                positionProvider = readRawPosMs,
                 durationMs = safeDuration,
                 onSkipPrevious = onSkipPrevious,
                 onTogglePlayPause = onTogglePlayPause,
@@ -818,7 +853,7 @@ fun LyricsStageScreen(
 @Composable
 private fun StageMiniTransport(
     isPlaying: Boolean,
-    positionMs: Long,
+    positionProvider: () -> Long,
     durationMs: Long,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -826,6 +861,7 @@ private fun StageMiniTransport(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
+    val positionMs = positionProvider()
     val frac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
 
     Column(
@@ -843,8 +879,12 @@ private fun StageMiniTransport(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(frac)
+                    .fillMaxWidth()
                     .height(3.dp)
+                    .graphicsLayer {
+                        scaleX = frac
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .background(colors.primary)
             )
         }
@@ -913,7 +953,7 @@ private fun LyricsSyncEditorPane(
     lyricsSynced: Boolean,
     lyricOffsetMs: Long,
     sourceLabel: String,
-    currentPlaybackMs: Long,
+    positionProvider: () -> Long,
     autoSyncStatus: AutoSyncStatus,
     onAutoSync: (() -> Unit)?,
     onSeekToMs: (Long) -> Unit,
@@ -927,6 +967,7 @@ private fun LyricsSyncEditorPane(
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
     val haptic = LocalHapticFeedback.current
+    val currentPlaybackMs = positionProvider()
     var draftLines by remember(track.id, initialLines) { mutableStateOf(initialLines) }
     var focusedIdx by remember(track.id) { mutableIntStateOf(0) }
     val editorListState = rememberLazyListState()
@@ -1214,9 +1255,15 @@ private fun RawLyricsEditorDialog(
 
 @Composable
 private fun InstrumentalInterludeDots(
-    progress: Float,
+    lineEndMs: Long,
+    nextStartMs: Long,
+    positionProvider: () -> Long,
     color: Color
 ) {
+    val effectivePosMs = positionProvider()
+    if (effectivePosMs <= lineEndMs + 600L) return
+    val progress = ((effectivePosMs - lineEndMs).toFloat() / (nextStartMs - lineEndMs).coerceAtLeast(1L).toFloat())
+        .coerceIn(0f, 1f)
     val infinite = rememberInfiniteTransition(label = "interludeDots")
     val pulse by infinite.animateFloat(
         initialValue = 0.45f,
@@ -1224,6 +1271,7 @@ private fun InstrumentalInterludeDots(
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "interludeDotPulse"
     )
+    Spacer(modifier = Modifier.height(10.dp))
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,

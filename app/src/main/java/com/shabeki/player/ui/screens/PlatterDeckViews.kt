@@ -53,9 +53,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -92,6 +94,7 @@ import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.shabekiTactilePress
+import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
 import com.shabeki.player.ui.theme.ShabekiTheme
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
@@ -421,16 +424,26 @@ internal fun MonolithSleeveDeck(
     val isUnsyncedOnly = remember(lyrics) {
         lyrics.isNotEmpty() && lyrics.none { it.timeMs >= 0L }
     }
-    val livePositionMs = if (positionMsFlow != null && lyrics.isNotEmpty() && !isUnsyncedOnly) {
-        positionMsFlow.collectAsStateWithLifecycle().value + lyricOffsetMs
+    val posFlowState = if (!isUnsyncedOnly && lyrics.isNotEmpty()) {
+        positionMsFlow?.collectAsStateWithLifecycle()
     } else {
-        positionMs
+        null
     }
-    val activeLine = remember(lyrics, livePositionMs, isUnsyncedOnly) {
-        when {
-            lyrics.isEmpty() -> null
-            isUnsyncedOnly -> lyrics.firstOrNull()
-            else -> lyrics.lastOrNull { it.timeMs >= 0L && it.timeMs <= livePositionMs } ?: lyrics.first()
+    val latestFallback by rememberUpdatedState(positionMs)
+    val latestOffset by rememberUpdatedState(lyricOffsetMs)
+    val readLivePositionMs: () -> Long = remember(posFlowState) {
+        { posFlowState?.value?.plus(latestOffset) ?: latestFallback }
+    }
+    val activeLine by remember(lyrics, isUnsyncedOnly, readLivePositionMs) {
+        derivedStateOf {
+            when {
+                lyrics.isEmpty() -> null
+                isUnsyncedOnly -> lyrics.firstOrNull()
+                else -> {
+                    val idx = LyricsTimingEngine.findActiveLineIndex(lyrics, readLivePositionMs())
+                    lyrics.getOrNull(idx) ?: lyrics.first()
+                }
+            }
         }
     }
 
@@ -610,6 +623,7 @@ internal fun MonolithSleeveDeck(
                     label = "sleeveLyricLine"
                 ) { line ->
                     if (line.words.isNotEmpty() && !isUnsyncedOnly) {
+                        val livePositionMs = readLivePositionMs()
                         val wordText = buildAnnotatedString {
                             line.words.forEach { w ->
                                 val spoken = livePositionMs >= w.startMs

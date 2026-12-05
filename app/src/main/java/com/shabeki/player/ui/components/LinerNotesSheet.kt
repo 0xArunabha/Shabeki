@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,16 +59,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,11 +94,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -366,13 +376,20 @@ private fun LyricsTabContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                itemsIndexed(lyrics) { _, line ->
-                    Text(
-                        text = stylizeScriptText(line.text, useSerif = true),
-                        style = typo.editorialSubhead.copy(
+                itemsIndexed(
+                    items = lyrics,
+                    key = { idx, line -> "${idx}_${line.text.hashCode()}" }
+                ) { _, line ->
+                    val displayText = remember(line.text) { stylizeScriptText(line.text, useSerif = true) }
+                    val lineStyle = remember(typo, line.text) {
+                        typo.editorialSubhead.copy(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Normal
-                        ).forScript(line.text, useSerif = true),
+                        ).forScript(line.text, useSerif = true)
+                    }
+                    Text(
+                        text = displayText,
+                        style = lineStyle,
                         color = colors.onSurface
                     )
                 }
@@ -382,17 +399,48 @@ private fun LyricsTabContent(
         return
     }
 
-    val livePosMs = if (positionMsFlow != null) {
-        positionMsFlow.collectAsStateWithLifecycle().value + lyricOffsetMs
-    } else {
-        positionMs
+    val scope = rememberCoroutineScope()
+    val posFlowState = positionMsFlow?.collectAsStateWithLifecycle()
+    val latestFallbackPos by rememberUpdatedState(positionMs)
+    val latestOffsetMs by rememberUpdatedState(lyricOffsetMs)
+    val readLivePosMs: () -> Long = remember(posFlowState) {
+        { posFlowState?.value?.plus(latestOffsetMs) ?: latestFallbackPos }
     }
-    val activeIdx = remember(lyrics, livePosMs) {
-        lyrics.indexOfLast { it.timeMs in 0L..livePosMs }.coerceAtLeast(0)
+    val activeIdx by remember(lyrics, posFlowState) {
+        derivedStateOf { LyricsTimingEngine.findActiveLineIndex(lyrics, readLivePosMs()) }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(activeIdx) {
-        listState.animateScrollToItem((activeIdx - 1).coerceAtLeast(0))
+    var isUserDragging by remember { mutableStateOf(false) }
+    var userBrowsing by remember(lyrics) { mutableStateOf(false) }
+
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    userBrowsing = true
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    isUserDragging = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(userBrowsing, isUserDragging) {
+        if (userBrowsing && !isUserDragging) {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            delay(3200L)
+            userBrowsing = false
+        }
+    }
+    LaunchedEffect(activeIdx, userBrowsing, lyrics) {
+        if (activeIdx >= 0 && !userBrowsing) {
+            val targetIdx = (activeIdx - 1).coerceAtLeast(0)
+            if (abs(targetIdx - listState.firstVisibleItemIndex) > 12) {
+                listState.scrollToItem((targetIdx - 4).coerceAtLeast(0))
+            }
+            listState.animateScrollToItem(targetIdx)
+        }
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -454,112 +502,161 @@ private fun LyricsTabContent(
             }
         }
 
-        LazyColumn(
-            state = listState,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            itemsIndexed(lyrics) { idx, line ->
-                val isActive = idx == activeIdx
-                val lineBg by animateColorAsState(
-                    targetValue = if (isActive) colors.primaryContainer.copy(alpha = 0.36f) else Color.Transparent,
-                    animationSpec = tween(220),
-                    label = "lyricRowBg"
-                )
-                val lineScale by animateFloatAsState(
-                    targetValue = if (isActive) 1.015f else 0.985f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = 380f
-                    ),
-                    label = "lyricRowScale"
-                )
-                val isSecondaryAgent = line.agent == "v2"
-                val baseFontSize = when {
-                    line.isBackground && isActive -> 15.sp
-                    line.isBackground -> 13.5.sp
-                    isActive -> 19.sp
-                    else -> 16.sp
-                }
-                val textColor = when {
-                    line.isBackground && isActive -> colors.onSurface.copy(alpha = 0.85f)
-                    isActive -> colors.onSurface
-                    else -> colors.onSurfaceVariant.copy(alpha = 0.68f)
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = lineScale
-                            scaleY = lineScale
-                        }
-                        .shabekiTactilePress(pressedScale = 0.98f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(lineBg)
-                        .clickable { onSeekToMs((line.timeMs - lyricOffsetMs).coerceAtLeast(0L)) }
-                        .padding(
-                            vertical = 6.dp,
-                            horizontal = if (line.isBackground) 16.dp else 6.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (isActive) 8.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                itemsIndexed(
+                    items = lyrics,
+                    key = { idx, line -> "${idx}_${line.timeMs}_${line.text.hashCode()}" }
+                ) { idx, line ->
+                    val isActive = idx == activeIdx
+                    val lineBgState = animateColorAsState(
+                        targetValue = if (isActive) colors.primaryContainer.copy(alpha = 0.36f) else Color.Transparent,
+                        animationSpec = tween(220),
+                        label = "lyricRowBg"
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = if (isSecondaryAgent) Alignment.End else Alignment.Start
-                    ) {
-                        if (isActive && line.words.isNotEmpty()) {
-                            val wordAnnotated = buildAnnotatedString {
-                                line.words.forEach { word ->
-                                    val spoken = livePosMs >= word.startMs
-                                    withStyle(
-                                        SpanStyle(
-                                            color = if (spoken) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.72f),
-                                            fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    ) {
-                                        append(word.text)
-                                    }
-                                }
-                            }
-                            Text(
-                                text = wordAnnotated,
-                                style = typo.editorialSubhead.copy(
-                                    fontSize = baseFontSize,
-                                    fontStyle = FontStyle.Italic,
-                                    fontFeatureSettings = "liga 0, clig 0"
-                                ).forScript(line.text, useSerif = true)
-                            )
-                        } else {
-                            Text(
-                                text = stylizeScriptText(line.text, useSerif = true),
-                                style = typo.editorialSubhead.copy(
-                                    fontSize = baseFontSize,
-                                    fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
-                                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
-                                ).forScript(line.text, useSerif = true),
-                                color = textColor
-                            )
-                        }
+                    val lineScaleState = animateFloatAsState(
+                        targetValue = if (isActive) 1.015f else 0.985f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = 380f
+                        ),
+                        label = "lyricRowScale"
+                    )
+                    val isSecondaryAgent = line.agent == "v2"
+                    val baseFontSize = when {
+                        line.isBackground && isActive -> 15.sp
+                        line.isBackground -> 13.5.sp
+                        isActive -> 19.sp
+                        else -> 16.sp
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    val textColor = when {
+                        line.isBackground && isActive -> colors.onSurface.copy(alpha = 0.85f)
+                        isActive -> colors.onSurface
+                        else -> colors.onSurfaceVariant.copy(alpha = 0.68f)
+                    }
+                    val displayText = remember(line.text) { stylizeScriptText(line.text, useSerif = true) }
+                    val rowStyle = remember(typo, baseFontSize, isActive, line.text) {
+                        typo.editorialSubhead.copy(
+                            fontSize = baseFontSize,
+                            fontStyle = if (isActive) FontStyle.Italic else FontStyle.Normal,
+                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                            fontFeatureSettings = "liga 0, clig 0"
+                        ).forScript(line.text, useSerif = true)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val s = lineScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .shabekiTactilePress(pressedScale = 0.98f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .drawBehind { drawRect(lineBgState.value) }
+                            .clickable {
+                                userBrowsing = false
+                                onSeekToMs((line.timeMs - lyricOffsetMs).coerceAtLeast(0L))
+                            }
+                            .padding(
+                                vertical = 6.dp,
+                                horizontal = if (line.isBackground) 16.dp else 6.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (isActive) 8.dp else 6.dp)
+                                .clip(CircleShape)
+                                .background(if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.3f))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = if (isSecondaryAgent) Alignment.End else Alignment.Start
+                        ) {
+                            if (isActive && line.words.isNotEmpty()) {
+                                WordTimedSheetLineText(
+                                    line = line,
+                                    positionProvider = readLivePosMs,
+                                    style = rowStyle,
+                                    litColor = colors.primary,
+                                    unlitColor = colors.onSurfaceVariant.copy(alpha = 0.72f)
+                                )
+                            } else {
+                                Text(
+                                    text = displayText,
+                                    style = rowStyle,
+                                    color = textColor
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = formatTimecode(line.timeMs.coerceAtLeast(0L)),
+                            style = typo.monoMicro,
+                            color = if (isActive) colors.primary else colors.outline
+                        )
+                    }
+                }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
+            }
+
+            if (userBrowsing && activeIdx >= 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.primaryContainer)
+                        .border(1.dp, colors.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clickable {
+                            userBrowsing = false
+                            scope.launch {
+                                listState.animateScrollToItem((activeIdx - 1).coerceAtLeast(0))
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
                     Text(
-                        text = formatTimecode(line.timeMs.coerceAtLeast(0L)),
-                        style = typo.monoMicro,
-                        color = if (isActive) colors.primary else colors.outline
+                        text = "Current line",
+                        style = typo.uiMicro,
+                        color = colors.primary
                     )
                 }
             }
-            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
+}
+
+@Composable
+private fun WordTimedSheetLineText(
+    line: LyricLine,
+    positionProvider: () -> Long,
+    style: androidx.compose.ui.text.TextStyle,
+    litColor: Color,
+    unlitColor: Color
+) {
+    val livePosMs = positionProvider()
+    val wordAnnotated = buildAnnotatedString {
+        line.words.forEach { word ->
+            val spoken = livePosMs >= word.startMs
+            withStyle(
+                SpanStyle(
+                    color = if (spoken) litColor else unlitColor,
+                    fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
+                )
+            ) {
+                append(word.text)
+            }
+        }
+    }
+    Text(text = wordAnnotated, style = style)
 }
 
 @Composable

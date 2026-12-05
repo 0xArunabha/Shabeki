@@ -174,7 +174,7 @@ private class LyricSweepShaderHolder {
 fun LyricSweepText(
     line: LyricLine,
     nextLineStartMs: Long,
-    positionMs: Long,
+    positionProvider: () -> Long,
     isActive: Boolean,
     isPast: Boolean,
     motionStyle: LyricsMotionStyle,
@@ -226,27 +226,32 @@ fun LyricSweepText(
     }
 
     var textLayout by remember(displayText, resolvedStyle) { mutableStateOf<TextLayoutResult?>(null) }
-    val charOffset = remember(line, nextLineStartMs, positionMs) {
-        LyricsTimingEngine.computeActiveCharOffset(line, nextLineStartMs, positionMs)
-    }
-    val headMetrics = remember(textLayout, displayText.length, charOffset) {
-        textLayout?.let { computeSweepHeadMetrics(it, displayText.length, charOffset) }
-    }
 
     val shaderHolder = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LyricSweepShaderHolder() else null
     }
 
+    // Read playback position exclusively inside layer/draw phases so word sweep updates skip recomposition.
     val shaderModifier = if (
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        shaderHolder?.shader != null &&
-        headMetrics != null
+        shaderHolder?.shader != null
     ) {
         val enableLift = effectiveMotion == LyricsMotionStyle.SMOOTH
         Modifier.graphicsLayer {
             clip = false
             val shader = shaderHolder.shader
-            if (size.width > 0f && size.height > 0f) {
+            val layout = textLayout
+            val headMetrics = if (layout != null && size.width > 0f && size.height > 0f) {
+                val charOffset = LyricsTimingEngine.computeActiveCharOffset(
+                    line,
+                    nextLineStartMs,
+                    positionProvider()
+                )
+                computeSweepHeadMetrics(layout, displayText.length, charOffset)
+            } else {
+                null
+            }
+            if (headMetrics != null) {
                 shader.setFloatUniform("layerSize", size.width, size.height)
                 shader.setFloatUniform("headX", headMetrics.headX)
                 shader.setFloatUniform("spanBehind", spanBehindPx)
@@ -271,6 +276,8 @@ fun LyricSweepText(
                 renderEffect = AndroidRenderEffect
                     .createRuntimeShaderEffect(shader, "content")
                     .asComposeRenderEffect()
+            } else {
+                renderEffect = null
             }
         }
     } else {
@@ -289,7 +296,13 @@ fun LyricSweepText(
                 .drawWithContent {
                     drawContent()
                     val layout = textLayout ?: return@drawWithContent
-                    val metrics = headMetrics ?: return@drawWithContent
+                    val charOffset = LyricsTimingEngine.computeActiveCharOffset(
+                        line,
+                        nextLineStartMs,
+                        positionProvider()
+                    )
+                    val metrics = computeSweepHeadMetrics(layout, displayText.length, charOffset)
+                        ?: return@drawWithContent
                     val count = layout.lineCount
                     for (lineIdx in 0 until count) {
                         val top = if (lineIdx == 0) 0f else layout.getLineTop(lineIdx)
