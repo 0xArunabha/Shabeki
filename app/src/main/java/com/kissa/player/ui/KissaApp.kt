@@ -200,9 +200,9 @@ fun KissaApp(
                     } ?: error("Unable to open destination file")
                 }
             }.onSuccess {
-                viewModel.showStatusMessage("Exported Shabeki JSON backup")
+                viewModel.showStatusMessage("Saved backup file")
             }.onFailure { err ->
-                viewModel.showStatusMessage("Export failed: ${err.message ?: "Write error"}")
+                viewModel.showStatusMessage("Could not save backup")
             }
         }
     }
@@ -221,7 +221,7 @@ fun KissaApp(
             }.onSuccess { rawJson ->
                 viewModel.importBackupJson(rawJson)
             }.onFailure { err ->
-                viewModel.showStatusMessage("Import failed: ${err.message ?: "Read error"}")
+                viewModel.showStatusMessage("Could not read backup file")
             }
         }
     }
@@ -244,7 +244,7 @@ fun KissaApp(
             }.onSuccess { (displayName, rawText) ->
                 viewModel.readPlaylistFileForImport(rawText, displayName)
             }.onFailure { err ->
-                viewModel.showStatusMessage("Import failed: ${err.message ?: "Read error"}")
+                viewModel.showStatusMessage("Could not read playlist file")
             }
         }
     }
@@ -279,7 +279,7 @@ fun KissaApp(
             }.onSuccess { (displayName, rawText) ->
                 viewModel.importAutoEqText(rawText, displayName)
             }.onFailure { err ->
-                viewModel.showStatusMessage("AutoEQ import failed: ${err.message ?: "Read error"}")
+                viewModel.showStatusMessage("Could not read AutoEQ file")
             }
         }
     }
@@ -501,11 +501,7 @@ fun KissaApp(
                     isDarkSurface = colors.isDark,
                     onToggleSurface = viewModel::cycleSurfaceMode,
                     listenerProfile = uiState.listenerProfile,
-                    onOpenListenerPass = {
-                        pendingPassAvatarUri = null
-                        pendingPassRemoveAvatar = false
-                        showListenerPassSheet = true
-                    }
+                    onOpenListenerPass = null
                 )
 
                 val isOnSearch = (uiState.activeRoom == ShabekiRoom.DOSTOY && uiState.dostoyTab == DostoyDestination.CATALOG) ||
@@ -870,8 +866,8 @@ fun KissaApp(
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = "UNDO",
-                                        style = typo.uiMicro,
+                                        text = "Undo",
+                                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                         color = colors.onPrimary
                                     )
                                 }
@@ -954,12 +950,12 @@ fun KissaApp(
                     onOpenExternalSample = { book ->
                         val url = book.externalUrl
                         if (url.isNullOrBlank()) {
-                            viewModel.showStatusMessage("No preview link available for '${book.title}'")
+                            viewModel.showStatusMessage("No preview link for '${book.title}'")
                         } else {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }.onFailure {
-                                viewModel.showStatusMessage("Unable to open browser for preview")
+                                viewModel.showStatusMessage("Could not open browser for preview")
                             }
                         }
                     },
@@ -1443,7 +1439,7 @@ fun KissaApp(
                 val passListenSummary = remember(logs, savedBooks.size) {
                     val mins = logs.sumOf { it.durationPlayedMs } / 60_000L
                     val hrs = String.format(Locale.US, "%.1f", mins / 60f)
-                    "$hrs HRS · ${logs.size} PLAYS · ${savedBooks.size} BOOKS"
+                    "$hrs hrs, ${logs.size} plays, ${savedBooks.size} books"
                 }
                 ListenerPassEditorSheet(
                     profile = uiState.listenerProfile,
@@ -1615,7 +1611,7 @@ private fun PlaylistPickerDialog(
         containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("ADD TO CUSTOM PLAYLIST", style = typo.uiMicro, color = colors.primary)
+                Text("Add to playlist", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                 Text(
                     text = stylizeScriptText(track.title, useSerif = true),
                     style = typo.editorialSubhead.forScript(track.title, useSerif = true),
@@ -1658,7 +1654,7 @@ private fun PlaylistPickerDialog(
 
                 if (playlists.isEmpty()) {
                     Text(
-                        text = "No custom playlists yet. Enter a name above to create your first vinyl tape.",
+                        text = "No playlists yet. Type a name above to make one.",
                         style = typo.body.copy(fontSize = 12.sp),
                         color = colors.onSurfaceVariant
                     )
@@ -1715,8 +1711,8 @@ private fun PlaylistPickerDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${pl.tracks.size} CUTS",
-                                        style = typo.monoMicro,
+                                        text = "${pl.tracks.size} songs",
+                                        style = typo.body.copy(fontSize = 11.5.sp),
                                         color = colors.outline
                                     )
                                 }
@@ -1728,7 +1724,7 @@ private fun PlaylistPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CLOSE", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Close", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurfaceVariant)
             }
         }
     )

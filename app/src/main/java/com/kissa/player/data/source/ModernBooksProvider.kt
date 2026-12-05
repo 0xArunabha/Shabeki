@@ -359,11 +359,11 @@ class ModernBooksProvider(
 
         fun buildAvailabilityNote(ebookAccess: String?): String = when (ebookAccess?.lowercase(Locale.ROOT)) {
             "borrowable" ->
-                "Borrowable edition — full text isn't bundled free. Preview/borrow on Open Library or attach your EPUB/audio."
+                "Borrowable on Open Library. Open the preview online or add your own file."
             "printdisabled" ->
-                "Under copyright — full text isn't bundled free. Read a sample on Open Library or attach your EPUB/audio."
+                "This book is under copyright. Open the free preview online or add your own file."
             else ->
-                "In-copyright book — full edition isn't available free. Open on Open Library or attach your EPUB/audio."
+                "This book is under copyright. Open the free preview online or add your own file."
         }
 
         fun extractWorkKey(url: String?): String? {

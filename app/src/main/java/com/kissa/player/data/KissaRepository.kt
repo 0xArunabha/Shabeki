@@ -1096,9 +1096,9 @@ class KissaRepository(
                     mediaUri = "ytm://${it.videoId}",
                     artworkUri = it.artworkUri,
                     codecLabel = "OPUS / AAC",
-                    formatShort = "YTM CRATE",
-                    yearLabel = it.album.ifBlank { "YT MUSIC" },
-                    linerNote = "Saved to your Shabeki crate from YouTube Music.",
+                    formatShort = "YT Music",
+                    yearLabel = it.album.ifBlank { "YT Music" },
+                    linerNote = "Saved from YouTube Music.",
                     ytmVideoId = it.videoId
                 )
             }
@@ -1773,12 +1773,12 @@ class KissaRepository(
                 catalogNumber = "LOC-${(idx + 1).toString().padStart(3, '0')}",
                 title = albumName,
                 artist = first.artist,
-                year = first.yearLabel.substringBefore(" ·").ifBlank { "LOCAL" },
-                label = "LOCAL AUDIO",
-                filedIn = "DEVICE STORAGE",
-                catalogTag = "DEVICE",
+                year = first.yearLabel.substringBefore(" ·").ifBlank { "Local" },
+                label = "Local",
+                filedIn = "On this phone",
+                catalogTag = "Local",
                 obiPrice = "${tracks.size} songs",
-                description = "${tracks.size} local tracks · ${first.codecLabel}",
+                description = "${tracks.size} songs on this phone",
                 artworkUri = first.artworkUri,
                 tracks = tracks
             )
@@ -1793,8 +1793,8 @@ class KissaRepository(
                     artist = "Saved songs",
                     year = "2026",
                     label = "YouTube Music",
-                    filedIn = "YT MUSIC",
-                    catalogTag = "YTM",
+                    filedIn = "YT Music",
+                    catalogTag = "YT Music",
                     obiPrice = "${savedYtmTracks.size} songs",
                     description = "${savedYtmTracks.size} saved YouTube Music songs",
                     artworkUri = savedYtmTracks.firstOrNull()?.artworkUri,
@@ -1804,7 +1804,7 @@ class KissaRepository(
         } else emptyList()
 
         val hiResCrates = if (savedHiResTracks.isNotEmpty()) {
-            savedHiResTracks.groupBy { it.album.ifBlank { "Hi-Res FLAC" } }
+            savedHiResTracks.groupBy { it.album.ifBlank { "Hi-res albums" } }
                 .entries.mapIndexed { idx, (albumTitle, tracks) ->
                     val first = tracks.first()
                     AlbumCrate(
@@ -1812,12 +1812,12 @@ class KissaRepository(
                         catalogNumber = first.catalogNumber.ifBlank { "HIRES-${idx + 1}" },
                         title = albumTitle,
                         artist = first.artist,
-                        year = first.yearLabel.ifBlank { "ARCHIVE" },
-                        label = "ARCHIVE.ORG",
-                        filedIn = "HI-RES FLAC",
-                        catalogTag = "24-BIT",
+                        year = first.yearLabel.ifBlank { "Archive" },
+                        label = "Internet Archive",
+                        filedIn = "Hi-res albums",
+                        catalogTag = "Hi-res",
                         obiPrice = "${tracks.size} songs",
-                        description = "${tracks.size} saved lossless tracks · ${first.codecLabel}",
+                        description = "${tracks.size} saved hi-res songs",
                         artworkUri = first.artworkUri,
                         tracks = tracks
                     )

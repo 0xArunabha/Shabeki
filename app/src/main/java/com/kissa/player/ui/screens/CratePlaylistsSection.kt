@@ -30,10 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -91,7 +91,7 @@ private fun songCountLabel(count: Int): String =
 private fun playlistMetaSummary(playlist: KissaPlaylist): String = buildString {
     append(songCountLabel(playlist.tracks.size))
     if (playlist.totalDurationMs > 0L) {
-        append(" · ")
+        append(", ")
         append(formatCompactDuration(playlist.totalDurationMs))
     }
 }
@@ -147,11 +147,7 @@ internal fun PlaylistsLibrarySection(
             else activePlaylist.tracks.filter { trackMatchesLibraryQuery(it, queryLower) }
         }
         val activeCoverChoice = coverStyles[activePlaylist.id] ?: VintageCoverStyle.AUTO
-        val resolvedCoverLabel = if (activeCoverChoice == VintageCoverStyle.AUTO) {
-            coverStyleDisplayLabel(VintageCoverStyle.defaultFor(activePlaylist.id, activePlaylist.name))
-        } else {
-            coverStyleDisplayLabel(activeCoverChoice)
-        }
+        val resolvedCoverLabel = coverStyleDisplayLabel(activeCoverChoice)
         val originLabel = sourceBadgeLabel(activePlaylist.sourcePlatform)
         val isResyncing = resyncingPlaylistId == activePlaylist.id
         var menuOpen by remember(activePlaylist.id) { mutableStateOf(false) }
@@ -212,8 +208,8 @@ internal fun PlaylistsLibrarySection(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = (originLabel ?: "Playlist").uppercase(),
-                                    style = typo.monoMicro,
+                                    text = originLabel ?: "Playlist",
+                                    style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                     color = colors.primary,
                                     modifier = Modifier.alignByBaseline()
                                 )
@@ -230,8 +226,8 @@ internal fun PlaylistsLibrarySection(
                                     modifier = Modifier.alignByBaseline()
                                 ) { label ->
                                     Text(
-                                        text = label.uppercase(),
-                                        style = typo.monoMicro,
+                                        text = label,
+                                        style = typo.body.copy(fontSize = 12.sp),
                                         color = colors.outline,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -839,12 +835,12 @@ private fun PlaylistPaperRow(
                 text = buildString {
                     append(playlistMetaSummary(playlist))
                     when {
-                        isResyncing -> append(" · Syncing")
-                        syncProgress != null -> append(" · Offline ${syncProgress.first}/${syncProgress.second}")
-                        ytmIds.isNotEmpty() && cachedCount > 0 -> append(" · $cachedCount/${ytmIds.size} offline")
+                        isResyncing -> append(", syncing")
+                        syncProgress != null -> append(", offline ${syncProgress.first}/${syncProgress.second}")
+                        ytmIds.isNotEmpty() && cachedCount > 0 -> append(", $cachedCount/${ytmIds.size} offline")
                     }
                     if (playlist.note.isNotBlank()) {
-                        append(" · ${playlist.note}")
+                        append(", ${playlist.note}")
                     }
                 },
                 style = typo.monoMicro,
@@ -931,7 +927,7 @@ private fun PlaylistActionsDropdown(
     ) {
         if (playlist.canResync) {
             DropdownMenuItem(
-                text = { Text(if (isResyncing) "Syncing..." else "Re-sync") },
+                text = { Text(if (isResyncing) "Syncing…" else "Re-sync") },
                 leadingIcon = { Icon(Icons.Rounded.Sync, contentDescription = null) },
                 enabled = !isResyncing,
                 onClick = {
@@ -942,7 +938,7 @@ private fun PlaylistActionsDropdown(
         }
         DropdownMenuItem(
             text = { Text("Export CSV") },
-            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+            leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onExportCsv()
@@ -950,7 +946,7 @@ private fun PlaylistActionsDropdown(
         )
         DropdownMenuItem(
             text = { Text("Share JSON") },
-            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onShareJson()
@@ -958,7 +954,7 @@ private fun PlaylistActionsDropdown(
         )
         if (onPlaySides != null) {
             DropdownMenuItem(
-                text = { Text("Play Side A & B") },
+                text = { Text("Play in halves") },
                 leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
                 onClick = {
                     onDismiss()
@@ -968,7 +964,7 @@ private fun PlaylistActionsDropdown(
         }
         DropdownMenuItem(
             text = { Text("Rename") },
-            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onRename()
@@ -976,7 +972,7 @@ private fun PlaylistActionsDropdown(
         )
         DropdownMenuItem(
             text = { Text("Delete", color = colors.error) },
-            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error) },
+            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error) },
             onClick = {
                 onDismiss()
                 onDelete()
@@ -1118,7 +1114,7 @@ internal fun PlaylistEditDialog(
                             modifier = Modifier.size(64.dp)
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("COVER STYLE", style = typo.uiMicro, color = colors.primary)
+                            Text("Cover style", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                             Text(
                                 text = coverStyleDisplayLabel(selectedStyle),
                                 style = typo.bodyMedium.copy(fontSize = 13.sp),
@@ -1147,7 +1143,7 @@ internal fun PlaylistEditDialog(
                             ) {
                                 Text(
                                     text = coverStyleDisplayLabel(style),
-                                    style = typo.uiMicro,
+                                    style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                                     color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false
@@ -1184,12 +1180,12 @@ internal fun PlaylistEditDialog(
                 },
                 enabled = name.isNotBlank()
             ) {
-                Text(confirmLabel, style = typo.uiMicro, color = colors.primary)
+                Text(confirmLabel, style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Cancel", style = typo.bodyMedium.copy(fontSize = 13.sp), color = colors.onSurfaceVariant)
             }
         }
     )

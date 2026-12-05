@@ -83,10 +83,10 @@ class AcousticsEngine(private val context: Context) {
     var onGearProfileAutoApplied: ((AudioGearProfile) -> Unit)? = null
 
     val presets: Map<String, List<Int>> = mapOf(
-        "Kissa Warm Tube" to listOf(220, 140, -60, 80, 160),
-        "Flat Studio" to listOf(0, 0, 0, 0, 0),
-        "Late Night" to listOf(260, 80, -120, 60, -80),
-        "Vinyl Presence" to listOf(140, 60, 140, 220, 120)
+        "Warm tube" to listOf(220, 140, -60, 80, 160),
+        "Flat studio" to listOf(0, 0, 0, 0, 0),
+        "Late night" to listOf(260, 80, -120, 60, -80),
+        "Vinyl crackle" to listOf(140, 60, 140, 220, 120)
     )
 
     private val musicAudioAttributes: AudioAttributes = AudioAttributes.Builder()
@@ -159,7 +159,7 @@ class AcousticsEngine(private val context: Context) {
             add(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "INTERNAL")
         }
         var pickedDevice: AudioDeviceInfo? = null
-        var pickedName = "Built-in Speaker"
+        var pickedName = "Built-in speaker"
         var pickedType = "INTERNAL"
         for ((type, label) in priority) {
             val match = outputs.firstOrNull { it.type == type }
@@ -208,16 +208,15 @@ class AcousticsEngine(private val context: Context) {
                         val bits = pcmEncodingBits(fmt.encoding) ?: 24
                         val sourceRate = currentSourceSampleRateHz
                         val sourceBits = currentSourceBitDepth
-                        // The DAC may have no mode matching the track: say so rather than claim it.
                         when {
-                            sourceRate <= 0 -> mixerLabel = "BIT-PERFECT SET · ${bits}-BIT / $srK"
+                            sourceRate <= 0 -> mixerLabel = "Direct USB ($bits-bit, $srK)"
                             sourceRate != fmt.sampleRate ->
-                                mixerLabel = "NOT BIT-PERFECT · NO ${formatKhz(sourceRate)} MODE"
+                                mixerLabel = "System mixer (no ${formatKhz(sourceRate)} mode)"
                             sourceBits != null && bits < sourceBits ->
-                                mixerLabel = "NOT BIT-PERFECT · DAC IS ${bits}-BIT"
+                                mixerLabel = "System mixer (DAC is $bits-bit)"
                             else -> {
                                 bitPerfectActive = true
-                                mixerLabel = "USB BIT-PERFECT · ${bits}-BIT / $srK"
+                                mixerLabel = "Direct USB ($bits-bit, $srK)"
                             }
                         }
                     }
@@ -314,7 +313,7 @@ class AcousticsEngine(private val context: Context) {
         if (sampleRateHz != null || bitDepthBits != null || !codecLabel.isNullOrBlank()) {
             updateActiveAudioTelemetry(sampleRateHz, bitDepthBits, codecLabel, trackId = trackId)
         } else {
-            _state.update { it.copy(sampleRateLabel = "STANDBY · —") }
+            _state.update { it.copy(sampleRateLabel = "Ready") }
         }
     }
 
@@ -341,7 +340,7 @@ class AcousticsEngine(private val context: Context) {
             refreshOutputDevice()
         }
 
-        val bitsText = effectiveBits?.let { "$it-BIT" }
+        val bitsText = effectiveBits?.let { "$it-bit" }
         val srText = effectiveSr?.let(::formatKhz)
         val normalizedCodec = codecLabel?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
             if (bitsText != null && raw.contains("-BIT", ignoreCase = true)) {
@@ -351,8 +350,8 @@ class AcousticsEngine(private val context: Context) {
             }
         }
         val combined = listOfNotNull(normalizedCodec, bitsText, srText)
-            .joinToString(" · ")
-            .ifBlank { "STANDBY · —" }
+            .joinToString(", ")
+            .ifBlank { "Ready" }
 
         _state.update { it.copy(sampleRateLabel = combined) }
     }
@@ -504,7 +503,7 @@ class AcousticsEngine(private val context: Context) {
                 usbBitPerfectRequested = false,
                 parametricEq = modelConfig,
                 autoEqName = cleanName,
-                mixerBehaviorLabel = "32-BIT FLOAT DSP · EQ"
+                mixerBehaviorLabel = "32-bit DSP, EQ on"
             )
         }
         parametricEqProcessor.enabled = true
@@ -566,8 +565,8 @@ class AcousticsEngine(private val context: Context) {
                 usbBitPerfectRequested = newReq,
                 mixerBehaviorLabel = when {
                     it.usbBitPerfectActive && !enabled -> it.mixerBehaviorLabel
-                    enabled -> "32-BIT FLOAT DSP · EQ"
-                    else -> "32-BIT FLOAT DSP · EQ OFF"
+                    enabled -> "32-bit DSP, EQ on"
+                    else -> "32-bit DSP, EQ off"
                 }
             )
         }
@@ -588,13 +587,14 @@ class AcousticsEngine(private val context: Context) {
     }
 
     fun applyPreset(name: String) {
-        val target = presets[name] ?: return
+        val canonical = com.kissa.player.data.model.normalizeEqPresetName(name)
+        val target = presets[canonical] ?: return
         val st = _state.value
         val updated = st.bandFrequenciesHz.indices.map { idx ->
             target.getOrElse(idx) { 0 }.coerceIn(st.minBandLevelMb, st.maxBandLevelMb)
         }
         parametricEqProcessor.setManualBandLevelsMb(updated)
-        _state.update { it.copy(bandLevelsMb = updated, presetName = name) }
+        _state.update { it.copy(bandLevelsMb = updated, presetName = canonical) }
     }
 
     fun setBassBoost(strength: Int) {
@@ -744,7 +744,7 @@ class AcousticsEngine(private val context: Context) {
     )
 
     private fun computeDefaultMixerLabel(st: AcousticsState): String =
-        if (st.eqEnabled) "32-BIT FLOAT DSP · EQ" else "32-BIT FLOAT DSP · EQ OFF"
+        if (st.eqEnabled) "32-bit DSP, EQ on" else "32-bit DSP, EQ off"
 
     private fun pickBestBitPerfectAttributes(
         choices: List<AudioMixerAttributes>,
@@ -781,12 +781,12 @@ class AcousticsEngine(private val context: Context) {
         } else {
             formatKhz(maxRate)
         }
-        return "PCM ${maxBits}-BIT · $rangeLabel"
+        return "$maxBits-bit PCM, $rangeLabel"
     }
 
     private fun formatKhz(hz: Int): String {
         val khz = hz / 1000.0
-        return if (khz % 1.0 == 0.0) "${khz.toInt()} KHZ" else "${"%.1f".format(khz)} KHZ"
+        return if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else "${"%.1f".format(khz)} kHz"
     }
 
     private fun pcmEncodingBits(encoding: Int): Int? = when (encoding) {

@@ -121,27 +121,30 @@ data class KissaTypography(
         lineHeight = 16.sp,
         letterSpacing = 0.35.sp
     ),
-    // Space Mono strictly for timecodes, audio/reading telemetry numbers, and catalogue numbers
+    // Tabular IBM Plex Sans for timecodes and numeric telemetry (Space Mono reserved for Hot ranks)
     val monoLabel: TextStyle = TextStyle(
-        fontFamily = SpaceMonoFamily,
+        fontFamily = IbmPlexSansFamily,
         fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.3.sp
     ),
     val monoMicro: TextStyle = TextStyle(
-        fontFamily = SpaceMonoFamily,
+        fontFamily = IbmPlexSansFamily,
         fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.25.sp
     ),
     val monoBold: TextStyle = TextStyle(
-        fontFamily = SpaceMonoFamily,
+        fontFamily = IbmPlexSansFamily,
         fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.3.sp
     )
 )
 

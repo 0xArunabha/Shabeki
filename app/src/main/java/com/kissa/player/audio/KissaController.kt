@@ -681,7 +681,7 @@ class KissaController(
                 sideBFirstTrackId = null
                 controller.pause()
                 controller.seekTo(0L)
-                _snapshot.update { it.copy(flipPauseMessage = "Flipping record to Side B...") }
+                _snapshot.update { it.copy(flipPauseMessage = "Starting second half…") }
                 flipJob?.cancel()
                 flipJob = scope.launch {
                     delay(flipPauseDurationMs)
@@ -763,7 +763,7 @@ class KissaController(
                         album = stationTitle,
                         catalogNumber = stationTrack?.catalogNumber ?: curr.catalogNumber,
                         yearLabel = stationTitle,
-                        linerNote = "Live FLAC broadcast · Now playing: $liveTitle"
+                        linerNote = "Live broadcast, $liveTitle"
                     )
                 )
             }

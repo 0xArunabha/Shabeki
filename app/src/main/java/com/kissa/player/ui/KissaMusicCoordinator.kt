@@ -363,7 +363,7 @@ internal class KissaMusicCoordinator(
     fun saveHiResTrackOnly(track: Track) {
         scope.launch {
             repository.saveHiResTrackToCrate(track)
-            uiState.update { it.copy(statusBanner = "Saved '${track.title}' to Hi-Res Crate") }
+            uiState.update { it.copy(statusBanner = "Saved '${track.title}'") }
         }
     }
 
@@ -407,7 +407,7 @@ internal class KissaMusicCoordinator(
         scope.launch { repository.setLastSessionMode(LastSessionMode.TRACK) }
         uiState.update {
             it.copy(
-                statusBanner = if (startSideB) "Dropping needle on Side B" else "Playing Side A & Side B (with flip pause)",
+                statusBanner = if (startSideB) "Playing second half" else "Playing in halves",
                 undoNotRecommendedTrackId = null
             )
         }
@@ -472,7 +472,7 @@ internal class KissaMusicCoordinator(
         hasCustomSessionLoaded = true
         uiState.update {
             it.copy(
-                statusBanner = "Tuning radio from '${seedTrack.title}'...",
+                statusBanner = "Starting radio from '${seedTrack.title}'…",
                 undoNotRecommendedTrackId = null
             )
         }
@@ -522,7 +522,7 @@ internal class KissaMusicCoordinator(
                     it.copy(
                         isPlatterExpanded = if (openPlatterAfter) true else it.isPlatterExpanded,
                         statusBanner = if (filtered.isNotEmpty()) {
-                            "Radio queued · ${filtered.size} similar tracks"
+                            "Radio queued (${filtered.size} similar songs)"
                         } else {
                             "Playing '${seedTrack.title}'"
                         },
@@ -759,7 +759,7 @@ internal class KissaMusicCoordinator(
     fun saveYtmTrackOnly(track: Track) {
         scope.launch {
             repository.saveYtmTrackToCrate(track)
-            uiState.update { it.copy(statusBanner = "Saved '${track.title}' to YT Music Crate") }
+            uiState.update { it.copy(statusBanner = "Saved '${track.title}'") }
         }
     }
 
@@ -877,10 +877,10 @@ internal class KissaMusicCoordinator(
                     } else if (track.sourceType == SourceType.ARCHIVE_ORG) {
                         repository.saveHiResTrackToCrate(track)
                     }
-                    uiState.update { it.copy(statusBanner = "Saving '${track.title}' for offline play...") }
+                    uiState.update { it.copy(statusBanner = "Saving '${track.title}' offline…") }
                     when (val result = ytmCacheManager.downloadTrackWithResult(track)) {
                         is YtmCacheManager.DownloadResult.Success -> {
-                            uiState.update { it.copy(statusBanner = "Offline Ready · '${track.title}'") }
+                            uiState.update { it.copy(statusBanner = "Saved '${track.title}' offline") }
                         }
                         is YtmCacheManager.DownloadResult.Cancelled -> Unit
                         is YtmCacheManager.DownloadResult.Failed -> {
@@ -919,7 +919,7 @@ internal class KissaMusicCoordinator(
                     t.offlineCacheKey?.let { ytmCacheManager.removeCachedTrack(it) }
                 }
                 uiState.update {
-                    it.copy(statusBanner = "Removed ${remoteTracks.size} offline cuts for '$label'")
+                    it.copy(statusBanner = "Removed ${remoteTracks.size} offline songs for '$label'")
                 }
                 return@launch
             }
@@ -929,7 +929,7 @@ internal class KissaMusicCoordinator(
             uiState.update {
                 it.copy(
                     playlistSyncProgress = it.playlistSyncProgress + (syncKey to (done to total)),
-                    statusBanner = "Downloading '$label' offline ($done/$total)..."
+                    statusBanner = "Downloading '$label' ($done of $total)…"
                 )
             }
             var successNew = 0
@@ -950,9 +950,9 @@ internal class KissaMusicCoordinator(
                 uiState.update {
                     it.copy(
                         statusBanner = if (successNew > 0) {
-                            "Offline synced '$label' · $successNew new ($done/$total cached)"
+                            "Saved '$label' offline ($done of $total)"
                         } else {
-                            "Could not cache tracks for '$label'"
+                            "Could not download songs for '$label'"
                         }
                     )
                 }

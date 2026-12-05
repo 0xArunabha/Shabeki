@@ -26,9 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.FileOpen
-import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -162,9 +162,9 @@ fun WelcomeOnboardingOverlay(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (step == 0) {
-                        "${pickedTastes.size} picked · Saved only on this phone. Edit anytime."
+                        "${pickedTastes.size} picked. Stays on this phone."
                     } else {
-                        "Everything in Shabeki works offline first. Change settings anytime."
+                        "You can change settings anytime."
                     },
                     style = typo.body.copy(fontSize = 12.5.sp),
                     color = colors.onSurfaceVariant
@@ -244,7 +244,7 @@ private fun OnboardingPageTastes(
                 color = colors.onSurface
             )
             Text(
-                text = "Your Listening Room and Reading Room start tuned around the genres and languages you pick.",
+                text = "Listening room and Reading room start tuned to your picks.",
                 style = typo.body.copy(fontSize = 14.sp),
                 color = colors.onSurfaceVariant
             )
@@ -275,7 +275,7 @@ private fun OnboardingPageDeviceSetup(
                 color = colors.onSurface
             )
             Text(
-                text = "Optional: connect songs or books already saved on your phone, or restore an earlier Shabeki backup.",
+                text = "Add music and books from this phone, or restore a backup.",
                 style = typo.body.copy(fontSize = 14.sp),
                 color = colors.onSurfaceVariant
             )
@@ -285,17 +285,17 @@ private fun OnboardingPageDeviceSetup(
         OnboardingActionCard(
             icon = {
                 Icon(
-                    imageVector = if (hasAudioPermission) Icons.Rounded.CheckCircle else Icons.Outlined.LibraryMusic,
+                    imageVector = if (hasAudioPermission) Icons.Rounded.CheckCircle else Icons.Rounded.LibraryMusic,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(21.dp)
                 )
             },
-            title = if (hasAudioPermission) "Device music folder ready" else "Local music folders",
+            title = if (hasAudioPermission) "Music folders ready" else "Music folders",
             body = if (hasAudioPermission) {
-                "Shabeki can read FLAC, MP3, and WAV folders on this phone offline."
+                "Reads FLAC, MP3 and WAV folders on this phone."
             } else {
-                "Allow audio access to scan music folders already on your device."
+                "Allow audio access to scan music on this phone."
             },
             actionLabel = if (hasAudioPermission) null else "Allow audio access",
             onAction = onRequestAudioPermission
@@ -305,15 +305,15 @@ private fun OnboardingPageDeviceSetup(
         OnboardingActionCard(
             icon = {
                 Icon(
-                    imageVector = Icons.Outlined.FileOpen,
+                    imageVector = Icons.Rounded.FileOpen,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(21.dp)
                 )
             },
             title = "Import EPUB or TXT books",
-            body = "Bring books from Files or WhatsApp into your Reading Room.",
-            actionLabel = "Pick .epub / .txt file",
+            body = "Add books from Files into Reading room.",
+            actionLabel = "Pick a file",
             onAction = onImportBooks
         )
 
@@ -321,15 +321,15 @@ private fun OnboardingPageDeviceSetup(
         OnboardingActionCard(
             icon = {
                 Icon(
-                    imageVector = Icons.Outlined.CloudDownload,
+                    imageVector = Icons.Rounded.CloudDownload,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(21.dp)
                 )
             },
-            title = "Restore a Shabeki backup",
-            body = "Already exported a JSON backup? Load playlists, books, highlights, and logbook history.",
-            actionLabel = "Open Backup & Restore",
+            title = "Restore a backup",
+            body = "Load saved playlists, books and history from a backup file.",
+            actionLabel = "Open Backup",
             onAction = onOpenBackupSettings
         )
     }

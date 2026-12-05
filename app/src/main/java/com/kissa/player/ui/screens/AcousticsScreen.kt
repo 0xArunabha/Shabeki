@@ -33,15 +33,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Speaker
-import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +98,6 @@ import com.kissa.player.ui.components.KissaHardwareChip
 import com.kissa.player.ui.components.KissaHardwarePalette
 import com.kissa.player.ui.components.Stage3DRadarPanel
 import com.kissa.player.ui.components.kissaTactilePress
-import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.components.rememberReduceMotion
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -167,7 +169,9 @@ fun AcousticsScreen(
 
     var showSaveGearDialog by remember { mutableStateOf(false) }
     var managingGearProfile by remember { mutableStateOf<AudioGearProfile?>(null) }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     var deskExtrasExpanded by remember { mutableStateOf(false) }
+    val usbConnected = acoustics.hasUsbDac || acoustics.usbBitPerfectActive
 
     Column(
         modifier = modifier
@@ -181,86 +185,133 @@ fun AcousticsScreen(
             embeddedHeader()
         } else {
             Text(
-                text = "SOUND DESK · ACOUSTICS",
-                style = typo.uiMicro,
-                color = colors.onSurfaceVariant
-            )
-            Text(
-                text = "Acoustics",
+                text = "Sound",
                 style = typo.crateDisplay,
                 color = colors.onSurface
             )
         }
 
-        // 1. Hardware Output Telemetry + Hi-Res Signal Badge + Bakelite USB Bit-Perfect + Gear Profiles
-        HardwareOutputAndGearCard(
+        SoundSimpleCard(
             acoustics = acoustics,
-            gearProfiles = gearProfiles,
-            onRefreshDevices = onRefreshDevices,
-            onToggleUsbBitPerfect = onToggleUsbBitPerfect,
-            onApplyGearProfile = onApplyGearProfile,
-            onManageGearProfile = { managingGearProfile = it },
-            onOpenSaveGear = { showSaveGearDialog = true }
-        )
-
-        // 2. Twin Analog VU Limiter Meters (-0.5 dBTP True-Peak Ceiling)
-        TwinAnalogVuLimiterCard(
-            limiterGrDb = acoustics.limiterGrDb,
-            bitPerfectBypassed = bitPerfectBypass
-        )
-
-        // 3. Parametric EQ Console + AutoEQ (.txt) Import + Composite Curve
-        ParametricEqConsoleCard(
-            acoustics = acoustics,
-            presets = presets,
-            bitPerfectBypassed = bitPerfectBypass,
-            sampleEqResponseDb = sampleEqResponseDb,
-            onToggleEq = onToggleEq,
-            onApplyPreset = onApplyPreset,
-            onBandLevelChange = onBandLevelChange,
-            onLaunchAutoEqPicker = onLaunchAutoEqPicker,
-            onClearAutoEq = onClearAutoEq
-        )
-
-        // 4. Headphone Crossfeed & Audiobook Voice Clarity Console
-        HeadphoneAndVoiceConsoleCard(
-            crossfeed = acoustics.crossfeed,
-            voiceClarity = acoustics.voiceClarity,
+            bitPerfectBypass = bitPerfectBypass,
             isVoiceClarityAutoActive = isVoiceClarityAutoActive,
-            bitPerfectBypassed = bitPerfectBypass,
-            onSetCrossfeed = onSetCrossfeed,
-            onSetVoiceClarity = onSetVoiceClarity
+            showDirectUsb = usbConnected,
+            onSelectFlat = {
+                onToggleEq(false)
+                onApplyPreset("Flat")
+                onSetCrossfeed(acoustics.crossfeed.copy(enabled = false))
+                onSetVoiceClarity(acoustics.voiceClarity.copy(enabled = false))
+                onSetStage3DEnabled(false)
+                onSetMonoBass(acoustics.monoBass.copy(enabled = false))
+                onSetTapeWarmth(acoustics.tapeWarmth.copy(enabled = false))
+                onSetEightD(acoustics.eightD.copy(enabled = false))
+                if (acoustics.vinylCrackleEnabled) {
+                    onVinylCrackleChange(false, acoustics.vinylCrackleVolume)
+                }
+            },
+            onSelectHeadphones = {
+                onToggleEq(true)
+                onApplyPreset("Warm tube")
+                onSetCrossfeed(acoustics.crossfeed.copy(enabled = true))
+                onSetVoiceClarity(acoustics.voiceClarity.copy(enabled = false))
+                onSetEightD(acoustics.eightD.copy(enabled = false))
+            },
+            onSelectVoice = {
+                onToggleEq(true)
+                onApplyPreset("Flat")
+                onSetVoiceClarity(acoustics.voiceClarity.copy(enabled = true))
+                onSetCrossfeed(acoustics.crossfeed.copy(enabled = false))
+                onSetStage3DEnabled(false)
+                onSetEightD(acoustics.eightD.copy(enabled = false))
+            },
+            onToggleUsbBitPerfect = onToggleUsbBitPerfect
         )
 
-        // 5. Interactive 3D Binaural Soundstage Polar Radar
-        Stage3DRadarPanel(
-            stage3D = acoustics.stage3D,
-            telemetryBands = acoustics.stage3DTelemetryBands,
-            isAudioPlaying = isAudioPlaying,
-            bitPerfectBypassed = bitPerfectBypass,
-            onToggleEnabled = onSetStage3DEnabled,
-            onSelectPreset = onSelectStage3DPreset,
-            onSelectWallMaterial = onSelectStage3DWallMaterial,
-            onUpdateParams = onUpdateStage3DParams
+        SoundAdvancedToggleRow(
+            expanded = advancedExpanded,
+            onToggle = { advancedExpanded = !advancedExpanded }
         )
 
-        // 6. Clean Collapsible "DESK EXTRAS" Hardware Drawer
-        DeskExtrasDrawerCard(
-            expanded = deskExtrasExpanded,
-            onToggleExpanded = { deskExtrasExpanded = !deskExtrasExpanded },
-            acoustics = acoustics,
-            crossfadeSeconds = crossfadeSeconds,
-            bitPerfectBypassed = bitPerfectBypass,
-            onSetMonoBass = onSetMonoBass,
-            onSetTapeWarmth = onSetTapeWarmth,
-            onBassBoostChange = onBassBoostChange,
-            onSetEightD = onSetEightD,
-            onVinylCrackleChange = onVinylCrackleChange,
-            onSpeedAndPitchChange = onSpeedAndPitchChange,
-            onCrossfadeChange = onCrossfadeChange,
-            onSelectReplayGainMode = onSelectReplayGainMode,
-            onSetLoudnessBoostDb = onSetLoudnessBoostDb
-        )
+        AnimatedVisibility(
+            visible = advancedExpanded,
+            enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 400f)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(130))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // 1. Hardware Output Telemetry + USB Bit-Perfect + Gear Profiles
+                HardwareOutputAndGearCard(
+                    acoustics = acoustics,
+                    gearProfiles = gearProfiles,
+                    onRefreshDevices = onRefreshDevices,
+                    onToggleUsbBitPerfect = onToggleUsbBitPerfect,
+                    onApplyGearProfile = onApplyGearProfile,
+                    onManageGearProfile = { managingGearProfile = it },
+                    onOpenSaveGear = { showSaveGearDialog = true }
+                )
+
+                // 2. Twin Analog VU Limiter Meters (-0.5 dBTP True-Peak Ceiling)
+                TwinAnalogVuLimiterCard(
+                    limiterGrDb = acoustics.limiterGrDb,
+                    bitPerfectBypassed = bitPerfectBypass
+                )
+
+                // 3. Parametric EQ Console + AutoEQ (.txt) Import + Composite Curve
+                ParametricEqConsoleCard(
+                    acoustics = acoustics,
+                    presets = presets,
+                    bitPerfectBypassed = bitPerfectBypass,
+                    sampleEqResponseDb = sampleEqResponseDb,
+                    onToggleEq = onToggleEq,
+                    onApplyPreset = onApplyPreset,
+                    onBandLevelChange = onBandLevelChange,
+                    onLaunchAutoEqPicker = onLaunchAutoEqPicker,
+                    onClearAutoEq = onClearAutoEq
+                )
+
+                // 4. Headphone Crossfeed & Voice Clarity
+                HeadphoneAndVoiceConsoleCard(
+                    crossfeed = acoustics.crossfeed,
+                    voiceClarity = acoustics.voiceClarity,
+                    isVoiceClarityAutoActive = isVoiceClarityAutoActive,
+                    bitPerfectBypassed = bitPerfectBypass,
+                    onSetCrossfeed = onSetCrossfeed,
+                    onSetVoiceClarity = onSetVoiceClarity
+                )
+
+                // 5. Interactive 3D Binaural Soundstage Polar Radar
+                Stage3DRadarPanel(
+                    stage3D = acoustics.stage3D,
+                    telemetryBands = acoustics.stage3DTelemetryBands,
+                    isAudioPlaying = isAudioPlaying,
+                    bitPerfectBypassed = bitPerfectBypass,
+                    onToggleEnabled = onSetStage3DEnabled,
+                    onSelectPreset = onSelectStage3DPreset,
+                    onSelectWallMaterial = onSelectStage3DWallMaterial,
+                    onUpdateParams = onUpdateStage3DParams
+                )
+
+                // 6. Collapsible More Effects Drawer
+                DeskExtrasDrawerCard(
+                    expanded = deskExtrasExpanded,
+                    onToggleExpanded = { deskExtrasExpanded = !deskExtrasExpanded },
+                    acoustics = acoustics,
+                    crossfadeSeconds = crossfadeSeconds,
+                    bitPerfectBypassed = bitPerfectBypass,
+                    onSetMonoBass = onSetMonoBass,
+                    onSetTapeWarmth = onSetTapeWarmth,
+                    onBassBoostChange = onBassBoostChange,
+                    onSetEightD = onSetEightD,
+                    onVinylCrackleChange = onVinylCrackleChange,
+                    onSpeedAndPitchChange = onSpeedAndPitchChange,
+                    onCrossfadeChange = onCrossfadeChange,
+                    onSelectReplayGainMode = onSelectReplayGainMode,
+                    onSetLoudnessBoostDb = onSetLoudnessBoostDb
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(bottomPadding))
     }
@@ -338,9 +389,9 @@ private fun HardwareOutputAndGearCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 val devIcon = when (acoustics.outputDeviceType) {
-                    "USB DAC", "USB AUDIO" -> Icons.Outlined.Usb
-                    "BLUETOOTH", "WIRED", "BLE AUDIO" -> Icons.Outlined.Headphones
-                    else -> Icons.Outlined.Speaker
+                    "USB DAC", "USB AUDIO" -> Icons.Rounded.Usb
+                    "BLUETOOTH", "WIRED", "BLE AUDIO" -> Icons.Rounded.Headphones
+                    else -> Icons.Rounded.Speaker
                 }
                 Box(
                     modifier = Modifier
@@ -359,8 +410,17 @@ private fun HardwareOutputAndGearCard(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val outputTypeLabel = when (acoustics.outputDeviceType) {
+                        "USB DAC" -> "USB DAC"
+                        "USB AUDIO" -> "USB audio"
+                        "BLUETOOTH" -> "Bluetooth"
+                        "BLE AUDIO" -> "Bluetooth LE"
+                        "WIRED" -> "Wired"
+                        "INTERNAL" -> "Speaker"
+                        else -> acoustics.outputDeviceType
+                    }
                     Text(
-                        text = "OUTPUT · ${acoustics.outputDeviceType} · ${acoustics.mixerBehaviorLabel}",
+                        text = "$outputTypeLabel, ${acoustics.mixerBehaviorLabel}",
                         style = typo.monoMicro,
                         color = colors.primary,
                         maxLines = 1,
@@ -374,7 +434,7 @@ private fun HardwareOutputAndGearCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "SINK MAX · ${acoustics.sinkCapabilitiesLabel}",
+                        text = "Max output: ${acoustics.sinkCapabilitiesLabel}",
                         style = typo.monoMicro,
                         color = colors.outline,
                         maxLines = 1,
@@ -393,7 +453,7 @@ private fun HardwareOutputAndGearCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Refresh,
+                    imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Refresh output device",
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(17.dp)
@@ -422,9 +482,9 @@ private fun HardwareOutputAndGearCard(
         ) {
             Text(
                 text = when {
-                    isHiResStream -> "HI-RES STREAM"
-                    isLosslessStream -> "LOSSLESS STREAM"
-                    else -> "SIGNAL PATH"
+                    isHiResStream -> "Hi-res stream"
+                    isLosslessStream -> "Lossless stream"
+                    else -> "Signal path"
                 },
                 style = typo.monoBold.copy(fontSize = 11.sp),
                 color = if (isHiResStream) {
@@ -453,13 +513,13 @@ private fun HardwareOutputAndGearCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("USB BIT-PERFECT DIRECT", style = typo.uiMicro, color = colors.onSurface)
+                Text("Direct USB", style = typo.uiMicro, color = colors.onSurface)
                 val usbSubtitle = when {
-                    acoustics.usbBitPerfectActive -> "ACTIVE · ALL SOFTWARE DSP BYPASSED"
-                    acoustics.usbBitPerfectRequested && acoustics.hasUsbDac -> "REQUESTED · WAITING FOR DAC MODE"
-                    acoustics.usbBitPerfectSupported -> "DAC READY · TAP TO BYPASS MIXER"
-                    acoustics.hasUsbDac -> "USB DAC DETECTED · SYSTEM MIXER"
-                    else -> "PLUG USB DAC TO ENABLE BIT-PERFECT"
+                    acoustics.usbBitPerfectActive -> "Direct USB is on. Sound effects are off."
+                    acoustics.usbBitPerfectRequested && acoustics.hasUsbDac -> "Waiting for your USB DAC"
+                    acoustics.usbBitPerfectSupported -> "USB DAC ready. Tap to use direct USB."
+                    acoustics.hasUsbDac -> "USB DAC connected"
+                    else -> "Plug in a USB DAC to use direct USB"
                 }
                 Text(
                     text = usbSubtitle,
@@ -473,7 +533,7 @@ private fun HardwareOutputAndGearCard(
             KissaBakeliteSwitch(
                 checked = acoustics.usbBitPerfectActive || acoustics.usbBitPerfectRequested,
                 onCheckedChange = onToggleUsbBitPerfect,
-                contentDescription = "Toggle USB Bit-Perfect Direct"
+                contentDescription = "Toggle direct USB"
             )
         }
 
@@ -485,7 +545,7 @@ private fun HardwareOutputAndGearCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("GEAR PROFILES", style = typo.uiMicro, color = colors.onSurfaceVariant)
+            Text("Gear", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurfaceVariant)
             Row(
                 modifier = Modifier
                     .kissaTactilePress(pressedScale = 0.94f)
@@ -504,7 +564,7 @@ private fun HardwareOutputAndGearCard(
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
-                    text = "SAVE GEAR",
+                    text = "Save gear",
                     style = typo.monoBold.copy(fontSize = 10.5.sp),
                     color = if (colors.isDark) KissaHardwarePalette.BrassHighlight else KissaHardwarePalette.ArchivalCreamInk
                 )
@@ -513,7 +573,7 @@ private fun HardwareOutputAndGearCard(
 
         if (gearProfiles.isEmpty()) {
             Text(
-                text = "Save your headphone or DAC chain to auto-switch when plugged in.",
+                text = "Save a headphone or DAC preset to switch automatically.",
                 style = typo.body.copy(fontSize = 12.sp),
                 color = colors.onSurfaceVariant
             )
@@ -527,7 +587,7 @@ private fun HardwareOutputAndGearCard(
                 gearProfiles.forEach { profile ->
                     val isActive = profile.id == acoustics.activeGearProfileId
                     val autoBadge = if (profile.autoApplyOnConnect && !profile.outputDeviceType.isNullOrBlank()) {
-                        " · AUTO"
+                        " (Auto)"
                     } else ""
                     Row(
                         modifier = Modifier
@@ -547,7 +607,7 @@ private fun HardwareOutputAndGearCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "${profile.name.uppercase()}$autoBadge",
+                            text = "${profile.name}$autoBadge",
                             style = typo.uiMicro,
                             color = if (isActive) colors.onPrimary else colors.onSurface
                         )
@@ -605,18 +665,18 @@ private fun TwinAnalogVuLimiterCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("TRUE-PEAK LIMITER · -0.5 dBTP", style = typo.uiLabel, color = colors.onSurface)
+                Text("Limiter", style = typo.uiLabel, color = colors.onSurface)
                 Text(
-                    text = "ANALOG MOVING-COIL GAIN REDUCTION",
+                    text = "True-peak ceiling at -0.5 dBTP",
                     style = typo.uiMicro,
                     color = colors.onSurfaceVariant
                 )
             }
             Text(
                 text = when {
-                    bitPerfectBypassed -> "BYPASSED"
-                    activeGr > 0.05f -> String.format(Locale.US, "GR -%.1f dB", activeGr)
-                    else -> "0.0 dB GR"
+                    bitPerfectBypassed -> "Off while direct USB is on"
+                    activeGr > 0.05f -> String.format(Locale.US, "-%.1f dB", activeGr)
+                    else -> "0.0 dB"
                 },
                 style = typo.monoBold,
                 color = when {
@@ -632,13 +692,13 @@ private fun TwinAnalogVuLimiterCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AnalogVuMeterWindow(
-                channelTag = "L · LIMITER GR",
+                channelTag = "Left",
                 grDb = activeGr,
                 varianceDeg = if (activeGr > 0.1f) -0.9f else 0f,
                 modifier = Modifier.weight(1f)
             )
             AnalogVuMeterWindow(
-                channelTag = "R · -0.5 dBTP",
+                channelTag = "Right",
                 grDb = activeGr,
                 varianceDeg = if (activeGr > 0.1f) 0.9f else 0f,
                 modifier = Modifier.weight(1f)
@@ -690,7 +750,6 @@ private fun AnalogVuMeterWindow(
                 .height(84.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(dialBg)
-                .paperGrainBackground(alpha = 0.05f, forceDarkContrast = colors.isDark)
                 .border(1.dp, Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.25f), RoundedCornerShape(7.dp))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -868,12 +927,12 @@ private fun ParametricEqConsoleCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "PARAMETRIC EQ CONSOLE", style = typo.uiLabel, color = colors.onSurface)
+                Text(text = "Equaliser", style = typo.uiLabel, color = colors.onSurface)
                 val eqSub = when {
-                    bitPerfectBypassed -> "BYPASSED · USB BIT-PERFECT"
-                    !acoustics.eqEnabled -> "BYPASSED · PURE DIRECT"
-                    acoustics.autoEqName != null -> "ACTIVE · ${acoustics.presetName.uppercase()} + AUTOEQ"
-                    else -> "DSP ACTIVE · ${acoustics.presetName.uppercase()}"
+                    bitPerfectBypassed -> "Off while direct USB is on"
+                    !acoustics.eqEnabled -> "Off"
+                    acoustics.autoEqName != null -> "${acoustics.presetName} and ${acoustics.autoEqName}"
+                    else -> acoustics.presetName
                 }
                 Text(
                     text = eqSub,
@@ -888,7 +947,7 @@ private fun ParametricEqConsoleCard(
                 checked = eqActive,
                 enabled = !bitPerfectBypassed,
                 onCheckedChange = onToggleEq,
-                contentDescription = "Toggle Parametric EQ"
+                contentDescription = "Toggle Equaliser"
             )
         }
 
@@ -900,7 +959,7 @@ private fun ParametricEqConsoleCard(
         ) {
             presets.forEach { preset ->
                 KissaHardwareChip(
-                    label = preset.uppercase(),
+                    label = preset,
                     active = acoustics.presetName == preset && eqActive,
                     enabled = !bitPerfectBypassed,
                     onClick = { onApplyPreset(preset) }
@@ -930,15 +989,15 @@ private fun ParametricEqConsoleCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.UploadFile,
+                    imageVector = Icons.Rounded.UploadFile,
                     contentDescription = null,
                     tint = if (acoustics.autoEqName != null) KissaHardwarePalette.BrassFoil else colors.primary,
                     modifier = Modifier.size(17.dp)
                 )
                 Column {
                     val autoLabel = acoustics.autoEqName?.let {
-                        "AUTOEQ · ${it.uppercase()} · ${acoustics.parametricEq.bands.size}-BAND"
-                    } ?: "AUTOEQ PARAMETRIC (.TXT)"
+                        "$it (${acoustics.parametricEq.bands.size} bands)"
+                    } ?: "AutoEQ profile"
                     Text(
                         text = autoLabel,
                         style = typo.monoBold.copy(fontSize = 11.sp),
@@ -950,7 +1009,7 @@ private fun ParametricEqConsoleCard(
                         text = if (acoustics.autoEqName != null) {
                             String.format(Locale.US, "Preamp %+.1f dB applied", acoustics.parametricEq.preampDb)
                         } else {
-                            "Import headphone target ParametricEQ.txt"
+                            "Import a ParametricEQ.txt file"
                         },
                         style = typo.body.copy(fontSize = 11.5.sp),
                         color = colors.onSurfaceVariant,
@@ -984,7 +1043,7 @@ private fun ParametricEqConsoleCard(
                     }
                 }
                 KissaHardwareChip(
-                    label = if (acoustics.autoEqName != null) "REPLACE" else "IMPORT .TXT",
+                    label = if (acoustics.autoEqName != null) "Replace" else "Import .txt",
                     active = false,
                     enabled = !bitPerfectBypassed,
                     accentColor = KissaHardwarePalette.BrassFoil,
@@ -1115,14 +1174,14 @@ private fun HeadphoneAndVoiceConsoleCard(
                     modifier = Modifier.size(width = 44.dp, height = 28.dp)
                 )
                 Column {
-                    Text("HEADPHONE CROSSFEED", style = typo.uiLabel, color = colors.onSurface)
+                    Text("Headphone crossfeed", style = typo.uiLabel, color = colors.onSurface)
                     Text(
                         text = when {
-                            bitPerfectBypassed -> "BYPASSED · USB BIT-PERFECT"
-                            crossfeed.enabled -> "BAUER L↔R · ${(crossfeed.strength * 100f).roundToInt()}% · ${crossfeed.cutoffHz.roundToInt()} HZ"
-                            else -> "OFF · DISCRETE STEREO"
+                            bitPerfectBypassed -> "Off while direct USB is on"
+                            crossfeed.enabled -> "${(crossfeed.strength * 100f).roundToInt()}% blend, ${crossfeed.cutoffHz.roundToInt()} Hz"
+                            else -> "Blends left and right channels for headphone comfort"
                         },
-                        style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                        style = typo.monoMicro.copy(fontSize = 11.sp),
                         color = if (crossfeed.enabled && !bitPerfectBypassed) colors.primary else colors.onSurfaceVariant
                     )
                 }
@@ -1131,7 +1190,7 @@ private fun HeadphoneAndVoiceConsoleCard(
                 checked = crossfeed.enabled && !bitPerfectBypassed,
                 enabled = !bitPerfectBypassed,
                 onCheckedChange = { onSetCrossfeed(crossfeed.copy(enabled = it)) },
-                contentDescription = "Toggle Headphone Crossfeed"
+                contentDescription = "Toggle headphone crossfeed"
             )
         }
 
@@ -1148,7 +1207,7 @@ private fun HeadphoneAndVoiceConsoleCard(
             ) {
                 listOf(550f, 700f, 900f).forEach { hz ->
                     KissaHardwareChip(
-                        label = "${hz.roundToInt()} HZ",
+                        label = "${hz.roundToInt()} Hz",
                         active = abs(crossfeed.cutoffHz - hz) < 25f,
                         onClick = { onSetCrossfeed(crossfeed.copy(cutoffHz = hz)) }
                     )
@@ -1166,13 +1225,13 @@ private fun HeadphoneAndVoiceConsoleCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("VOICE CLARITY · 2.8 KHZ", style = typo.uiLabel, color = colors.onSurface)
+                Text("Voice clarity", style = typo.uiLabel, color = colors.onSurface)
                 Text(
                     text = when {
-                        bitPerfectBypassed -> "BYPASSED · USB BIT-PERFECT"
-                        isVoiceClarityAutoActive && !voiceClarity.enabled -> "AUTO ACTIVE · AUDIOBOOK IN DECK"
-                        voiceClarity.enabled -> "ON · ${(voiceClarity.amount * 100f).roundToInt()}% PRESENCE"
-                        else -> "OFF · NATURAL SPEECH"
+                        bitPerfectBypassed -> "Off while direct USB is on"
+                        isVoiceClarityAutoActive && !voiceClarity.enabled -> "On for this audiobook"
+                        voiceClarity.enabled -> "On, ${(voiceClarity.amount * 100f).roundToInt()}%"
+                        else -> "Brings spoken voices and vocals forward"
                     },
                     style = typo.monoMicro.copy(fontSize = 10.5.sp),
                     color = if (clarityEffective) colors.primary else colors.onSurfaceVariant
@@ -1182,7 +1241,7 @@ private fun HeadphoneAndVoiceConsoleCard(
                 checked = voiceClarity.enabled && !bitPerfectBypassed,
                 enabled = !bitPerfectBypassed,
                 onCheckedChange = { onSetVoiceClarity(voiceClarity.copy(enabled = it)) },
-                contentDescription = "Toggle Voice Clarity"
+                contentDescription = "Toggle voice clarity"
             )
         }
 
@@ -1191,9 +1250,9 @@ private fun HeadphoneAndVoiceConsoleCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("AUTO-ENGAGE FOR AUDIOBOOKS", style = typo.uiMicro, color = colors.onSurfaceVariant)
+            Text("Auto on for audiobooks", style = typo.uiMicro, color = colors.onSurfaceVariant)
             KissaHardwareChip(
-                label = if (voiceClarity.autoForAudiobooks) "AUTO ON ✓" else "MANUAL ONLY",
+                label = if (voiceClarity.autoForAudiobooks) "Auto on" else "Manual",
                 active = voiceClarity.autoForAudiobooks,
                 enabled = !bitPerfectBypassed,
                 onClick = {
@@ -1290,15 +1349,15 @@ private fun DeskExtrasDrawerCard(
         acoustics.pitchMultiplier,
         acoustics.loudnessBoostDb
     ) {
-        val tags = buildList {
-            if (acoustics.monoBass.enabled) add("MONO-BASS")
-            if (acoustics.tapeWarmth.enabled) add(acoustics.tapeWarmth.mode.label.uppercase())
-            if (acoustics.eightD.enabled) add("8D ORBIT")
-            if (acoustics.vinylCrackleEnabled) add("CRACKLE")
-            if (abs(acoustics.speedMultiplier - 1f) > 0.02f || abs(acoustics.pitchMultiplier - 1f) > 0.02f) add("MOTOR")
-            if (acoustics.loudnessBoostDb > 0.05f) add(String.format(Locale.US, "+%.1fdB", acoustics.loudnessBoostDb))
-        }
-        if (tags.isEmpty()) "MONO-BASS · TAPE/TUBE · 8D · CRACKLE · MOTOR" else tags.joinToString(" · ")
+        val activeCount = listOf(
+            acoustics.monoBass.enabled,
+            acoustics.tapeWarmth.enabled,
+            acoustics.eightD.enabled,
+            acoustics.vinylCrackleEnabled,
+            abs(acoustics.speedMultiplier - 1f) > 0.02f || abs(acoustics.pitchMultiplier - 1f) > 0.02f,
+            acoustics.loudnessBoostDb > 0.05f
+        ).count { it }
+        if (activeCount == 0) "Off" else "$activeCount on"
     }
 
     Column(
@@ -1311,7 +1370,7 @@ private fun DeskExtrasDrawerCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse Desk Extras" else "Expand Desk Extras") {
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse more effects" else "Expand more effects") {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleExpanded()
                 }
@@ -1320,7 +1379,7 @@ private fun DeskExtrasDrawerCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("DESK EXTRAS", style = typo.uiLabel, color = colors.onSurface)
+                Text("More effects", style = typo.uiLabel, color = colors.onSurface)
                 Text(
                     text = activeSummary,
                     style = typo.monoMicro.copy(fontSize = 10.5.sp),
@@ -1368,14 +1427,14 @@ private fun DeskExtrasDrawerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("MONO-BASS SUM (<80–120 HZ)", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Mono bass", style = typo.uiMicro, color = colors.onSurface)
                         Text(
-                            text = if (acoustics.monoBass.enabled && !bitPerfectBypassed) {
-                                "CENTERING SUB BELOW ${acoustics.monoBass.cutoffHz.roundToInt()} HZ"
-                            } else {
-                                "OFF · STEREO LOW END"
+                            text = when {
+                                bitPerfectBypassed && acoustics.monoBass.enabled -> "Off while direct USB is on"
+                                acoustics.monoBass.enabled -> "Below ${acoustics.monoBass.cutoffHz.roundToInt()} Hz"
+                                else -> "Centers deep bass cleanly in mono"
                             },
-                            style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                            style = typo.monoMicro.copy(fontSize = 11.sp),
                             color = if (acoustics.monoBass.enabled && !bitPerfectBypassed) colors.primary else colors.onSurfaceVariant
                         )
                     }
@@ -1383,7 +1442,7 @@ private fun DeskExtrasDrawerCard(
                         checked = acoustics.monoBass.enabled && !bitPerfectBypassed,
                         enabled = !bitPerfectBypassed,
                         onCheckedChange = { onSetMonoBass(acoustics.monoBass.copy(enabled = it)) },
-                        contentDescription = "Toggle Mono-Bass"
+                        contentDescription = "Toggle mono bass"
                     )
                 }
                 if (acoustics.monoBass.enabled && !bitPerfectBypassed) {
@@ -1406,14 +1465,14 @@ private fun DeskExtrasDrawerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("TUBE / TAPE WARMTH", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Tube and tape warmth", style = typo.uiMicro, color = colors.onSurface)
                         Text(
-                            text = if (acoustics.tapeWarmth.enabled && !bitPerfectBypassed) {
-                                "${acoustics.tapeWarmth.mode.label.uppercase()} · ${(acoustics.tapeWarmth.amount * 100f).roundToInt()}% · ${if (acoustics.tapeWarmth.oversample2x) "2× OS" else "1×"}"
-                            } else {
-                                "OFF · LINEAR STAGE"
+                            text = when {
+                                bitPerfectBypassed && acoustics.tapeWarmth.enabled -> "Off while direct USB is on"
+                                acoustics.tapeWarmth.enabled -> "${acoustics.tapeWarmth.mode.label}, ${(acoustics.tapeWarmth.amount * 100f).roundToInt()}%"
+                                else -> "Adds gentle analog warmth"
                             },
-                            style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                            style = typo.monoMicro.copy(fontSize = 11.sp),
                             color = if (acoustics.tapeWarmth.enabled && !bitPerfectBypassed) colors.hotFlame else colors.onSurfaceVariant
                         )
                     }
@@ -1421,7 +1480,7 @@ private fun DeskExtrasDrawerCard(
                         checked = acoustics.tapeWarmth.enabled && !bitPerfectBypassed,
                         enabled = !bitPerfectBypassed,
                         onCheckedChange = { onSetTapeWarmth(acoustics.tapeWarmth.copy(enabled = it)) },
-                        contentDescription = "Toggle Tape or Tube Warmth"
+                        contentDescription = "Toggle tape or tube warmth"
                     )
                 }
                 if (acoustics.tapeWarmth.enabled && !bitPerfectBypassed) {
@@ -1431,13 +1490,13 @@ private fun DeskExtrasDrawerCard(
                     ) {
                         WarmthMode.entries.forEach { mode ->
                             KissaHardwareChip(
-                                label = mode.label.uppercase(),
+                                label = mode.label,
                                 active = acoustics.tapeWarmth.mode == mode,
                                 onClick = { onSetTapeWarmth(acoustics.tapeWarmth.copy(mode = mode)) }
                             )
                         }
                         KissaHardwareChip(
-                            label = if (acoustics.tapeWarmth.oversample2x) "2× OVERSAMPLE ✓" else "1× BASE",
+                            label = if (acoustics.tapeWarmth.oversample2x) "2x oversampling" else "1x",
                             active = acoustics.tapeWarmth.oversample2x,
                             onClick = {
                                 onSetTapeWarmth(acoustics.tapeWarmth.copy(oversample2x = !acoustics.tapeWarmth.oversample2x))
@@ -1455,7 +1514,7 @@ private fun DeskExtrasDrawerCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = "ANALOG BASS BOOST", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    Text(text = "Bass boost", style = typo.uiMicro, color = colors.onSurfaceVariant)
                     Text(
                         text = "${acoustics.bassBoostStrength / 10}%",
                         style = typo.monoBold,
@@ -1478,15 +1537,15 @@ private fun DeskExtrasDrawerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("8D AUTO-ROTATION", style = typo.uiMicro, color = colors.onSurface)
+                        Text("8D rotation", style = typo.uiMicro, color = colors.onSurface)
                         val cycleSec = (1f / acoustics.eightD.rateHz.coerceAtLeast(0.05f))
                         Text(
-                            text = if (acoustics.eightD.enabled && !bitPerfectBypassed) {
-                                String.format(Locale.US, "ORBIT %.1fs · %d%% DEPTH", cycleSec, (acoustics.eightD.depth * 100f).roundToInt())
-                            } else {
-                                "OFF · STATIONARY IMAGE"
+                            text = when {
+                                bitPerfectBypassed && acoustics.eightD.enabled -> "Off while direct USB is on"
+                                acoustics.eightD.enabled -> String.format(Locale.US, "Every %.1fs, %d%% depth", cycleSec, (acoustics.eightD.depth * 100f).roundToInt())
+                                else -> "Moves sound slowly around your headphones"
                             },
-                            style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                            style = typo.monoMicro.copy(fontSize = 11.sp),
                             color = if (acoustics.eightD.enabled && !bitPerfectBypassed) colors.primary else colors.onSurfaceVariant
                         )
                     }
@@ -1494,13 +1553,13 @@ private fun DeskExtrasDrawerCard(
                         checked = acoustics.eightD.enabled && !bitPerfectBypassed,
                         enabled = !bitPerfectBypassed,
                         onCheckedChange = { onSetEightD(acoustics.eightD.copy(enabled = it)) },
-                        contentDescription = "Toggle 8D Auto-Rotation"
+                        contentDescription = "Toggle 8D rotation"
                     )
                 }
                 if (acoustics.eightD.enabled && !bitPerfectBypassed) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("ORBIT SPEED", style = typo.uiMicro, color = colors.onSurfaceVariant)
-                        Text("${"%.2f".format(acoustics.eightD.rateHz)} HZ", style = typo.monoMicro, color = colors.primary)
+                        Text("Sweep speed", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                        Text("${"%.2f".format(acoustics.eightD.rateHz)} Hz", style = typo.monoMicro, color = colors.primary)
                     }
                     KissaCalibratedSlider(
                         fraction = ((acoustics.eightD.rateHz - 0.05f) / 0.75f).coerceIn(0f, 1f),
@@ -1511,7 +1570,7 @@ private fun DeskExtrasDrawerCard(
                         }
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SWEEP DEPTH", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                        Text("Sweep depth", style = typo.uiMicro, color = colors.onSurfaceVariant)
                         Text("${(acoustics.eightD.depth * 100f).roundToInt()}%", style = typo.monoMicro, color = colors.tertiary)
                     }
                     KissaCalibratedSlider(
@@ -1531,14 +1590,14 @@ private fun DeskExtrasDrawerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("VINYL CRACKLE LAYER", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Vinyl crackle", style = typo.uiMicro, color = colors.onSurface)
                         Text(
                             text = when {
-                                bitPerfectBypassed && acoustics.vinylCrackleEnabled -> "BYPASSED · USB BIT-PERFECT"
-                                acoustics.vinylCrackleEnabled -> "SURFACE DUST · ${(acoustics.vinylCrackleVolume * 100f).roundToInt()}%"
-                                else -> "OFF · PURE DIGITAL"
+                                bitPerfectBypassed && acoustics.vinylCrackleEnabled -> "Off while direct USB is on"
+                                acoustics.vinylCrackleEnabled -> "Level ${(acoustics.vinylCrackleVolume * 100f).roundToInt()}%"
+                                else -> "Mixes soft record surface texture"
                             },
-                            style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                            style = typo.monoMicro.copy(fontSize = 11.sp),
                             color = if (acoustics.vinylCrackleEnabled && !bitPerfectBypassed) colors.primary else colors.onSurfaceVariant
                         )
                     }
@@ -1551,7 +1610,7 @@ private fun DeskExtrasDrawerCard(
                                 if (enabled) acoustics.vinylCrackleVolume.coerceAtLeast(0.15f) else acoustics.vinylCrackleVolume
                             )
                         },
-                        contentDescription = "Toggle Vinyl Crackle"
+                        contentDescription = "Toggle vinyl crackle"
                     )
                 }
                 if (acoustics.vinylCrackleEnabled && !bitPerfectBypassed) {
@@ -1565,15 +1624,15 @@ private fun DeskExtrasDrawerCard(
 
                 HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
 
-                // 5) Turntable Motor + Crossfade + ReplayGain & 0..+3 dB Loudness Boost
+                // 5) Speed, Pitch, Crossfade, ReplayGain & Loudness Boost
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "TURNTABLE MOTOR", style = typo.uiMicro, color = colors.onSurface)
+                    Text(text = "Speed and pitch", style = typo.uiMicro, color = colors.onSurface)
                     Text(
-                        text = "${"%.2f".format(acoustics.speedMultiplier)}× · ${"%.2f".format(acoustics.pitchMultiplier)}P",
+                        text = "${"%.2f".format(acoustics.speedMultiplier)}x speed, ${"%.2f".format(acoustics.pitchMultiplier)}x pitch",
                         style = typo.monoBold,
                         color = colors.primary
                     )
@@ -1585,25 +1644,25 @@ private fun DeskExtrasDrawerCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KissaHardwareChip(
-                        label = "33⅓ RPM (1.00×)",
+                        label = "Normal (1.00x)",
                         active = abs(acoustics.speedMultiplier - 1.0f) < 0.02f &&
                             abs(acoustics.pitchMultiplier - 1.0f) < 0.02f,
                         onClick = { onSpeedAndPitchChange(1.0f, 1.0f) }
                     )
                     KissaHardwareChip(
-                        label = "45 RPM (1.35×)",
+                        label = "Fast (1.35x)",
                         active = abs(acoustics.speedMultiplier - 1.35f) < 0.03f,
                         onClick = { onSpeedAndPitchChange(1.35f, 1.15f) }
                     )
                     KissaHardwareChip(
-                        label = "SLOWED (0.85×)",
+                        label = "Slow (0.85x)",
                         active = abs(acoustics.speedMultiplier - 0.85f) < 0.03f,
                         onClick = { onSpeedAndPitchChange(0.85f, 0.90f) }
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(text = "TEMPO SPEED", style = typo.uiMicro, color = colors.onSurfaceVariant)
-                    Text(text = "${"%.2f".format(acoustics.speedMultiplier)}×", style = typo.monoMicro, color = colors.primary)
+                    Text(text = "Speed", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    Text(text = "${"%.2f".format(acoustics.speedMultiplier)}x", style = typo.monoMicro, color = colors.primary)
                 }
                 KissaCalibratedSlider(
                     fraction = ((acoustics.speedMultiplier - 0.75f) / 0.70f).coerceIn(0f, 1f),
@@ -1612,8 +1671,8 @@ private fun DeskExtrasDrawerCard(
                     onFractionChange = { frac -> onSpeedAndPitchChange(0.75f + frac * 0.70f, acoustics.pitchMultiplier) }
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(text = "TONE PITCH", style = typo.uiMicro, color = colors.onSurfaceVariant)
-                    Text(text = "${"%.2f".format(acoustics.pitchMultiplier)}P", style = typo.monoMicro, color = colors.tertiary)
+                    Text(text = "Pitch", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    Text(text = "${"%.2f".format(acoustics.pitchMultiplier)}x", style = typo.monoMicro, color = colors.tertiary)
                 }
                 KissaCalibratedSlider(
                     fraction = ((acoustics.pitchMultiplier - 0.75f) / 0.70f).coerceIn(0f, 1f),
@@ -1629,9 +1688,9 @@ private fun DeskExtrasDrawerCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "TRANSITION / CROSSFADE", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    Text(text = "Crossfade", style = typo.uiMicro, color = colors.onSurfaceVariant)
                     Text(
-                        text = if (crossfadeSeconds == 0) "GAPLESS" else "${crossfadeSeconds}s BLEND",
+                        text = if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s",
                         style = typo.monoMicro,
                         color = colors.primary
                     )
@@ -1642,7 +1701,7 @@ private fun DeskExtrasDrawerCard(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(0 to "GAPLESS", 2 to "2s", 4 to "4s", 6 to "6s").forEach { (sec, label) ->
+                    listOf(0 to "Off", 2 to "2s", 4 to "4s", 6 to "6s").forEach { (sec, label) ->
                         KissaHardwareChip(
                             label = label,
                             active = crossfadeSeconds == sec,
@@ -1658,14 +1717,14 @@ private fun DeskExtrasDrawerCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "REPLAYGAIN LOUDNESS", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    Text(text = "ReplayGain", style = typo.uiMicro, color = colors.onSurfaceVariant)
                     val rgStatusText = when {
                         bitPerfectBypassed && acoustics.replayGainMode != ReplayGainMode.OFF ->
-                            "BYPASSED · USB BIT-PERFECT"
-                        acoustics.replayGainMode == ReplayGainMode.OFF -> "OFF"
+                            "Off while direct USB is on"
+                        acoustics.replayGainMode == ReplayGainMode.OFF -> "Off"
                         acoustics.replayGainAppliedDb != null ->
-                            String.format(Locale.US, "%+.1f dB APPLIED", acoustics.replayGainAppliedDb)
-                        else -> "${acoustics.replayGainMode.label.uppercase()} · NO TAG"
+                            String.format(Locale.US, "%+.1f dB", acoustics.replayGainAppliedDb)
+                        else -> "${acoustics.replayGainMode.label}, no tag"
                     }
                     Text(
                         text = rgStatusText,
@@ -1681,7 +1740,7 @@ private fun DeskExtrasDrawerCard(
                 ) {
                     ReplayGainMode.entries.forEach { mode ->
                         KissaHardwareChip(
-                            label = mode.label.uppercase(),
+                            label = mode.label,
                             active = acoustics.replayGainMode == mode,
                             onClick = { onSelectReplayGainMode(mode) }
                         )
@@ -1692,7 +1751,7 @@ private fun DeskExtrasDrawerCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = "LOUDNESS TRIM BOOST (0..+3 dB)", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                    Text(text = "Loudness boost", style = typo.uiMicro, color = colors.onSurfaceVariant)
                     Text(
                         text = String.format(Locale.US, "+%.1f dB", acoustics.loudnessBoostDb),
                         style = typo.monoBold,
@@ -1727,8 +1786,8 @@ private fun SaveAudioGearDialog(
         containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("SAVE GEAR RIG", style = typo.uiMicro, color = colors.primary)
-                Text("Capture current Acoustics", style = typo.editorialSubhead, color = colors.onSurface)
+                Text("Save audio gear", style = typo.uiMicro, color = colors.primary)
+                Text("Save current sound settings", style = typo.editorialSubhead, color = colors.onSurface)
             }
         },
         text = {
@@ -1767,12 +1826,12 @@ private fun SaveAudioGearDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(gearName, autoApply) }) {
-                Text("SAVE RIG", style = typo.uiMicro, color = colors.primary)
+                Text("Save", style = typo.uiMicro, color = colors.primary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCEL", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Cancel", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
     )
@@ -1794,15 +1853,15 @@ private fun ManageGearProfileDialog(
         containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("AUDIO GEAR PROFILE", style = typo.uiMicro, color = colors.primary)
+                Text("Audio gear profile", style = typo.uiMicro, color = colors.primary)
                 Text(profile.name, style = typo.editorialSubhead, color = colors.onSurface)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Target output: ${profile.outputDeviceType ?: "Any"} · EQ ${profile.presetName}" +
-                        (profile.autoEqName?.let { " + AutoEQ ($it)" } ?: ""),
+                    text = "For ${profile.outputDeviceType ?: "any output"}, EQ ${profile.presetName}" +
+                        (profile.autoEqName?.let { ", AutoEQ $it" } ?: ""),
                     style = typo.body.copy(fontSize = 12.5.sp),
                     color = colors.onSurfaceVariant
                 )
@@ -1832,20 +1891,20 @@ private fun ManageGearProfileDialog(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("DELETE PROFILE", style = typo.uiMicro, color = colors.error)
+                    Text("Delete", style = typo.uiMicro, color = colors.error)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onApply) {
-                Text("APPLY NOW", style = typo.uiMicro, color = colors.primary)
+                Text("Apply", style = typo.uiMicro, color = colors.primary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CLOSE", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Close", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
     )
@@ -2072,7 +2131,235 @@ private fun VerticalChannelFader(
     }
 }
 
-@Preview(showBackground = true, widthDp = 390, heightDp = 960, name = "Acoustics — Console")
+private enum class SimpleSoundPreset(val label: String, val caption: String) {
+    FLAT("Flat", "Original sound"),
+    HEADPHONES("Headphones", "Natural stereo"),
+    VOICE("Voice", "Clear speech")
+}
+
+@Composable
+private fun SoundSimpleCard(
+    acoustics: AcousticsState,
+    bitPerfectBypass: Boolean,
+    isVoiceClarityAutoActive: Boolean,
+    showDirectUsb: Boolean,
+    onSelectFlat: () -> Unit,
+    onSelectHeadphones: () -> Unit,
+    onSelectVoice: () -> Unit,
+    onToggleUsbBitPerfect: (Boolean) -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val activePreset = when {
+        acoustics.voiceClarity.enabled -> SimpleSoundPreset.VOICE
+        acoustics.crossfeed.enabled || acoustics.stage3D.enabled -> SimpleSoundPreset.HEADPHONES
+        !acoustics.eqEnabled &&
+            !acoustics.stage3D.enabled &&
+            !acoustics.tapeWarmth.enabled &&
+            !acoustics.monoBass.enabled &&
+            !acoustics.eightD.enabled &&
+            !acoustics.vinylCrackleEnabled -> SimpleSoundPreset.FLAT
+        else -> null
+    }
+    val statusText = when {
+        bitPerfectBypass -> "Direct USB is on. Sound effects are off."
+        acoustics.voiceClarity.enabled || isVoiceClarityAutoActive -> "Voice preset is active for clear speech."
+        acoustics.crossfeed.enabled || acoustics.stage3D.enabled -> "Headphones preset is active."
+        acoustics.eqEnabled ||
+            acoustics.tapeWarmth.enabled ||
+            acoustics.monoBass.enabled ||
+            acoustics.eightD.enabled ||
+            acoustics.vinylCrackleEnabled -> "Custom sound effects are on."
+        else -> "Playing with Flat sound."
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = statusText,
+            style = typo.body,
+            color = if (bitPerfectBypass || activePreset != SimpleSoundPreset.FLAT) colors.primary else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SimpleSoundPreset.entries.forEach { preset ->
+                val icon = when (preset) {
+                    SimpleSoundPreset.FLAT -> Icons.Rounded.GraphicEq
+                    SimpleSoundPreset.HEADPHONES -> Icons.Rounded.Headphones
+                    SimpleSoundPreset.VOICE -> Icons.Rounded.RecordVoiceOver
+                }
+                SimplePresetTile(
+                    label = preset.label,
+                    caption = preset.caption,
+                    icon = icon,
+                    selected = !bitPerfectBypass && activePreset == preset,
+                    onClick = {
+                        when (preset) {
+                            SimpleSoundPreset.FLAT -> onSelectFlat()
+                            SimpleSoundPreset.HEADPHONES -> onSelectHeadphones()
+                            SimpleSoundPreset.VOICE -> onSelectVoice()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        if (showDirectUsb) {
+            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("Direct USB", style = typo.uiLabel, color = colors.onSurface)
+                    val usbStatus = when {
+                        acoustics.usbBitPerfectActive -> "Direct USB is on. Sound effects are off."
+                        acoustics.usbBitPerfectRequested -> "Waiting for your USB DAC"
+                        else -> "Send audio straight to your USB DAC"
+                    }
+                    Text(
+                        text = usbStatus,
+                        style = typo.body.copy(fontSize = 12.sp),
+                        color = if (acoustics.usbBitPerfectActive) colors.primary else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                KissaBakeliteSwitch(
+                    checked = acoustics.usbBitPerfectActive || acoustics.usbBitPerfectRequested,
+                    onCheckedChange = onToggleUsbBitPerfect,
+                    contentDescription = "Toggle direct USB"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimplePresetTile(
+    label: String,
+    caption: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val bg = if (selected) colors.primaryContainer else colors.surfaceContainer
+    val borderColor = if (selected) colors.primary.copy(alpha = 0.65f) else colors.outlineVariant.copy(alpha = 0.45f)
+    val fg = if (selected) colors.primary else colors.onSurface
+
+    Column(
+        modifier = modifier
+            .kissaTactilePress(pressedScale = 0.96f, enableHaptic = true)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = typo.uiLabel,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = caption,
+            style = typo.body.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+            color = if (selected) fg.copy(alpha = 0.85f) else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SoundAdvancedToggleRow(
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val haptic = LocalHapticFeedback.current
+    val chevronRot by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+        label = "soundAdvancedChevron"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (expanded) "Hide advanced sound settings" else "Show advanced sound settings"
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggle()
+            }
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Advanced", style = typo.uiLabel, color = colors.onSurface)
+            Text(
+                text = "Equaliser, effects and audio details",
+                style = typo.body.copy(fontSize = 12.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = chevronRot }
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 960, name = "Sound")
 @Composable
 private fun AcousticsFadersPreview() {
     KissaTheme(surfaceMode = SurfaceMode.DAYLIGHT_STONE) {
@@ -2080,10 +2367,10 @@ private fun AcousticsFadersPreview() {
             AcousticsScreen(
                 acoustics = AcousticsState(
                     eqAvailable = true,
-                    sampleRateLabel = "FLAC · 24-BIT · 96 KHZ",
+                    sampleRateLabel = "FLAC, 24-bit, 96 kHz",
                     limiterGrDb = 2.4f
                 ),
-                presets = listOf("Kissa Warm Tube", "Flat Studio", "Late Night", "Vinyl Presence"),
+                presets = listOf("Warm tube", "Flat studio", "Late night", "Vinyl crackle"),
                 onToggleEq = {},
                 onBandLevelChange = { _, _ -> },
                 onApplyPreset = {},

@@ -15,10 +15,10 @@ data class NetworkPolicyDecision(
 object DownloadNetworkPolicy {
 
     const val WIFI_ONLY_BLOCK_MESSAGE =
-        "Wi-Fi-only downloads is ON — connect to Wi-Fi or turn it off in Settings -> Downloads"
+        "Connect to Wi-Fi to download, or allow mobile data in Settings."
 
     const val OFFLINE_BLOCK_MESSAGE =
-        "No internet connection — connect to download for offline use"
+        "No internet connection. Connect to download offline."
 
     fun evaluate(
         wifiOnly: Boolean,

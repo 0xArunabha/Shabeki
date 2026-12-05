@@ -62,14 +62,14 @@ internal data class LiteraryTopic(
 )
 
 internal val DOSTOY_TOPICS = listOf(
-    LiteraryTopic("Mindset & Wealth", "psychology money naval atomic habits", "MODERN ESSENTIALS", Color(0xFF2E544C), DostoyCatalogFilter.MODERN),
-    LiteraryTopic("Habits & Power", "think like a monk deep work 48 laws", "CONTEMPORARY", Color(0xFF5A4538), DostoyCatalogFilter.MODERN),
-    LiteraryTopic("Fyodor Dostoevsky", "Dostoevsky", "RUSSIAN PROSE", Color(0xFF234D66)),
-    LiteraryTopic("Philosophy & Stoicism", "Marcus Aurelius Seneca", "PHILOSOPHY", Color(0xFF4F5D4E)),
-    LiteraryTopic("Mystery & Gothic", "Sherlock Holmes Poe", "DETECTIVE", Color(0xFF5D4648)),
-    LiteraryTopic("Short Stories", "Chekhov Maupassant stories", "ANTHOLOGY", Color(0xFF6B5842)),
-    LiteraryTopic("World Poetry", "Tagore poetry verse", "VERSE", Color(0xFF514B66)),
-    LiteraryTopic("Speculative & Sci-Fi", "H.G. Wells Mary Shelley", "CLASSIC SCI-FI", Color(0xFF3E5E63))
+    LiteraryTopic("Mindset & Wealth", "psychology money naval atomic habits", "Essentials", Color(0xFF2E544C), DostoyCatalogFilter.MODERN),
+    LiteraryTopic("Habits & Power", "think like a monk deep work 48 laws", "Contemporary", Color(0xFF5A4538), DostoyCatalogFilter.MODERN),
+    LiteraryTopic("Fyodor Dostoevsky", "Dostoevsky", "Russian prose", Color(0xFF234D66)),
+    LiteraryTopic("Philosophy & Stoicism", "Marcus Aurelius Seneca", "Philosophy", Color(0xFF4F5D4E)),
+    LiteraryTopic("Mystery & Gothic", "Sherlock Holmes Poe", "Detective", Color(0xFF5D4648)),
+    LiteraryTopic("Short Stories", "Chekhov Maupassant stories", "Anthology", Color(0xFF6B5842)),
+    LiteraryTopic("World Poetry", "Tagore poetry verse", "Poetry", Color(0xFF514B66)),
+    LiteraryTopic("Speculative & Sci-Fi", "H.G. Wells Mary Shelley", "Classic sci-fi", Color(0xFF3E5E63))
 )
 
 

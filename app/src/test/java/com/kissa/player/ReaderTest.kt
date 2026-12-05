@@ -449,7 +449,7 @@ class ReaderTest {
             )
         )
         assertEquals(
-            "FINISHED",
+            "Finished",
             estimateBookTimeLeftLabel(
                 ebook,
                 BookProgress(bookId = "eb1", progressFraction = 0.5f, isFinished = true, totalWords = 9000),
@@ -473,7 +473,7 @@ class ReaderTest {
             estimateBookTimeLeftLabel(audiobook, BookProgress(bookId = "ab1", progressFraction = 0.99f))
         )
         assertEquals(
-            "FINISHED",
+            "Finished",
             estimateBookTimeLeftLabel(audiobook, BookProgress(bookId = "ab1", progressFraction = 0.995f))
         )
     }
@@ -508,18 +508,18 @@ class ReaderTest {
         assertEquals(null, inferLocalBookFormat("image.png", mimeType = "image/png", headBytes = byteArrayOf(0x89.toByte(), 0x50)))
         assertEquals(null, inferLocalBookFormat("unknown.bin", mimeType = "application/octet-stream", headBytes = byteArrayOf(0x00, 0x01, 0x02, 0x03)))
 
-        assertEquals("Unsupported file — pick .epub or .txt", formatBatchImportSummary(emptyList(), 2))
-        assertEquals("Imported 'Gora'", formatBatchImportSummary(listOf("Gora"), 0))
+        assertEquals("Pick an EPUB or TXT file.", formatBatchImportSummary(emptyList(), 2))
+        assertEquals("Saved 'Gora'", formatBatchImportSummary(listOf("Gora"), 0))
         assertEquals(
-            "Imported 'Gora' · 1 unsupported skipped",
+            "Saved 'Gora'. 1 unsupported skipped.",
             formatBatchImportSummary(listOf("Gora"), 1)
         )
         assertEquals(
-            "Imported 3 books to Shelf",
+            "Saved 3 books",
             formatBatchImportSummary(listOf("Book 1", "Book 2", "Book 3"), 0)
         )
         assertEquals(
-            "Imported 2 books to Shelf · 1 unsupported skipped",
+            "Saved 2 books. 1 unsupported skipped.",
             formatBatchImportSummary(listOf("Book 1", "Book 2"), 1)
         )
     }

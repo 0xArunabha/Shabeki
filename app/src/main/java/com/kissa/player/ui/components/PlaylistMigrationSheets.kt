@@ -26,10 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -206,7 +206,7 @@ fun PlaylistImportSheet(
                                         if (clip.isNotEmpty()) linkInput = clip
                                     }) {
                                         Icon(
-                                            imageVector = Icons.Outlined.ContentPaste,
+                                            imageVector = Icons.Rounded.ContentPaste,
                                             contentDescription = "Paste",
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -249,7 +249,7 @@ fun PlaylistImportSheet(
                                     .fillMaxWidth()
                                     .height(46.dp)
                             ) {
-                                Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Choose file", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                             }
@@ -344,7 +344,7 @@ fun PlaylistImportSheet(
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
-                            text = "Reading ${state.sourceLabel}...",
+                            text = "Reading ${state.sourceLabel}…",
                             style = typo.bodyMedium,
                             color = colors.onSurface
                         )
@@ -376,7 +376,7 @@ fun PlaylistImportSheet(
                                 text = if (previewCount == 1) {
                                     "${state.totalCount} songs"
                                 } else {
-                                    "$previewCount playlists · ${state.totalCount} songs"
+                                    "$previewCount playlists, ${state.totalCount} songs"
                                 },
                                 style = typo.monoMicro,
                                 color = colors.onSurfaceVariant
@@ -396,10 +396,10 @@ fun PlaylistImportSheet(
                         val first = state.previewPlaylists.firstOrNull()
                         if (first != null) {
                             val samples = if (first.alreadyResolvedTracks.isNotEmpty()) {
-                                first.alreadyResolvedTracks.take(5).map { "${it.title} · ${it.artist}" }
+                                first.alreadyResolvedTracks.take(5).map { "${it.title}, ${it.artist}" }
                             } else {
                                 first.candidates.take(5).map {
-                                    if (it.artist.isNotBlank()) "${it.title} · ${it.artist}" else it.title
+                                    if (it.artist.isNotBlank()) "${it.title}, ${it.artist}" else it.title
                                 }
                             }
                             samples.forEachIndexed { idx, line ->
@@ -479,7 +479,7 @@ fun PlaylistImportSheet(
                                 .clip(RoundedCornerShape(99.dp))
                         )
                         Text(
-                            text = "Device: ${state.matchedLocalCount} · YouTube Music: ${state.matchedOnlineCount}",
+                            text = "On phone: ${state.matchedLocalCount}, YouTube Music: ${state.matchedOnlineCount}",
                             style = typo.monoMicro,
                             color = colors.onSurfaceVariant
                         )
@@ -526,7 +526,7 @@ fun PlaylistImportSheet(
                             )
                         }
                         Text(
-                            text = "Device: ${state.matchedLocalCount} · YouTube Music: ${state.matchedOnlineCount}",
+                            text = "On phone: ${state.matchedLocalCount}, YouTube Music: ${state.matchedOnlineCount}",
                             style = typo.monoMicro,
                             color = colors.onSurfaceVariant
                         )
@@ -563,7 +563,7 @@ fun PlaylistImportSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = colors.primary, modifier = Modifier.size(13.dp))
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = colors.primary, modifier = Modifier.size(13.dp))
                                         Text(
                                             text = if (copiedUnmatched) "Copied" else "Copy list",
                                             style = typo.monoMicro,
@@ -750,7 +750,7 @@ fun ManageImportsSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${MigrationSource.labelFor(latest.platform)} · ${latest.playlistIds.size} ${if (latest.playlistIds.size == 1) "playlist" else "playlists"}",
+                                text = "${MigrationSource.labelFor(latest.platform)}, ${latest.playlistIds.size} ${if (latest.playlistIds.size == 1) "playlist" else "playlists"}",
                                 style = typo.monoMicro,
                                 color = colors.onSurfaceVariant
                             )
@@ -815,7 +815,7 @@ fun ManageImportsSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${MigrationSource.labelFor(pl.sourcePlatform)} · ${pl.tracks.size} ${if (pl.tracks.size == 1) "song" else "songs"}",
+                                        text = "${MigrationSource.labelFor(pl.sourcePlatform)}, ${pl.tracks.size} ${if (pl.tracks.size == 1) "song" else "songs"}",
                                         style = typo.monoMicro,
                                         color = colors.onSurfaceVariant
                                     )
@@ -866,7 +866,7 @@ fun ManageImportsSheet(
                                 color = colors.onSurface
                             )
                             TextButton(onClick = { pendingDeleteConfirm = code to label }) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Remove", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.error)
                             }

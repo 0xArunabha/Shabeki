@@ -196,18 +196,18 @@ fun Stage3DRadarPanel(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "3D BINAURAL SOUNDSTAGE",
+                    text = "3D soundstage",
                     style = typo.uiLabel,
                     color = colors.onSurface
                 )
                 val statusText = when {
-                    bitPerfectBypassed -> "BYPASSED · USB BIT-PERFECT"
+                    bitPerfectBypassed -> "Off while direct USB is on"
                     stage3D.isActive -> {
                         val az = shownAzimuth.roundToInt()
                         val el = stage3D.elevationDeg.roundToInt()
-                        "${stage3D.preset.label.uppercase()} · AZ ${if (az >= 0) "+" else ""}$az° · EL ${if (el >= 0) "+" else ""}$el°"
+                        "${stage3D.preset.label}, ${if (az >= 0) "+" else ""}$az° azimuth, ${if (el >= 0) "+" else ""}$el° height"
                     }
-                    else -> "OFF · STEREO DIRECT"
+                    else -> "Off"
                 }
                 Text(
                     text = statusText,
@@ -221,7 +221,7 @@ fun Stage3DRadarPanel(
                 checked = stage3D.isActive && !bitPerfectBypassed,
                 enabled = !bitPerfectBypassed,
                 onCheckedChange = onToggleEnabled,
-                contentDescription = "Toggle 3D Binaural Soundstage"
+                contentDescription = "Toggle 3D soundstage"
             )
         }
 
@@ -239,7 +239,7 @@ fun Stage3DRadarPanel(
                     stage3D.isActive && stage3D.preset == preset
                 }
                 KissaHardwareChip(
-                    label = preset.label.uppercase(),
+                    label = preset.label,
                     active = isSelected,
                     enabled = !bitPerfectBypassed,
                     onClick = { onSelectPreset(preset) }
@@ -669,13 +669,13 @@ fun Stage3DRadarPanel(
 
                 // Cardinal Legend Micro Labels
                 Text(
-                    text = "FRONT",
+                    text = "Front",
                     style = typo.monoMicro.copy(fontSize = 10.sp),
                     color = colors.primary,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp)
                 )
                 Text(
-                    text = "REAR",
+                    text = "Rear",
                     style = typo.monoMicro.copy(fontSize = 10.sp),
                     color = colors.outline,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
@@ -707,12 +707,12 @@ fun Stage3DRadarPanel(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "WIDTH ${(animatedWidth * 100f).roundToInt()}% · DEPTH ${(shownDepth * 100f).roundToInt()}%",
+                    text = "Width ${(animatedWidth * 100f).roundToInt()}%, depth ${(shownDepth * 100f).roundToInt()}%",
                     style = typo.monoBold.copy(fontSize = 11.sp),
                     color = if (controlsEnabled) colors.onSurface else colors.outline
                 )
                 Text(
-                    text = "DRAG DISH TO POSITION · DOUBLE-TAP CENTER",
+                    text = "Drag to position. Double-tap to centre.",
                     style = typo.monoMicro.copy(fontSize = 10.sp),
                     color = colors.onSurfaceVariant
                 )
@@ -746,9 +746,9 @@ fun Stage3DRadarPanel(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("ROOM WALL ACOUSTICS", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Wall acoustics", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(
-                    text = stage3D.wallMaterial.label.uppercase(),
+                    text = stage3D.wallMaterial.label,
                     style = typo.monoBold,
                     color = if (controlsEnabled) colors.primary else colors.outline
                 )
@@ -764,7 +764,7 @@ fun Stage3DRadarPanel(
 
         // Calibrated Parameter Sliders
         StageSliderRow(
-            label = "STAGE WIDTH",
+            label = "Width",
             valueText = "${(stage3D.width * 100f).roundToInt()}%",
             fraction = (stage3D.width / 1.8f).coerceIn(0f, 1f),
             enabled = controlsEnabled,
@@ -774,7 +774,7 @@ fun Stage3DRadarPanel(
             }
         )
         StageSliderRow(
-            label = "STAGE DEPTH",
+            label = "Depth",
             valueText = "${(stage3D.depth * 100f).roundToInt()}%",
             fraction = stage3D.depth.coerceIn(0f, 1f),
             enabled = controlsEnabled,
@@ -784,7 +784,7 @@ fun Stage3DRadarPanel(
             }
         )
         StageSliderRow(
-            label = "ELEVATION ANGLE",
+            label = "Elevation",
             valueText = "${if (stage3D.elevationDeg >= 0f) "+" else ""}${stage3D.elevationDeg.roundToInt()}°",
             fraction = ((stage3D.elevationDeg + 45f) / 135f).coerceIn(0f, 1f),
             enabled = controlsEnabled,
@@ -795,7 +795,7 @@ fun Stage3DRadarPanel(
             }
         )
         StageSliderRow(
-            label = "ROOM SIZE",
+            label = "Room size",
             valueText = "${"%.2f".format(stage3D.roomSize)}×",
             fraction = ((stage3D.roomSize - 0.1f) / 1.9f).coerceIn(0f, 1f),
             enabled = controlsEnabled,
@@ -805,7 +805,7 @@ fun Stage3DRadarPanel(
             }
         )
         StageSliderRow(
-            label = "ROOM REFLECTIONS",
+            label = "Reflections",
             valueText = "${(stage3D.roomAmount * 100f).roundToInt()}%",
             fraction = stage3D.roomAmount.coerceIn(0f, 1f),
             enabled = controlsEnabled,
@@ -826,16 +826,16 @@ fun Stage3DRadarPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("SPEAKER-SAFE MODE", style = typo.uiMicro, color = colors.onSurface)
+                Text("Speaker mode", style = typo.uiMicro, color = colors.onSurface)
                 Text(
-                    text = "Gentle cross-binaural blend for stereo speakers",
+                    text = "Softens the effect for stereo speakers",
                     style = typo.body.copy(fontSize = 11.5.sp),
                     color = colors.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(8.dp))
             KissaHardwareChip(
-                label = if (stage3D.speakerSafe) "SAFE ON ✓" else "HEADPHONE",
+                label = if (stage3D.speakerSafe) "Speakers" else "Headphones",
                 active = stage3D.speakerSafe,
                 enabled = controlsEnabled,
                 onClick = {
@@ -952,7 +952,7 @@ private fun WallMaterialSegmentedSwitch(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = material.label.uppercase(),
+                        text = material.label,
                         style = typo.uiMicro.copy(
                             fontSize = 11.5.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium

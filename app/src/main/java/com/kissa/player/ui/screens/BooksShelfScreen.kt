@@ -22,7 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -100,7 +100,7 @@ internal fun DostoyShelfScreen(
                     color = colors.onSurface
                 )
                 Text(
-                    text = "Offline books & reading progress",
+                    text = "Downloads and reading progress",
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
@@ -116,7 +116,7 @@ internal fun DostoyShelfScreen(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.FileOpen,
+                    imageVector = Icons.Rounded.FileOpen,
                     contentDescription = null,
                     tint = colors.onPrimary,
                     modifier = Modifier.size(16.dp)
@@ -201,7 +201,7 @@ internal fun DostoyShelfScreen(
                     containerColor = colors.surfaceContainerLow
                 ) {
                     Text(
-                        text = "SORT SHELF BY",
+                        text = "Sort by",
                         style = typo.uiMicro,
                         color = colors.outline,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
@@ -250,12 +250,12 @@ internal fun DostoyShelfScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Your shelf is empty",
+                            text = "Nothing saved yet",
                             style = typo.editorialSubhead,
                             color = colors.onSurface
                         )
                         Text(
-                            text = "Bookmark classic audiobooks and EPUB editions from Internet Archive, or import a local .epub / .txt file.",
+                            text = "Save books from Search or add an EPUB or TXT file.",
                             style = typo.body,
                             color = colors.onSurfaceVariant
                         )
@@ -267,7 +267,7 @@ internal fun DostoyShelfScreen(
                                     .clickable(onClick = onBrowseCatalog)
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text("OPEN CATALOG", style = typo.uiMicro, color = colors.onPrimary)
+                                Text("Browse books", style = typo.uiMicro, color = colors.onPrimary)
                             }
                             Box(
                                 modifier = Modifier
@@ -276,7 +276,7 @@ internal fun DostoyShelfScreen(
                                     .clickable(onClick = onImportLocalBook)
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text("IMPORT FILE", style = typo.uiMicro, color = colors.onSurface)
+                                Text("Add file", style = typo.uiMicro, color = colors.onSurface)
                             }
                         }
                     }
@@ -298,7 +298,7 @@ internal fun DostoyShelfScreen(
                 if (savedBooks.size <= 3) {
                     item(key = "shelf_import_tip") {
                         Text(
-                            text = "Tip: Open any .epub or .txt from Files, WhatsApp, or Chrome using Open with Shabeki.",
+                            text = "Tip: Open any EPUB or TXT from Files with Shabeki.",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant,
                             modifier = Modifier

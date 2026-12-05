@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -94,9 +94,9 @@ internal fun SettingsSourcesBody(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("OPDS BOOK CATALOGS", style = typo.uiMicro, color = colors.onSurface)
+                Text("Book catalogs", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                 Text(
-                    text = "Connect open OPDS 1.2 / 2.0 book feeds (such as Standard Ebooks or your own Calibre library).",
+                    text = "Add open OPDS book feeds, like Standard Ebooks or Calibre.",
                     style = typo.body.copy(fontSize = 12.sp),
                     color = colors.onSurfaceVariant
                 )
@@ -137,8 +137,8 @@ internal fun SettingsSourcesBody(
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = if (feed.enabled) "ON" else "OFF",
-                                style = typo.uiMicro,
+                                text = if (feed.enabled) "On" else "Off",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                 color = if (feed.enabled) colors.onPrimary else colors.onSurfaceVariant
                             )
                         }
@@ -153,7 +153,7 @@ internal fun SettingsSourcesBody(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Remove ${feed.title}",
                                     tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -164,11 +164,11 @@ internal fun SettingsSourcesBody(
                 }
 
                 KissaLedgerDivider()
-                Text("ADD CUSTOM OPDS FEED", style = typo.uiMicro, color = colors.outline)
+                Text("Add catalog", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.outline)
                 SettingsFieldBox(
                     value = feedTitle,
                     onValueChange = { feedTitle = it },
-                    placeholder = "Catalog Name (e.g. Standard Ebooks)"
+                    placeholder = "Catalog name"
                 )
                 SettingsFieldBox(
                     value = feedUrl,
@@ -191,7 +191,7 @@ internal fun SettingsSourcesBody(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("ADD OPDS CATALOG", style = typo.uiMicro, color = colors.onPrimary)
+                    Text("Add catalog", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                 }
             }
         }
@@ -212,9 +212,9 @@ internal fun SettingsSourcesBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("NAVIDROME / SUBSONIC SERVER", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Navidrome or Subsonic server", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                         Text(
-                            text = "Stream and download from your own personal music library.",
+                            text = "Play songs from your own music library.",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
                         )
@@ -235,8 +235,8 @@ internal fun SettingsSourcesBody(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (ndEnabled) "ENABLED" else "OFF",
-                            style = typo.uiMicro,
+                            text = if (ndEnabled) "On" else "Off",
+                            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = if (ndEnabled) colors.onPrimary else colors.onSurfaceVariant
                         )
                     }
@@ -245,7 +245,7 @@ internal fun SettingsSourcesBody(
                 SettingsFieldBox(
                     value = ndUrl,
                     onValueChange = { ndUrl = it },
-                    placeholder = "Server URL (e.g. http://192.168.1.50:4533 or https://music.host)"
+                    placeholder = "Server URL"
                 )
                 SettingsFieldBox(
                     value = ndUser,
@@ -259,7 +259,7 @@ internal fun SettingsSourcesBody(
                     isPassword = true
                 )
                 Text(
-                    text = "Server password stays on this device only (excluded from cloud backup).",
+                    text = "Your password stays on this phone.",
                     style = typo.body.copy(fontSize = 12.sp),
                     color = colors.onSurfaceVariant
                 )
@@ -286,7 +286,7 @@ internal fun SettingsSourcesBody(
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text("SAVE", style = typo.uiMicro, color = colors.onPrimary)
+                        Text("Save", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                     }
                     Row(
                         modifier = Modifier
@@ -300,7 +300,7 @@ internal fun SettingsSourcesBody(
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text("TEST CONNECTION", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Test connection", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     }
                 }
             }
@@ -322,9 +322,9 @@ internal fun SettingsSourcesBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("SCROBBLING · OPTIONAL", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Scrobbling", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                         Text(
-                            text = "Send played music tracks to ListenBrainz or Last.fm (off by default).",
+                            text = "Send played songs to ListenBrainz or Last.fm.",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
                         )
@@ -344,8 +344,8 @@ internal fun SettingsSourcesBody(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (scEnabled) "ON" else "OFF",
-                            style = typo.uiMicro,
+                            text = if (scEnabled) "On" else "Off",
+                            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = if (scEnabled) colors.onPrimary else colors.onSurfaceVariant
                         )
                     }
@@ -354,28 +354,28 @@ internal fun SettingsSourcesBody(
                 SettingsFieldBox(
                     value = lbToken,
                     onValueChange = { lbToken = it },
-                    placeholder = "ListenBrainz User Token (optional)",
+                    placeholder = "ListenBrainz token",
                     isPassword = true
                 )
                 SettingsFieldBox(
                     value = lfmKey,
                     onValueChange = { lfmKey = it },
-                    placeholder = "Last.fm API Key (optional)"
+                    placeholder = "Last.fm API key"
                 )
                 SettingsFieldBox(
                     value = lfmSecret,
                     onValueChange = { lfmSecret = it },
-                    placeholder = "Last.fm Shared Secret (optional)",
+                    placeholder = "Last.fm secret",
                     isPassword = true
                 )
                 SettingsFieldBox(
                     value = lfmSk,
                     onValueChange = { lfmSk = it },
-                    placeholder = "Last.fm Session Key (optional)",
+                    placeholder = "Last.fm session key",
                     isPassword = true
                 )
                 Text(
-                    text = "Tokens and API secrets stay on this device only (excluded from cloud backup).",
+                    text = "Your keys stay on this phone.",
                     style = typo.body.copy(fontSize = 12.sp),
                     color = colors.onSurfaceVariant
                 )
@@ -401,7 +401,7 @@ internal fun SettingsSourcesBody(
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text("SAVE", style = typo.uiMicro, color = colors.onPrimary)
+                        Text("Save", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                     }
                     Row(
                         modifier = Modifier
@@ -415,7 +415,7 @@ internal fun SettingsSourcesBody(
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text("TEST", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Test", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     }
                     if (pendingScrobbleCount > 0) {
                         Row(
@@ -428,7 +428,7 @@ internal fun SettingsSourcesBody(
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Text("SEND ($pendingScrobbleCount)", style = typo.uiMicro, color = colors.onPrimary)
+                            Text("Send ($pendingScrobbleCount)", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                         }
                     }
                 }

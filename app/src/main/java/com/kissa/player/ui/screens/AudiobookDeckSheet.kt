@@ -35,9 +35,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Replay
@@ -239,9 +239,9 @@ fun AudiobookDeckSheet(
                         }
                         Text(
                             text = if (book.chapters.isNotEmpty()) {
-                                "CH. ${currentChapterIdx + 1} OF ${book.chapters.size}"
+                                "Chapter ${currentChapterIdx + 1} of ${book.chapters.size}"
                             } else {
-                                "AUDIOBOOK"
+                                "Audiobook"
                             },
                             style = if (book.chapters.isNotEmpty()) typo.monoBold else typo.uiMicro,
                             color = colors.primary
@@ -361,7 +361,7 @@ fun AudiobookDeckSheet(
                     onSeekToMs = onSeekToMs,
                     positionMsFlow = if (isThisAudiobookLoaded) positionMsFlow else null,
                     isLiveStream = false,
-                    progressLabel = "CHAPTER"
+                    progressLabel = "Chapter"
                 )
             }
 
@@ -494,7 +494,7 @@ fun AudiobookDeckSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("SPEED", style = typo.uiMicro, color = colors.outline)
+                        Text("Speed", style = typo.uiMicro, color = colors.outline)
                         Text("${audiobookSpeed}×", style = typo.monoBold, color = colors.primary)
                     }
                     Row(
@@ -539,12 +539,12 @@ fun AudiobookDeckSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("SLEEP TIMER", style = typo.uiMicro, color = colors.outline)
+                        Text("Sleep timer", style = typo.uiMicro, color = colors.outline)
                         val timerStatus = when {
                             sleepRemainingSec != null && sleepRemainingSec > 0 ->
                                 "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
-                            sleepTimerOption == SleepTimerOption.END_OF_TRACK -> "CHAPTER END"
-                            else -> sleepTimerOption.label.uppercase()
+                            sleepTimerOption == SleepTimerOption.END_OF_TRACK -> "Chapter end"
+                            else -> sleepTimerOption.label
                         }
                         Text(timerStatus, style = typo.monoMicro, color = colors.primary)
                     }
@@ -556,7 +556,7 @@ fun AudiobookDeckSheet(
                     ) {
                         SleepTimerOption.entries.forEach { opt ->
                             val selected = opt == sleepTimerOption
-                            val label = if (opt == SleepTimerOption.END_OF_TRACK) "CH. END" else opt.label.uppercase()
+                            val label = if (opt == SleepTimerOption.END_OF_TRACK) "Ch. end" else opt.label
                             val chipBg by animateColorAsState(
                                 targetValue = if (selected) colors.primary else colors.surfaceContainer,
                                 animationSpec = tween(180),
@@ -592,27 +592,27 @@ fun AudiobookDeckSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("VOICE CLARITY · 2.8 KHZ", style = typo.uiMicro, color = colors.outline)
+                            Text("Voice clarity", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.outline)
                             Text(
                                 text = when {
-                                    isVoiceClarityAutoActive && !voiceClarityConfig.enabled -> "AUTO ACTIVE · SPEECH PRESENCE"
-                                    voiceClarityConfig.enabled -> "ENGAGED · CRISP DIALOGUE"
-                                    else -> "OFF · NATURAL TONE"
+                                    isVoiceClarityAutoActive && !voiceClarityConfig.enabled -> "On for this audiobook"
+                                    voiceClarityConfig.enabled -> "On"
+                                    else -> "Off"
                                 },
-                                style = typo.monoMicro.copy(fontSize = 11.sp),
+                                style = typo.body.copy(fontSize = 11.5.sp),
                                 color = if (voiceClarityConfig.enabled || isVoiceClarityAutoActive) colors.primary else colors.onSurfaceVariant
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val clarityActive = voiceClarityConfig.enabled || isVoiceClarityAutoActive
                             KissaHardwareChip(
-                                label = if (isVoiceClarityAutoActive && !voiceClarityConfig.enabled) "AUTO ✓" else if (clarityActive) "ON ✓" else "OFF",
+                                label = if (isVoiceClarityAutoActive && !voiceClarityConfig.enabled) "Auto" else if (clarityActive) "On" else "Off",
                                 active = clarityActive,
                                 onClick = onToggleVoiceClarity
                             )
                             if (onOpenAcoustics != null) {
                                 KissaHardwareChip(
-                                    label = "DESK",
+                                    label = "Sound",
                                     active = false,
                                     onClick = onOpenAcoustics
                                 )
@@ -625,7 +625,7 @@ fun AudiobookDeckSheet(
             if (bookmarks.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("TIMESTAMP BOOKMARKS", style = typo.uiMicro, color = colors.primary)
+                        Text("Bookmarks", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                         bookmarks.forEach { bm ->
                             Row(
                                 modifier = Modifier
@@ -638,7 +638,7 @@ fun AudiobookDeckSheet(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "CH. ${bm.chapterIndex + 1} · ${bm.excerpt}",
+                                        text = "Ch. ${bm.chapterIndex + 1}, ${bm.excerpt}",
                                         style = typo.monoMicro,
                                         color = colors.primary
                                     )
@@ -651,7 +651,7 @@ fun AudiobookDeckSheet(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Remove bookmark",
                                     tint = colors.outline,
                                     modifier = Modifier
@@ -759,7 +759,7 @@ private fun AudiobookHeaderBookmarkButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (matchingBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+            imageVector = if (matchingBookmark != null) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
             contentDescription = "Bookmark timestamp",
             tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
             modifier = Modifier.size(19.dp)

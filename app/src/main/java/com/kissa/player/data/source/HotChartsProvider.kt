@@ -270,7 +270,7 @@ class HotChartsProvider(
         val bucket = tracksCache["hires_$chipId"] ?: return null
         return HotShelf(
             key = "hot_hires",
-            title = "Hot Hi-Res & concerts",
+            title = "Hi-res concerts",
             sourceLine = bucket.sourceLine,
             items = bucket.tracks.toRanked()
         )
@@ -280,7 +280,7 @@ class HotChartsProvider(
         val bucket = booksCache["ebooks_$chipId"] ?: return null
         return HotShelf(
             key = "hot_ebooks",
-            title = "Open-Source Classics",
+            title = "Free classics",
             sourceLine = bucket.sourceLine,
             items = bucket.books.toRanked()
         )
@@ -290,7 +290,7 @@ class HotChartsProvider(
         val bucket = booksCache["audiobooks_$chipId"] ?: return null
         return HotShelf(
             key = "hot_audiobooks",
-            title = "Spoken Word Audiobooks",
+            title = "Audiobooks",
             sourceLine = bucket.sourceLine,
             items = bucket.books.toRanked()
         )
@@ -321,7 +321,7 @@ class HotChartsProvider(
             Triple(
                 ytmHits,
                 "Picked in ${chipInterest.label}",
-                "Popular ${chipInterest.label} picks · via YouTube Music"
+                "YouTube Music"
             )
         } else if (pickedMusic.isNotEmpty()) {
             coroutineScope {
@@ -335,12 +335,12 @@ class HotChartsProvider(
                 val perGenreLists = perGenreDeferred.map { it.await() }
                 val interleaved = interleaveTracks(perGenreLists, limit = 16)
                 if (interleaved.isNotEmpty()) {
-                    val tasteSummary = pickedMusic.take(3).joinToString(" · ") { it.label } +
+                    val tasteSummary = pickedMusic.take(3).joinToString(", ") { it.label } +
                         if (pickedMusic.size > 3) " +${pickedMusic.size - 3}" else ""
                     Triple(
                         interleaved,
                         "For your taste",
-                        "Tuned to $tasteSummary · via YouTube Music"
+                        "YouTube Music ($tasteSummary)"
                     )
                 } else {
                     fetchDefaultMainstreamFallback(tastes)
@@ -380,10 +380,10 @@ class HotChartsProvider(
                 "${it.title.lowercase(Locale.ROOT)}|${it.artist.lowercase(Locale.ROOT)}"
             }.take(16)
             val label = when {
-                india.isNotEmpty() && lb.isNotEmpty() -> "Most played this week · ListenBrainz & India charts"
-                lb.isNotEmpty() -> "Most played this week · via ListenBrainz"
-                india.isNotEmpty() -> "India Top Songs · via Apple Music chart"
-                else -> "Most played this week · via ListenBrainz"
+                india.isNotEmpty() && lb.isNotEmpty() -> "ListenBrainz and India charts"
+                lb.isNotEmpty() -> "ListenBrainz"
+                india.isNotEmpty() -> "Apple Music India"
+                else -> "ListenBrainz"
             }
             Triple(merged, "Hot right now", label)
         }
@@ -409,7 +409,7 @@ class HotChartsProvider(
                                 id = spec.id,
                                 regionCode = spec.regionCode,
                                 title = spec.title,
-                                subtitle = "${tracks.size} songs · ${spec.cadenceLabel}",
+                                subtitle = "${tracks.size} songs, ${spec.cadenceLabel}",
                                 sourceLine = spec.sourceLine,
                                 tracks = tracks.take(50),
                                 accentHex = spec.accentHex,
@@ -500,8 +500,8 @@ class HotChartsProvider(
             id = "top50_world",
             regionCode = "WORLD",
             title = "World Top 50",
-            cadenceLabel = "Weekly global chart",
-            sourceLine = "Most played worldwide · ListenBrainz & Global charts",
+            cadenceLabel = "Weekly chart",
+            sourceLine = "Most played worldwide on ListenBrainz",
             kind = ChartSourceKind.WORLD_LISTENBRAINZ,
             countryCode = "us",
             accentHex = 0xFF102A42L,
@@ -511,8 +511,8 @@ class HotChartsProvider(
             id = "top50_in",
             regionCode = "INDIA",
             title = "India Top 50",
-            cadenceLabel = "Top songs in India",
-            sourceLine = "India Top 50 · Apple & iTunes India chart",
+            cadenceLabel = "India chart",
+            sourceLine = "Top songs in India",
             kind = ChartSourceKind.ITUNES_COUNTRY,
             countryCode = "in",
             accentHex = 0xFF471E14L,
@@ -522,8 +522,8 @@ class HotChartsProvider(
             id = "top50_pop",
             regionCode = "POP",
             title = "Pop Hits Top 50",
-            cadenceLabel = "Biggest pop cuts",
-            sourceLine = "Pop Top 50 · Charting pop singles",
+            cadenceLabel = "Pop hits",
+            sourceLine = "Top charting pop songs",
             kind = ChartSourceKind.ITUNES_GENRE,
             countryCode = "us",
             genreId = 14,
@@ -535,7 +535,7 @@ class HotChartsProvider(
             regionCode = "USA",
             title = "USA Top 50",
             cadenceLabel = "United States chart",
-            sourceLine = "USA Top 50 · Top songs in the United States",
+            sourceLine = "Top songs in the United States",
             kind = ChartSourceKind.ITUNES_COUNTRY,
             countryCode = "us",
             accentHex = 0xFF33141EL,
@@ -546,7 +546,7 @@ class HotChartsProvider(
             regionCode = "UK",
             title = "UK Top 50",
             cadenceLabel = "United Kingdom chart",
-            sourceLine = "UK Top 50 · Top songs in the United Kingdom",
+            sourceLine = "Top songs in the United Kingdom",
             kind = ChartSourceKind.ITUNES_COUNTRY,
             countryCode = "gb",
             accentHex = 0xFF102B22L,
@@ -557,7 +557,7 @@ class HotChartsProvider(
             regionCode = "JAPAN",
             title = "Japan Top 50",
             cadenceLabel = "Japan chart",
-            sourceLine = "Japan Top 50 · Top songs in Japan",
+            sourceLine = "Top songs in Japan",
             kind = ChartSourceKind.ITUNES_COUNTRY,
             countryCode = "jp",
             accentHex = 0xFF23192DL,
@@ -589,9 +589,9 @@ class HotChartsProvider(
             limit = 15
         )
         val regionNote = when {
-            tastes.hasBengaliPreference && tastes.prefersIndiaCharts -> "Bengali & India · Most clicked today · Radio Browser"
-            tastes.prefersIndiaCharts -> "India & world · Most clicked today · Radio Browser"
-            else -> "Most clicked today · via Radio Browser"
+            tastes.hasBengaliPreference && tastes.prefersIndiaCharts -> "Bengali and India on Radio Browser"
+            tastes.prefersIndiaCharts -> "India and world on Radio Browser"
+            else -> "Radio Browser"
         }
         if (res.tracks.isNotEmpty()) {
             tracksCache[key] = CachedTracksBucket("Hot on radio", regionNote, res.tracks, now)
@@ -614,7 +614,7 @@ class HotChartsProvider(
         val now = System.currentTimeMillis()
         val cached = tracksCache[key]
         if (!forceRefresh && cached != null && now - cached.savedAtMs < CACHE_TTL_MS && cached.tracks.isNotEmpty()) {
-            return@withContext HotShelf("hot_hires", "Hot Hi-Res & concerts", cached.sourceLine, cached.tracks.toRanked())
+            return@withContext HotShelf("hot_hires", "Hi-res concerts", cached.sourceLine, cached.tracks.toRanked())
         }
         val topic = when (chipInterest) {
             TasteInterest.MUSIC_JAZZ -> "jazz"
@@ -627,15 +627,15 @@ class HotChartsProvider(
             else -> null
         }
         val tracks = archiveOrgProvider.loadWeeklyHotHiRes(topicFilter = topic, maxItems = 5)
-        val sourceLine = "Most downloaded this week · Internet Archive FLAC"
+        val sourceLine = "Internet Archive"
         if (tracks.isNotEmpty()) {
-            tracksCache[key] = CachedTracksBucket("Hot Hi-Res & concerts", sourceLine, tracks, now)
+            tracksCache[key] = CachedTracksBucket("Hi-res concerts", sourceLine, tracks, now)
             persistToDisk()
-            HotShelf("hot_hires", "Hot Hi-Res & concerts", sourceLine, tracks.toRanked())
+            HotShelf("hot_hires", "Hi-res concerts", sourceLine, tracks.toRanked())
         } else if (cached != null && cached.tracks.isNotEmpty()) {
-            HotShelf("hot_hires", "Hot Hi-Res & concerts", cached.sourceLine, cached.tracks.toRanked())
+            HotShelf("hot_hires", "Hi-res concerts", cached.sourceLine, cached.tracks.toRanked())
         } else {
-            HotShelf("hot_hires", "Hot Hi-Res & concerts", sourceLine, emptyList())
+            HotShelf("hot_hires", "Hi-res concerts", sourceLine, emptyList())
         }
     }
 
@@ -691,19 +691,19 @@ class HotChartsProvider(
             }
         }
         val sourceLine = if (chipInterest == TasteInterest.BOOKS_BENGALI) {
-            "Bengali classics · Gutenberg, Standard eBooks & Archive"
+            "Gutenberg and Internet Archive"
         } else {
-            "Curated public-domain EPUBs · Standard eBooks & Gutenberg"
+            "Standard eBooks and Gutenberg"
         }
 
         if (books.isNotEmpty()) {
             booksCache[key] = CachedBooksBucket(sourceLine, books, now)
             persistToDisk()
-            HotShelf("hot_ebooks", "Open-Source Classics", sourceLine, books.toRanked())
+            HotShelf("hot_ebooks", "Free classics", sourceLine, books.toRanked())
         } else if (cached != null && cached.books.isNotEmpty()) {
-            HotShelf("hot_ebooks", "Open-Source Classics", cached.sourceLine, cached.books.toRanked())
+            HotShelf("hot_ebooks", "Free classics", cached.sourceLine, cached.books.toRanked())
         } else {
-            HotShelf("hot_ebooks", "Open-Source Classics", sourceLine, emptyList())
+            HotShelf("hot_ebooks", "Free classics", sourceLine, emptyList())
         }
     }
 
@@ -718,21 +718,21 @@ class HotChartsProvider(
         val now = System.currentTimeMillis()
         val cached = booksCache[key]
         if (!forceRefresh && cached != null && now - cached.savedAtMs < CACHE_TTL_MS && cached.books.isNotEmpty()) {
-            return@withContext HotShelf("hot_audiobooks", "Spoken Word Audiobooks", cached.sourceLine, cached.books.toRanked())
+            return@withContext HotShelf("hot_audiobooks", "Audiobooks", cached.sourceLine, cached.books.toRanked())
         }
         val isBengali = chipInterest == TasteInterest.BOOKS_BENGALI ||
             (chipInterest == null && TasteInterest.BOOKS_BENGALI.id in tastes.selectedIds)
         val topic = chipInterest?.takeIf { it != TasteInterest.BOOKS_BENGALI }?.label?.lowercase(Locale.ROOT)
         val books = archiveBooksProvider.loadHotAudiobooks(topic = topic, prefersBengali = isBengali, maxItems = 12)
-        val sourceLine = "LibriVox recordings · Internet Archive"
+        val sourceLine = "LibriVox"
         if (books.isNotEmpty()) {
             booksCache[key] = CachedBooksBucket(sourceLine, books, now)
             persistToDisk()
-            HotShelf("hot_audiobooks", "Spoken Word Audiobooks", sourceLine, books.toRanked())
+            HotShelf("hot_audiobooks", "Audiobooks", sourceLine, books.toRanked())
         } else if (cached != null && cached.books.isNotEmpty()) {
-            HotShelf("hot_audiobooks", "Spoken Word Audiobooks", cached.sourceLine, cached.books.toRanked())
+            HotShelf("hot_audiobooks", "Audiobooks", cached.sourceLine, cached.books.toRanked())
         } else {
-            HotShelf("hot_audiobooks", "Spoken Word Audiobooks", sourceLine, emptyList())
+            HotShelf("hot_audiobooks", "Audiobooks", sourceLine, emptyList())
         }
     }
 
@@ -814,8 +814,8 @@ class HotChartsProvider(
             if (recent.isEmpty()) {
                 return HotShelf(
                     key = "hot_own_music",
-                    title = "Your own hot",
-                    sourceLine = "Your most played this month · On this phone",
+                    title = "Hot for you",
+                    sourceLine = "Most played on this phone",
                     items = emptyList()
                 )
             }
@@ -844,7 +844,7 @@ class HotChartsProvider(
                             sourceType = SourceType.YTM,
                             mediaUri = "",
                             artworkUri = null,
-                            codecLabel = "${group.size} PLAYS",
+                            codecLabel = "${group.size} plays",
                             formatShort = "${group.size}x"
                         )
                         else -> null
@@ -856,14 +856,14 @@ class HotChartsProvider(
 
             return HotShelf(
                 key = "hot_own_music",
-                title = "Your own hot",
-                sourceLine = "Your most played this month · On this phone",
+                title = "Hot for you",
+                sourceLine = "Most played on this phone",
                 items = ranked
             )
         }
 
         /**
-         * Computes the offline "Your own hot" books from reading progress & saved shelf within the last 30 days.
+         * Computes the offline "Hot for you" books from reading progress & saved shelf within the last 30 days.
          */
         fun computePersonalHotBooks(
             savedBooks: List<BookItem>,
@@ -883,8 +883,8 @@ class HotChartsProvider(
 
             return HotShelf(
                 key = "hot_own_books",
-                title = "Your own hot",
-                sourceLine = "Most read this month · On this phone",
+                title = "Hot for you",
+                sourceLine = "Most read on this phone",
                 items = scored
             )
         }
@@ -911,15 +911,15 @@ class HotChartsProvider(
                     artist = artist,
                     album = release,
                     catalogNumber = "LB-${(i + 1).toString().padStart(2, '0')}",
-                    sideCode = "HOT",
+                    sideCode = "Hot",
                     durationMs = 210_000L,
                     sourceType = SourceType.YTM,
                     mediaUri = buildYtmSearchUri(title, artist),
                     artworkUri = artUrl,
-                    codecLabel = if (listens > 0) "$listens PLAYS" else "CHART",
-                    formatShort = "HOT",
-                    yearLabel = "THIS WEEK",
-                    linerNote = "ListenBrainz weekly top track · taps search YouTube Music"
+                    codecLabel = if (listens > 0) "$listens plays" else "Chart",
+                    formatShort = "Hot",
+                    yearLabel = "This week",
+                    linerNote = "ListenBrainz weekly top chart on YouTube Music"
                 )
             }
             return out
@@ -954,7 +954,7 @@ class HotChartsProvider(
                     codecLabel = "$regionTag CHART",
                     formatShort = "TOP 50",
                     yearLabel = regionTag,
-                    linerNote = "Apple Music $regionTag chart · resolves seamlessly via YouTube Music"
+                    linerNote = "Apple Music $regionTag chart via YouTube Music"
                 )
             }
             return out
@@ -1002,7 +1002,7 @@ class HotChartsProvider(
                     codecLabel = "$regionTag CHART",
                     formatShort = "TOP 50",
                     yearLabel = regionTag,
-                    linerNote = "$regionTag Top 50 · resolves smoothly via YouTube Music"
+                    linerNote = "$regionTag Top 50 via YouTube Music"
                 )
             }
             return out

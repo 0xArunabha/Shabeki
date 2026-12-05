@@ -23,9 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -208,7 +208,7 @@ internal fun ReaderSettingsSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val brightText = if (prefs.brightness < 0f) "System" else "${(prefs.brightness * 100).toInt()}%"
-                    Text("Brightness · $brightText", style = SMALL, color = palette.inkMuted)
+                    Text("Brightness ($brightText)", style = SMALL, color = palette.inkMuted)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -241,7 +241,7 @@ internal fun ReaderSettingsSheet(
 
             // Warm night tone tint slider
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Warm night tone · ${(prefs.warmth * 100).toInt()}%", style = SMALL, color = palette.inkMuted)
+                Text("Warm night tone (${(prefs.warmth * 100).toInt()}%)", style = SMALL, color = palette.inkMuted)
                 Slider(
                     value = prefs.warmth.coerceIn(0f, 1f),
                     onValueChange = { onChangePrefs(prefs.copy(warmth = it.coerceIn(0f, 1f))) },
@@ -296,7 +296,7 @@ internal fun ReaderSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Your reading speed · $measuredWpm wpm", style = SMALL, color = palette.inkMuted)
+                Text("Reading speed: $measuredWpm wpm", style = SMALL, color = palette.inkMuted)
                 if (measuredWpm != 220) {
                     Box(
                         modifier = Modifier
@@ -405,7 +405,7 @@ internal fun ReaderContentsSheet(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        Icons.Outlined.Download,
+                        Icons.Rounded.Download,
                         contentDescription = "Export all notes as a text file",
                         tint = palette.accent,
                         modifier = Modifier.size(18.dp)
@@ -443,14 +443,14 @@ internal fun ReaderContentsSheet(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
                                     ListRow(
-                                        overline = "Chapter ${bookmark.chapterIndex + 1} · ${bookmark.chapterTitle}",
+                                        overline = "Chapter ${bookmark.chapterIndex + 1}, ${bookmark.chapterTitle}",
                                         text = bookmark.excerpt,
                                         highlighted = false,
                                         palette = palette
                                     ) { onJump(ReadingPosition(bookmark.chapterIndex, bookmark.scrollOffset)) }
                                 }
                                 Icon(
-                                    Icons.Outlined.DeleteOutline,
+                                    Icons.Rounded.DeleteOutline,
                                     contentDescription = "Remove bookmark",
                                     tint = palette.inkMuted,
                                     modifier = Modifier
@@ -490,7 +490,7 @@ internal fun ReaderContentsSheet(
                                     ) {
                                         val chLabel = hl.chapterTitle.ifBlank { "Chapter ${hl.chapterIndex + 1}" }
                                         Text(
-                                            text = "Ch.${hl.chapterIndex + 1} · $chLabel",
+                                            text = "Ch. ${hl.chapterIndex + 1}, $chLabel",
                                             style = SMALL.copy(
                                                 fontFamily = if (containsBengaliScript(chLabel)) HindSiliguriFamily else IbmPlexSansFamily
                                             ),
@@ -525,7 +525,7 @@ internal fun ReaderContentsSheet(
                                     }
                                 }
                                 Icon(
-                                    Icons.Outlined.EditNote,
+                                    Icons.Rounded.EditNote,
                                     contentDescription = "Edit note",
                                     tint = palette.inkMuted,
                                     modifier = Modifier
@@ -534,7 +534,7 @@ internal fun ReaderContentsSheet(
                                         .size(22.dp)
                                 )
                                 Icon(
-                                    Icons.Outlined.DeleteOutline,
+                                    Icons.Rounded.DeleteOutline,
                                     contentDescription = "Delete highlight",
                                     tint = palette.inkMuted,
                                     modifier = Modifier
@@ -630,18 +630,18 @@ internal fun NoteEditorDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(noteText.trim(), color) }) {
-                Text("SAVE", style = LABEL.copy(fontWeight = FontWeight.Bold), color = palette.accent)
+                Text("Save", style = LABEL.copy(fontWeight = FontWeight.Bold), color = palette.accent)
             }
         },
         dismissButton = {
             Row {
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
-                        Text("DELETE", style = LABEL, color = palette.inkMuted)
+                        Text("Delete", style = LABEL, color = palette.inkMuted)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("CANCEL", style = LABEL, color = palette.inkMuted)
+                    Text("Cancel", style = LABEL, color = palette.inkMuted)
                 }
             }
         }
@@ -675,7 +675,7 @@ internal fun DictionaryLookupSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "DICTIONARY",
+                text = "Dictionary",
                 style = SMALL.copy(fontWeight = FontWeight.Bold),
                 color = palette.accent
             )
@@ -716,7 +716,7 @@ internal fun DictionaryLookupSheet(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (meaning.partOfSpeech.isNotBlank()) {
                                 Text(
-                                    text = meaning.partOfSpeech.uppercase(),
+                                    text = meaning.partOfSpeech,
                                     style = SMALL.copy(fontWeight = FontWeight.Bold),
                                     color = palette.accent
                                 )

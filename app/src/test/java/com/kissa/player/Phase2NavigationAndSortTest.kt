@@ -151,9 +151,13 @@ class Phase2NavigationAndSortTest {
         assertEquals(14.sp, typo.bodyMedium.fontSize)
         assertEquals(IbmPlexSansFamily, typo.uiLabel.fontFamily)
         assertEquals(IbmPlexSansFamily, typo.uiMicro.fontFamily)
-        assertEquals(SpaceMonoFamily, typo.monoLabel.fontFamily)
-        assertEquals(SpaceMonoFamily, typo.monoMicro.fontFamily)
-        assertEquals(SpaceMonoFamily, typo.monoBold.fontFamily)
+        assertEquals(IbmPlexSansFamily, typo.monoLabel.fontFamily)
+        assertEquals(IbmPlexSansFamily, typo.monoMicro.fontFamily)
+        assertEquals(IbmPlexSansFamily, typo.monoBold.fontFamily)
+        assertEquals("tnum", typo.monoLabel.fontFeatureSettings)
+        assertEquals("tnum", typo.monoMicro.fontFeatureSettings)
+        assertEquals("tnum", typo.monoBold.fontFeatureSettings)
+        assertTrue(SpaceMonoFamily.toString().isNotEmpty())
 
         val allTokens = listOf(
             typo.crateDisplay,

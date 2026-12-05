@@ -31,11 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,7 +89,6 @@ fun ShabekiMasthead(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.surface)
-            .paperGrainBackground(alpha = 0.045f)
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
@@ -130,7 +127,7 @@ fun ShabekiMasthead(
                     label = "mastheadRoomWordmark"
                 ) { room ->
                     Text(
-                        text = if (room == ShabekiRoom.DOSTOY) "Dostoy" else "Shabeki",
+                        text = if (room == ShabekiRoom.DOSTOY) "Reading room" else "Shabeki",
                         style = typo.crateDisplay.copy(
                             fontFamily = NewsreaderFamily,
                             fontStyle = FontStyle.Italic,
@@ -180,13 +177,13 @@ fun ShabekiMasthead(
                 }
                 if (onToggleSurface != null) {
                     KissaHeaderIconButton(
-                        icon = if (isDarkSurface) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        icon = if (isDarkSurface) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                         contentDescription = if (isDarkSurface) "Switch to daylight paper" else "Switch to night mode",
                         onClick = onToggleSurface
                     )
                 }
                 KissaHeaderIconButton(
-                    icon = Icons.Outlined.Settings,
+                    icon = Icons.Rounded.Settings,
                     contentDescription = "Open Settings",
                     onClick = onOpenSettings
                 )
@@ -219,7 +216,6 @@ fun ShabekiRoomSwitch(
             .height(38.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surfaceContainer)
-            .paperGrainBackground(alpha = 0.045f)
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
             .padding(3.dp)
     ) {
@@ -283,7 +279,7 @@ fun ShabekiRoomSwitch(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (room == ShabekiRoom.MUSIC) Icons.Rounded.Album else Icons.AutoMirrored.Rounded.MenuBook,
+                        imageVector = if (room == ShabekiRoom.MUSIC) ShabekiBrandIcons.ListeningRoom else ShabekiBrandIcons.ReadingRoom,
                         contentDescription = null,
                         tint = pillFg,
                         modifier = Modifier

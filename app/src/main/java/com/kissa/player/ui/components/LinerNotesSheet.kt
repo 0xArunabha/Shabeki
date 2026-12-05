@@ -33,12 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.RepeatOne
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -162,11 +162,11 @@ fun LinerNotesSheet(
                 .padding(horizontal = 20.dp, vertical = 6.dp)
         ) {
             Text(
-                text = track?.catalogNumber?.ifBlank { track.sourceType.badge } ?: "SHABEKI",
+                text = track?.sourceType?.badge ?: "Shabeki",
                 style = typo.monoMicro,
                 color = colors.primary
             )
-            val titleText = track?.title ?: "No Record Loaded"
+            val titleText = track?.title ?: "Nothing playing"
             Text(
                 text = stylizeScriptText(titleText, useSerif = true),
                 style = typo.editorialSubhead.forScript(titleText, useSerif = true),
@@ -183,9 +183,9 @@ fun LinerNotesSheet(
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 val tabLabels = listOf(
-                    "LYRICS",
-                    "LINER NOTES",
-                    "UP NEXT · ${queue.size}"
+                    "Lyrics",
+                    "Notes",
+                    "Queue (${queue.size})"
                 )
                 tabLabels.forEachIndexed { idx, label ->
                     val active = selectedTab == idx
@@ -291,7 +291,7 @@ private fun LyricsTabContent(
 
     if (isLoading) {
         Text(
-            text = "READING SLEEVE LYRICS...",
+            text = "Loading lyrics…",
             style = typo.uiLabel,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 24.dp)
@@ -302,13 +302,13 @@ private fun LyricsTabContent(
     if (lyrics.isEmpty()) {
         Column(modifier = Modifier.padding(vertical = 18.dp)) {
             Text(
-                text = "Instrumental Pressing / No Lyrics Found",
+                text = "No lyrics found",
                 style = typo.editorialSubhead,
                 color = colors.onSurface
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "No lyrics were returned for this cut. Pure acoustic focus.",
+                text = "No lyrics were found for this song.",
                 style = typo.body,
                 color = colors.onSurfaceVariant
             )
@@ -327,13 +327,13 @@ private fun LyricsTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "NOT SYNCED",
+                    text = "Unsynced",
                     style = typo.uiMicro,
                     color = colors.primary
                 )
                 if (lyricsSourceLabel.isNotBlank()) {
                     Text(
-                        text = lyricsSourceLabel.uppercase(),
+                        text = lyricsSourceLabel,
                         style = typo.monoMicro,
                         color = colors.outline
                     )
@@ -382,7 +382,7 @@ private fun LyricsTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "SYNC OFFSET",
+                text = "Timing offset",
                 style = typo.uiMicro,
                 color = colors.onSurfaceVariant
             )
@@ -488,16 +488,23 @@ private fun LinerNotesTabContent(track: Track?) {
     if (track == null) return
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NoteBlock(label = "ARTIST", value = track.artist, modifier = Modifier.weight(1f))
-            NoteBlock(label = "ALBUM", value = track.album, modifier = Modifier.weight(1f))
+        val cleanAudioDetail = remember(track.codecLabel) {
+            track.codecLabel
+                .replace(Regex("""\s*·?\s*\d+(\.\d+)?\s*k?hz""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s*·?\s*\d+-bit""", RegexOption.IGNORE_CASE), "")
+                .trim(' ', '·', ',')
+                .ifBlank { track.formatShort.ifBlank { "Audio" } }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NoteBlock(label = "CODEC TELEMETRY", value = track.codecLabel, modifier = Modifier.weight(1f))
-            NoteBlock(label = "SOURCE", value = track.sourceType.badge, modifier = Modifier.weight(1f))
+            NoteBlock(label = "Artist", value = track.artist, modifier = Modifier.weight(1f))
+            NoteBlock(label = "Album", value = track.album, modifier = Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NoteBlock(label = "Audio details", value = cleanAudioDetail, modifier = Modifier.weight(1f))
+            NoteBlock(label = "Source", value = track.sourceType.badge, modifier = Modifier.weight(1f))
         }
         if (track.linerNote.isNotBlank()) {
-            NoteBlock(label = "TRACK DETAILS", value = track.linerNote)
+            NoteBlock(label = "Details", value = track.linerNote)
         }
     }
 }
@@ -555,7 +562,7 @@ private fun QueueTabContent(
     if (showSaveDialog) {
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
-            title = { Text("Save Queue as Playlist", style = typo.editorialSubhead) },
+            title = { Text("Save queue as playlist", style = typo.editorialSubhead) },
             text = {
                 OutlinedTextField(
                     value = draftName,
@@ -574,10 +581,10 @@ private fun QueueTabContent(
                             showSaveDialog = false
                         }
                     }
-                ) { Text("SAVE") }
+                ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveDialog = false }) { Text("CANCEL") }
+                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -589,8 +596,8 @@ private fun QueueTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             QueueModePill(
-                label = if (shuffleEnabled) "Shuffle On" else "Shuffle",
-                icon = Icons.Outlined.Shuffle,
+                label = if (shuffleEnabled) "Shuffle on" else "Shuffle",
+                icon = Icons.Rounded.Shuffle,
                 active = shuffleEnabled,
                 onClick = onToggleShuffle,
                 modifier = Modifier.weight(1f)
@@ -598,10 +605,10 @@ private fun QueueTabContent(
             QueueModePill(
                 label = when {
                     isRepeatSingle -> "Repeat 1"
-                    isRepeatActive -> "Repeat All"
+                    isRepeatActive -> "Repeat all"
                     else -> "Repeat"
                 },
-                icon = if (isRepeatSingle) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                icon = if (isRepeatSingle) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 active = isRepeatActive,
                 onClick = onToggleRepeatOne,
                 modifier = Modifier.weight(1f)
@@ -617,7 +624,7 @@ private fun QueueTabContent(
             }
             if (track != null && track.offlineCacheKey != null && onToggleOffline != null) {
                 QueueModePill(
-                    label = if (isCachedOffline) "Offline" else if (isDownloadingOffline) "Saving" else "Download",
+                    label = if (isCachedOffline) "Saved offline" else if (isDownloadingOffline) "Saving" else "Download",
                     icon = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
                     active = isCachedOffline || isDownloadingOffline,
                     onClick = onToggleOffline,
@@ -632,7 +639,7 @@ private fun QueueTabContent(
         ) {
             if (queue.isNotEmpty()) {
                 QueueModePill(
-                    label = "Save List",
+                    label = "Save list",
                     icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     active = false,
                     onClick = { showSaveDialog = true },
@@ -640,7 +647,7 @@ private fun QueueTabContent(
                 )
                 QueueModePill(
                     label = "Clear",
-                    icon = Icons.Outlined.DeleteSweep,
+                    icon = Icons.Rounded.DeleteSweep,
                     active = false,
                     onClick = onClearQueue,
                     modifier = Modifier.weight(1f)
@@ -648,8 +655,8 @@ private fun QueueTabContent(
             }
             if (queue.size >= 4) {
                 QueueModePill(
-                    label = "Side A·B",
-                    icon = Icons.Outlined.Album,
+                    label = "Play in halves",
+                    icon = Icons.Rounded.Album,
                     active = false,
                     onClick = onPlayVinylSides,
                     modifier = Modifier.weight(1f)
@@ -658,7 +665,7 @@ private fun QueueTabContent(
             if (onShareTrackCard != null) {
                 QueueModePill(
                     label = "Share",
-                    icon = Icons.Outlined.Share,
+                    icon = Icons.Rounded.Share,
                     active = false,
                     onClick = onShareTrackCard,
                     modifier = Modifier.weight(1f)
@@ -671,16 +678,16 @@ private fun QueueTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             QueueModePill(
-                label = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
-                icon = Icons.Outlined.Repeat,
+                label = if (autoplayEnabled) "Autoplay on" else "Autoplay off",
+                icon = Icons.Rounded.Repeat,
                 active = autoplayEnabled,
                 onClick = onToggleAutoplay,
                 modifier = Modifier.weight(1f)
             )
             if (track != null && !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK && onStartRadio != null) {
                 QueueModePill(
-                    label = "Start Radio",
-                    icon = Icons.Outlined.Shuffle,
+                    label = "Start radio",
+                    icon = Icons.Rounded.Shuffle,
                     active = false,
                     onClick = onStartRadio,
                     modifier = Modifier.weight(1f)
@@ -755,7 +762,7 @@ private fun QueueTabContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val metaLine = "${item.artist} · ${item.sourceType.badge}"
+                    val metaLine = "${item.artist}, ${item.sourceType.badge}"
                     Text(
                         text = stylizeScriptText(metaLine),
                         style = typo.body.copy(fontSize = 12.sp).forScript(metaLine),
@@ -765,7 +772,7 @@ private fun QueueTabContent(
                     )
                 }
                 Text(
-                    text = if (item.isLiveStream) "LIVE" else formatTimecode(item.durationMs),
+                    text = if (item.isLiveStream) "Live" else formatTimecode(item.durationMs),
                     style = typo.monoLabel,
                     color = if (isCurrent) colors.primary else colors.onSurfaceVariant
                 )

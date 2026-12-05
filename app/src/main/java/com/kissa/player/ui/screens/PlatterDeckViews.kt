@@ -40,9 +40,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Speed
@@ -89,7 +89,6 @@ import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.kissaTactilePress
-import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.KissaTheme
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -120,8 +119,8 @@ internal fun PlatterSleepTimerSheet(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Sleep Timer", style = typo.editorialSubhead, color = colors.onSurface)
-                Text("Shared with Read Aloud and audiobooks", style = typo.body, color = colors.onSurfaceVariant)
+                Text("Sleep timer", style = typo.editorialSubhead, color = colors.onSurface)
+                Text("Stops music or audiobooks after this time.", style = typo.body, color = colors.onSurfaceVariant)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -183,7 +182,7 @@ internal fun PlatterSpeedTrackSheet(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Playback Speed & Track", style = typo.editorialSubhead, color = colors.onSurface)
+                Text("Playback speed", style = typo.editorialSubhead, color = colors.onSurface)
                 val speeds = listOf(0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     speeds.forEach { sp ->
@@ -214,7 +213,7 @@ internal fun PlatterSpeedTrackSheet(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Add to Playlist", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
+                            Text("Add to playlist", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
                         }
                         if (onToggleOffline != null && track.offlineCacheKey != null) {
                             Row(
@@ -238,7 +237,7 @@ internal fun PlatterSpeedTrackSheet(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (isCachedOffline) "Offline Saved" else if (isDownloadingOffline) "Downloading" else "Save Offline",
+                                    text = if (isCachedOffline) "Saved offline" else if (isDownloadingOffline) "Downloading" else "Save offline",
                                     style = typo.bodyMedium.copy(fontSize = 12.sp),
                                     color = colors.onSurface
                                 )
@@ -258,7 +257,7 @@ internal fun PlatterSpeedTrackSheet(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text("Share", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
                             }
@@ -442,7 +441,6 @@ internal fun MonolithSleeveDeck(
             )
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainer)
-            .paperGrainBackground(alpha = 0.065f)
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.58f), RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -536,7 +534,6 @@ internal fun MonolithSleeveDeck(
                             .fillMaxHeight()
                             .width(20.dp)
                             .background(colors.primaryContainer)
-                            .paperGrainBackground(alpha = 0.055f)
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
@@ -560,7 +557,7 @@ internal fun MonolithSleeveDeck(
                         TrackCoverImage(
                             track = renderedTrack,
                             resolveCoverResId = resolveCoverResId,
-                            contentDescription = renderedTrack?.album ?: "Album Sleeve"
+                            contentDescription = renderedTrack?.album ?: "Cover"
                         )
                     }
                 }
@@ -575,7 +572,6 @@ internal fun MonolithSleeveDeck(
                     .kissaTactilePress(pressedScale = 0.98f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceContainerLow)
-                    .paperGrainBackground(alpha = 0.045f)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     .clickable(onClick = onOpenLinerNotes)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -586,8 +582,8 @@ internal fun MonolithSleeveDeck(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isUnsyncedOnly) "LYRICS" else "SYNCED LYRICS",
-                        style = typo.uiMicro,
+                        text = "Lyrics",
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.primary
                     )
                     if (isPlaying) {

@@ -280,7 +280,7 @@ internal class KissaPlaylistMigrationCoordinator(
                         statusBanner = if (previews.size == 1) {
                             "Imported ${totalLocal + totalOnline} of $grandTotal songs"
                         } else {
-                            "Imported ${previews.size} playlists · ${totalLocal + totalOnline} songs"
+                            "Imported ${previews.size} playlists, ${totalLocal + totalOnline} songs"
                         }
                     )
                 }
@@ -392,9 +392,9 @@ internal class KissaPlaylistMigrationCoordinator(
                 it.copy(
                     resyncingPlaylistId = null,
                     statusBanner = if (totalAdded > 0) {
-                        "Re-synced $syncedCount playlists · added $totalAdded songs"
+                        "Updated $syncedCount playlists, added $totalAdded songs"
                     } else {
-                        "All $syncedCount imported playlists are up to date"
+                        "All $syncedCount playlists are up to date"
                     }
                 )
             }

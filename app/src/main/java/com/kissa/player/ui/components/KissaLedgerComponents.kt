@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
@@ -185,7 +185,7 @@ fun KissaTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = null,
                             tint = if (isFavorite) colors.primary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -274,14 +274,14 @@ fun KissaTrackOverflowMenu(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (isSavedToCrate) "Remove from Crate" else "Save to Crate",
+                            text = if (isSavedToCrate) "Remove from saved" else "Save",
                             style = typo.body,
                             color = colors.onSurface
                         )
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (isSavedToCrate) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                            imageVector = if (isSavedToCrate) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                             contentDescription = null,
                             tint = if (isSavedToCrate) colors.primary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -322,7 +322,7 @@ fun KissaTrackOverflowMenu(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "Start Radio",
+                            text = "Start radio",
                             style = typo.body,
                             color = colors.onSurface
                         )
@@ -353,7 +353,7 @@ fun KissaTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Block,
+                            imageVector = Icons.Rounded.Block,
                             contentDescription = null,
                             tint = colors.error,
                             modifier = Modifier.size(18.dp)
@@ -377,7 +377,7 @@ fun KissaTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
+                            imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = null,
                             tint = colors.error,
                             modifier = Modifier.size(18.dp)

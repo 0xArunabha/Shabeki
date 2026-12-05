@@ -55,14 +55,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class VintageCoverStyle(val label: String) {
-    AUTO("Auto Pressing"),
-    BAUHAUS_ORBIT("Bauhaus Orbit"),
-    BLUE_NOTE_SPLIT("Blue Note Split"),
-    SUNSET_OBI("Tokyo Obi Sun"),
-    REEL_TO_REEL("Studio Reel"),
-    WAVE_LEDGER("Wave Ledger"),
-    KILN_ABSTRACT("Kiln Pebbles"),
-    CONTACT_MOSAIC("Contact Sheet");
+    AUTO("Auto"),
+    BAUHAUS_ORBIT("Orbit"),
+    BLUE_NOTE_SPLIT("Split"),
+    SUNSET_OBI("Sunset"),
+    REEL_TO_REEL("Reels"),
+    WAVE_LEDGER("Waves"),
+    KILN_ABSTRACT("Pebbles"),
+    CONTACT_MOSAIC("Mosaic");
 
     companion object {
         val concreteStyles = entries.filter { it != AUTO }
@@ -115,11 +115,7 @@ object PlaylistCoverStyleStore {
         val order = VintageCoverStyle.entries
         val next = order[(order.indexOf(current) + 1) % order.size]
         setStyle(appCtx, playlist.id, next)
-        return if (next == VintageCoverStyle.AUTO) {
-            VintageCoverStyle.defaultFor(playlist.id, playlist.name)
-        } else {
-            next
-        }
+        return next
     }
 
     private fun ensureLoaded(context: Context) {
@@ -205,13 +201,8 @@ fun VintagePlaylistCover(
 ) {
     val context = LocalContext.current
     val storedStyles by PlaylistCoverStyleStore.observe(context).collectAsState()
-    val effectiveStyle = remember(playlist.id, playlist.name, storedStyles, styleOverride) {
-        val chosen = styleOverride ?: storedStyles[playlist.id] ?: VintageCoverStyle.AUTO
-        if (chosen == VintageCoverStyle.AUTO) {
-            VintageCoverStyle.defaultFor(playlist.id, playlist.name)
-        } else {
-            chosen
-        }
+    val effectiveStyle = remember(playlist.id, storedStyles, styleOverride) {
+        styleOverride ?: storedStyles[playlist.id] ?: VintageCoverStyle.AUTO
     }
     val palette = remember(playlist.id, playlist.name) {
         val seed = abs((playlist.id + playlist.name).hashCode())
@@ -228,7 +219,7 @@ fun VintagePlaylistCover(
     BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
-            .background(palette.paper)
+            .background(if (effectiveStyle == VintageCoverStyle.AUTO) colors.surfaceContainerHigh else palette.paper)
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(cornerRadius))
     ) {
         val showMicroStamp = maxWidth >= 66.dp
@@ -243,6 +234,13 @@ fun VintagePlaylistCover(
         ) { style ->
             Box(modifier = Modifier.fillMaxSize()) {
                 when (style) {
+                    VintageCoverStyle.AUTO -> {
+                        AutoPlaylistCoverGrid(
+                            playlist = playlist,
+                            resolveCoverResId = resolveCoverResId
+                        )
+                    }
+
                     VintageCoverStyle.CONTACT_MOSAIC -> {
                         ContactMosaicArtwork(
                             playlist = playlist,
@@ -271,40 +269,100 @@ fun VintagePlaylistCover(
                     }
                 }
 
-                // Vintage cardboard ring-wear impression & archival framing edge
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    val r = size.minDimension * 0.43f
-                    drawCircle(
-                        color = palette.ink.copy(alpha = 0.08f),
-                        radius = r,
-                        center = c,
-                        style = Stroke(width = (size.minDimension * 0.022f).coerceAtLeast(1f))
-                    )
-                    drawCircle(
-                        color = palette.paper.copy(alpha = 0.09f),
-                        radius = r * 0.95f,
-                        center = c,
-                        style = Stroke(width = (size.minDimension * 0.012f).coerceAtLeast(0.8f))
-                    )
+                if (style != VintageCoverStyle.AUTO) {
+                    if (showMicroStamp && style != VintageCoverStyle.SUNSET_OBI) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.ink.copy(alpha = 0.82f))
+                                .padding(horizontal = 4.dp, vertical = 1.5.dp)
+                        ) {
+                            Text(
+                                text = catalogTag,
+                                style = typo.monoMicro.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = palette.paper,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
 
-                if (showMicroStamp && style != VintageCoverStyle.SUNSET_OBI) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(5.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(palette.ink.copy(alpha = 0.82f))
-                            .padding(horizontal = 4.dp, vertical = 1.5.dp)
-                    ) {
-                        Text(
-                            text = catalogTag,
-                            style = typo.monoMicro.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            color = palette.paper,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+@Composable
+private fun AutoPlaylistCoverGrid(
+    playlist: KissaPlaylist,
+    resolveCoverResId: (String?) -> Int
+) {
+    val colors = LocalKissaColors.current
+    val tracks = remember(playlist.tracks) {
+        playlist.tracks
+            .distinctBy { track ->
+                track.album.takeIf { it.isNotBlank() }
+                    ?: track.artworkUri
+                    ?: track.localCoverRes
+                    ?: track.id
+            }
+            .take(4)
+    }
+
+    when {
+        tracks.isEmpty() -> {
+            CalmInitialCoverTile(title = playlist.name)
+        }
+        tracks.size == 1 -> {
+            TrackCoverImage(
+                track = tracks.first(),
+                resolveCoverResId = resolveCoverResId,
+                contentDescription = playlist.name,
+                modifier = Modifier.fillMaxSize(),
+                targetSizePx = 220
+            )
+        }
+        else -> {
+            val topLeft = tracks[0]
+            val topRight = tracks.getOrNull(1)
+            val botLeft = tracks.getOrNull(2)
+            val botRight = tracks.getOrNull(3)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.surface),
+                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    MosaicTile(track = topLeft, tint = null, resolveCoverResId = resolveCoverResId, modifier = Modifier.weight(1f))
+                    if (topRight != null) {
+                        MosaicTile(track = topRight, tint = null, resolveCoverResId = resolveCoverResId, modifier = Modifier.weight(1f))
+                    } else {
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight().background(colors.surfaceContainerHigh))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    if (botLeft != null) {
+                        MosaicTile(track = botLeft, tint = null, resolveCoverResId = resolveCoverResId, modifier = Modifier.weight(1f))
+                    } else {
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight().background(colors.surfaceContainerHigh))
+                    }
+                    if (botRight != null) {
+                        MosaicTile(track = botRight, tint = null, resolveCoverResId = resolveCoverResId, modifier = Modifier.weight(1f))
+                    } else {
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight().background(colors.surfaceContainerHigh))
                     }
                 }
             }
@@ -440,7 +498,7 @@ private fun ContactMosaicArtwork(
 @Composable
 private fun MosaicTile(
     track: com.kissa.player.data.model.Track,
-    tint: Color,
+    tint: Color?,
     resolveCoverResId: (String?) -> Int,
     modifier: Modifier = Modifier
 ) {
@@ -452,11 +510,13 @@ private fun MosaicTile(
             modifier = Modifier.fillMaxSize(),
             targetSizePx = 120
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(tint.copy(alpha = 0.22f))
-        )
+        if (tint != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tint.copy(alpha = 0.22f))
+            )
+        }
     }
 }
 

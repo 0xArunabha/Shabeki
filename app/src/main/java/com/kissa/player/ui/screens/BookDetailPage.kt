@@ -26,12 +26,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.FileOpen
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -138,7 +138,7 @@ fun BookDetailPage(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Book Details",
+                    text = "Book details",
                     style = typo.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface
                 )
@@ -147,7 +147,7 @@ fun BookDetailPage(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (book.sourceName.isNotBlank()) {
                     Text(
-                        text = book.sourceName.uppercase(),
+                        text = book.sourceName,
                         style = typo.monoMicro,
                         color = colors.primary
                     )
@@ -160,7 +160,7 @@ fun BookDetailPage(
                         .clickable(role = Role.Button, onClickLabel = "Share book card", onClick = onShareBookCard),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share book card", tint = colors.onSurface, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Share, contentDescription = "Share book card", tint = colors.onSurface, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -169,11 +169,11 @@ fun BookDetailPage(
         if (showPairingDialog) {
             AlertDialog(
                 onDismissRequest = { showPairingDialog = false },
-                title = { Text("Pair Ambient Playlist", style = typo.editorialSubhead) },
+                title = { Text("Ambient playlist", style = typo.editorialSubhead) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Plays automatically when you open '${book.title}'.",
+                            text = "Plays when you open '${book.title}'.",
                             style = typo.body.copy(fontSize = 13.sp),
                             color = colors.onSurfaceVariant
                         )
@@ -188,11 +188,11 @@ fun BookDetailPage(
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Text("None (Silent Reading)", style = typo.bodyMedium, color = colors.onSurface)
+                            Text("None", style = typo.bodyMedium, color = colors.onSurface)
                         }
                         if (playlists.isEmpty()) {
                             Text(
-                                text = "Create a playlist in Music Library first to pair it here.",
+                                text = "Create a playlist in Music first to choose it here.",
                                 style = typo.body.copy(fontSize = 12.sp),
                                 color = colors.outline
                             )
@@ -212,14 +212,14 @@ fun BookDetailPage(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(pl.name, style = typo.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
-                                    Text("${pl.tracks.size} trk", style = typo.monoMicro, color = colors.onSurfaceVariant)
+                                    Text("${pl.tracks.size} songs", style = typo.monoMicro, color = colors.onSurfaceVariant)
                                 }
                             }
                         }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showPairingDialog = false }) { Text("DONE") }
+                    TextButton(onClick = { showPairingDialog = false }) { Text("Done") }
                 }
             )
         }
@@ -254,12 +254,12 @@ fun BookDetailPage(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = buildString {
-                                append(book.mediaType.badge)
-                                if (book.sourceFormat.isNotBlank()) append(" · ${book.sourceFormat}")
-                                if (book.language.isNotBlank()) append(" · ${book.language}")
-                                if (book.yearLabel.isNotBlank()) append(" · ${book.yearLabel}")
-                            },
+                            text = listOfNotNull(
+                                book.mediaType.badge,
+                                book.sourceFormat.takeIf { it.isNotBlank() },
+                                book.language.takeIf { it.isNotBlank() },
+                                book.yearLabel.takeIf { it.isNotBlank() }
+                            ).joinToString(", "),
                             style = typo.monoMicro,
                             color = colors.primary
                         )
@@ -295,15 +295,15 @@ fun BookDetailPage(
                         val isDone = progress?.isFinished == true
                         val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
                         val timeText = when {
-                            isDone -> "Finished ✓"
-                            detailTimeLeft != null && pct > 0 -> "$pct% · $detailTimeLeft"
+                            isDone -> "Finished"
+                            detailTimeLeft != null && pct > 0 -> "$pct% ($detailTimeLeft)"
                             book.mediaType == BookMediaType.AUDIOBOOK && book.totalDurationMs > 0L ->
-                                "${book.chapters.size.coerceAtLeast(book.chapterCount)} ch · ${formatHoursMinutes(book.totalDurationMs)}"
+                                "${book.chapters.size.coerceAtLeast(book.chapterCount)} chapters, ${formatHoursMinutes(book.totalDurationMs)}"
                             estimatedMins > 0 -> {
                                 val hrs = estimatedMins / 60
                                 val mins = estimatedMins % 60
                                 val span = if (hrs > 0) "~${hrs}h ${mins}m" else "~${mins}m"
-                                "Est. reading time: $span ($measuredWpm wpm)"
+                                "About $span"
                             }
                             else -> null
                         }
@@ -326,7 +326,7 @@ fun BookDetailPage(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Fetching full edition metadata...",
+                                    text = "Loading details…",
                                     style = typo.body.copy(fontSize = 12.sp),
                                     color = colors.onSurfaceVariant
                                 )
@@ -341,7 +341,7 @@ fun BookDetailPage(
                 item(key = "editions") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "EDITIONS & FORMATS (${book.editions.size})",
+                            text = "Editions (${book.editions.size})",
                             style = typo.uiMicro,
                             color = colors.outline
                         )
@@ -402,14 +402,14 @@ fun BookDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Info,
+                                imageVector = Icons.Rounded.Info,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = book.availabilityNote.ifBlank {
-                                    "Preview edition — open online sample or attach a local EPUB/audio copy."
+                                    "Only a preview is free. Open it online or add your own EPUB or audio file."
                                 },
                                 style = typo.body.copy(fontSize = 13.sp),
                                 color = colors.onSurfaceVariant
@@ -444,7 +444,7 @@ fun BookDetailPage(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "READ SAMPLE / BORROW",
+                                    text = "Open preview",
                                     style = typo.uiMicro,
                                     color = if (hasSample) colors.onPrimary else colors.onSurfaceVariant
                                 )
@@ -457,21 +457,21 @@ fun BookDetailPage(
                                     .background(if (isSaved) colors.inverseSurface else colors.surfaceContainer)
                                     .clickable(
                                         role = Role.Button,
-                                        onClickLabel = if (isSaved) "Remove from shelf" else "Add to shelf"
+                                        onClickLabel = if (isSaved) "Remove from saved" else "Save book"
                                     ) { onToggleSave(book) }
                                     .padding(horizontal = 14.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                    imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                                     contentDescription = null,
                                     tint = if (isSaved) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (isSaved) "ON SHELF" else "ADD TO SHELF",
+                                    text = if (isSaved) "Saved" else "Save",
                                     style = typo.uiMicro,
                                     color = if (isSaved) colors.surfaceContainerLowest else colors.onSurface
                                 )
@@ -489,16 +489,16 @@ fun BookDetailPage(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.surfaceContainer)
                                     .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                    .clickable(role = Role.Button, onClickLabel = "Attach EPUB or TXT") {
+                                    .clickable(role = Role.Button, onClickLabel = "Add EPUB or TXT") {
                                         onAttachLocalEbook(book)
                                     }
                                     .padding(horizontal = 10.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.FileOpen, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("ATTACH EPUB/TXT", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
+                                Text("Add EPUB or TXT", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             }
                             Row(
                                 modifier = Modifier
@@ -507,7 +507,7 @@ fun BookDetailPage(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.surfaceContainer)
                                     .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                    .clickable(role = Role.Button, onClickLabel = "Attach audio chapters") {
+                                    .clickable(role = Role.Button, onClickLabel = "Add audio") {
                                         onAttachLocalAudio(book)
                                     }
                                     .padding(horizontal = 10.dp),
@@ -516,7 +516,7 @@ fun BookDetailPage(
                             ) {
                                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("ATTACH AUDIO", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
+                                Text("Add audio", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             }
                         }
                     }
@@ -552,10 +552,10 @@ fun BookDetailPage(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
-                                    book.mediaType == BookMediaType.EBOOK && hasProgress -> "RESUME READING"
-                                    book.mediaType == BookMediaType.EBOOK -> "READ BOOK"
-                                    hasProgress -> "RESUME AUDIOBOOK"
-                                    else -> "LISTEN TO AUDIOBOOK"
+                                    book.mediaType == BookMediaType.EBOOK && hasProgress -> "Continue reading"
+                                    book.mediaType == BookMediaType.EBOOK -> "Read"
+                                    hasProgress -> "Continue listening"
+                                    else -> "Listen"
                                 },
                                 style = typo.uiMicro,
                                 color = colors.onPrimary
@@ -588,7 +588,7 @@ fun BookDetailPage(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("SAVING...", style = typo.uiMicro, color = colors.surfaceContainerLowest)
+                                    Text("Saving…", style = typo.uiMicro, color = colors.surfaceContainerLowest)
                                 } else {
                                     Icon(
                                         imageVector = if (isOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
@@ -598,7 +598,7 @@ fun BookDetailPage(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (isOffline) "OFFLINE" else "DOWNLOAD",
+                                        text = if (isOffline) "Offline" else "Download",
                                         style = typo.uiMicro,
                                         color = if (isOffline) colors.surfaceContainerLowest else colors.onSurface
                                     )
@@ -614,21 +614,21 @@ fun BookDetailPage(
                                     .background(if (isSaved) colors.inverseSurface else colors.surfaceContainer)
                                     .clickable(
                                         role = Role.Button,
-                                        onClickLabel = if (isSaved) "Remove from shelf" else "Add to shelf"
+                                        onClickLabel = if (isSaved) "Remove from saved" else "Save book"
                                     ) { onToggleSave(book) }
                                     .padding(horizontal = 10.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                    imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                                     contentDescription = null,
                                     tint = if (isSaved) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (isSaved) "ON SHELF" else "ADD SHELF",
+                                    text = if (isSaved) "Saved" else "Save",
                                     style = typo.uiMicro,
                                     color = if (isSaved) colors.surfaceContainerLowest else colors.onSurface
                                 )
@@ -678,12 +678,12 @@ fun BookDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                             Column {
-                                Text("AMBIENT MUSIC PAIRING", style = typo.uiMicro, color = colors.onSurface)
+                                Text("Reading playlist", style = typo.uiMicro, color = colors.onSurface)
                                 Text(
-                                    text = pairedPlaylist?.let { "${it.name} (${it.tracks.size} tracks) · starts on open" }
-                                        ?: "None — tap to attach a playlist when reading",
+                                    text = pairedPlaylist?.let { "${it.name} (${it.tracks.size} songs)" }
+                                        ?: "No playlist. Tap to choose one.",
                                     style = typo.body.copy(fontSize = 12.sp),
                                     color = if (pairedPlaylist != null) colors.primary else colors.onSurfaceVariant,
                                     maxLines = 1,
@@ -692,7 +692,7 @@ fun BookDetailPage(
                             }
                         }
                         Text(
-                            text = if (pairedPlaylist != null) "CHANGE" else "PAIR",
+                            text = if (pairedPlaylist != null) "Change" else "Choose",
                             style = typo.uiMicro,
                             color = colors.primary
                         )
@@ -710,7 +710,7 @@ fun BookDetailPage(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("SYNOPSIS & EDITION NOTES", style = typo.uiMicro, color = colors.outline)
+                        Text("About this book", style = typo.uiMicro, color = colors.outline)
                         Text(
                             text = stylizeScriptText(book.description),
                             style = typo.body.forScript(book.description),
@@ -725,7 +725,7 @@ fun BookDetailPage(
                     KissaLedgerDivider()
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "CHAPTERS (${book.chapters.size})",
+                        text = "Chapters (${book.chapters.size})",
                         style = typo.uiMicro,
                         color = colors.primary
                     )

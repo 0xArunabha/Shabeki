@@ -72,8 +72,14 @@ internal class KissaSettingsCoordinator(
     private val onRefreshFeaturedBooks: () -> Unit
 ) {
     private var updateCheckJob: Job? = null
+    private var autoCheckGateJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var acousticsSaveJob: Job? = null
+
+    @Volatile
+    private var coldStartUpdateScheduled: Boolean = false
+    @Volatile
+    private var hasCompletedAutoCheckThisSession: Boolean = false
     @Volatile
     private var pendingAutoPromptVersion: String? = null
     @Volatile
@@ -447,7 +453,7 @@ internal class KissaSettingsCoordinator(
             uiState.update {
                 it.copy(
                     listenerProfile = finalProfile,
-                    statusBanner = "Updated Listener Pass"
+                    statusBanner = "Saved profile card"
                 )
             }
         }
@@ -460,15 +466,15 @@ internal class KissaSettingsCoordinator(
                 clearInternalAvatarFiles()
                 val updated = current.copy(avatarUri = null, updatedAtMs = System.currentTimeMillis())
                 repository.setListenerProfile(updated)
-                uiState.update { it.copy(listenerProfile = updated, statusBanner = "Removed pass portrait") }
+                uiState.update { it.copy(listenerProfile = updated, statusBanner = "Removed photo") }
             } else {
                 val copied = copyAvatarUriToInternalFile(uri)
                 if (copied != null) {
                     val updated = current.copy(avatarUri = copied, updatedAtMs = System.currentTimeMillis())
                     repository.setListenerProfile(updated)
-                    uiState.update { it.copy(listenerProfile = updated, statusBanner = "Updated pass portrait") }
+                    uiState.update { it.copy(listenerProfile = updated, statusBanner = "Updated photo") }
                 } else {
-                    uiState.update { it.copy(statusBanner = "Could not load selected portrait image") }
+                    uiState.update { it.copy(statusBanner = "Could not load selected photo") }
                 }
             }
         }
@@ -481,9 +487,9 @@ internal class KissaSettingsCoordinator(
                 it.copy(
                     listenerProfile = it.listenerProfile.copy(guestModePauseHistory = paused),
                     statusBanner = if (paused) {
-                        "Guest Mode ON · Listening history paused"
+                        "Guest mode on. History is paused."
                     } else {
-                        "Guest Mode OFF · Logging listening sessions"
+                        "Guest mode off. History is on."
                     }
                 )
             }
@@ -555,15 +561,15 @@ internal class KissaSettingsCoordinator(
     }
 
     fun testScrobbleConnection(config: ScrobbleConfig) {
-        uiState.update { it.copy(scrobbleConfig = config, scrobbleStatusMessage = "Testing scrobbler...") }
+        uiState.update { it.copy(scrobbleConfig = config, scrobbleStatusMessage = "Testing connection…") }
         scope.launch {
             repository.setScrobbleConfig(config)
             val res = scrobbleClient.testConnection(config)
             uiState.update {
                 it.copy(
                     scrobbleStatusMessage = res.fold(
-                        onSuccess = { msg -> "OK · $msg" },
-                        onFailure = { err -> "Failed · ${err.message ?: "Auth error"}" }
+                        onSuccess = { msg -> "Connected: $msg" },
+                        onFailure = { err -> "Failed: ${err.message ?: "Auth error"}" }
                     )
                 )
             }
@@ -573,13 +579,13 @@ internal class KissaSettingsCoordinator(
     fun flushPendingScrobbles() {
         val cfg = uiState.value.scrobbleConfig
         if (!cfg.isReady) {
-            uiState.update { it.copy(scrobbleStatusMessage = "Enable scrobbling & enter credentials first") }
+            uiState.update { it.copy(scrobbleStatusMessage = "Turn on scrobbling and enter your keys first.") }
             return
         }
         scope.launch {
             val items = repository.pendingScrobblesFlow.first()
             if (items.isEmpty()) {
-                uiState.update { it.copy(scrobbleStatusMessage = "No pending scrobbles queued") }
+                uiState.update { it.copy(scrobbleStatusMessage = "No pending scrobbles") }
                 return@launch
             }
             val result = scrobbleClient.submitScrobbles(cfg, items)
@@ -588,9 +594,9 @@ internal class KissaSettingsCoordinator(
                 it.copy(
                     pendingScrobbleCount = result.remainingPending.size,
                     scrobbleStatusMessage = if (result.submittedCount > 0) {
-                        "Submitted ${result.submittedCount} pending scrobble(s)"
+                        "Sent ${result.submittedCount} scrobble(s)"
                     } else {
-                        "Failed · ${result.lastError ?: "Network error"}"
+                        "Failed: ${result.lastError ?: "Network error"}"
                     }
                 )
             }
@@ -630,12 +636,12 @@ internal class KissaSettingsCoordinator(
             it.copy(
                 statusBanner = if (enabled) {
                     if (acoustics.value.usbBitPerfectSupported) {
-                        "USB bit-perfect requested, EQ & ReplayGain bypassed. Check output telemetry."
+                        "Direct USB requested. Sound effects will bypass when DAC connects."
                     } else {
-                        "Connect a USB DAC on Android 14+ for hardware bit-perfect output"
+                        "Plug in a USB DAC on Android 14+ to use direct USB."
                     }
                 } else {
-                    "Restored standard system audio mixer"
+                    "System audio mixer restored."
                 }
             )
         }
@@ -691,15 +697,15 @@ internal class KissaSettingsCoordinator(
             serverUrl = NavidromeProvider.normalizeServerBaseUrl(config.serverUrl),
             username = config.username.trim()
         )
-        uiState.update { it.copy(navidromeConfig = normalized, navidromeStatusMessage = "Testing connection...") }
+        uiState.update { it.copy(navidromeConfig = normalized, navidromeStatusMessage = "Testing connection…") }
         scope.launch {
             repository.setNavidromeConfig(normalized)
             val res = navidromeProvider.pingServer(normalized)
             uiState.update {
                 it.copy(
                     navidromeStatusMessage = res.fold(
-                        onSuccess = { msg -> "OK · $msg" },
-                        onFailure = { err -> "Failed · ${err.message ?: "Connection error"}" }
+                        onSuccess = { msg -> "Connected: $msg" },
+                        onFailure = { err -> "Failed: ${err.message ?: "Connection error"}" }
                     )
                 )
             }
@@ -775,16 +781,36 @@ internal class KissaSettingsCoordinator(
         uiState.update { it.copy(statusBanner = null, undoNotRecommendedTrackId = null) }
     }
 
-    fun maybeAutoCheckAppUpdate(forceImmediate: Boolean = false) {
+    fun markColdStartUpdateScheduled() {
+        coldStartUpdateScheduled = true
+    }
+
+    fun maybeAutoCheckAppUpdate(forceImmediate: Boolean = false, fromColdStart: Boolean = false) {
+        if (fromColdStart) {
+            coldStartUpdateScheduled = false
+        } else if (!forceImmediate && coldStartUpdateScheduled && !hasCompletedAutoCheckThisSession) {
+            // Let KissaViewModel's post-restore startup check settle before ON_RESUME runs a duplicate check.
+            return
+        }
         val current = uiState.value.appUpdate
-        if (current.phase == AppUpdatePhase.CHECKING || current.phase == AppUpdatePhase.DOWNLOADING) return
-        scope.launch {
-            if (!forceImmediate) {
-                val lastCheckMs = repository.lastUpdateCheckMsFlow.first()
-                if (System.currentTimeMillis() - lastCheckMs < AUTO_UPDATE_CHECK_INTERVAL_MS) {
-                    maybeRevealPendingUpdatePrompt()
-                    return@launch
-                }
+        if (current.phase == AppUpdatePhase.CHECKING ||
+            current.phase == AppUpdatePhase.DOWNLOADING ||
+            updateCheckJob?.isActive == true ||
+            autoCheckGateJob?.isActive == true
+        ) {
+            return
+        }
+        val sessionChecked = hasCompletedAutoCheckThisSession
+        autoCheckGateJob = scope.launch {
+            if (shouldSkipAutoCheck(
+                    forceImmediate = forceImmediate,
+                    hasCompletedCheckThisSession = sessionChecked,
+                    lastCheckMs = repository.lastUpdateCheckMsFlow.first(),
+                    nowMs = System.currentTimeMillis()
+                )
+            ) {
+                maybeRevealPendingUpdatePrompt()
+                return@launch
             }
             checkForAppUpdate(userInitiated = false)
         }
@@ -797,6 +823,10 @@ internal class KissaSettingsCoordinator(
                 uiState.update { it.copy(appUpdate = it.appUpdate.copy(isSheetVisible = true)) }
             }
             return
+        }
+        if (userInitiated) {
+            autoCheckGateJob?.cancel()
+            coldStartUpdateScheduled = false
         }
         updateCheckJob?.cancel()
         lastDownloadMissingAsset = false
@@ -815,6 +845,7 @@ internal class KissaSettingsCoordinator(
             }
             val outcome = appUpdateManager.checkForUpdate()
             if (outcome !is AppUpdateCheckOutcome.Failed) {
+                hasCompletedAutoCheckThisSession = true
                 repository.setLastUpdateCheckMs(System.currentTimeMillis())
             }
 
@@ -1184,6 +1215,16 @@ internal class KissaSettingsCoordinator(
         private const val MAX_AVATAR_BYTES = 10L * 1024L * 1024L
         internal const val AUTO_UPDATE_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L
         internal const val AUTO_UPDATE_SNOOZE_MS = 24L * 60L * 60L * 1000L
+
+        internal fun shouldSkipAutoCheck(
+            forceImmediate: Boolean,
+            hasCompletedCheckThisSession: Boolean,
+            lastCheckMs: Long,
+            nowMs: Long
+        ): Boolean {
+            if (forceImmediate || !hasCompletedCheckThisSession || lastCheckMs <= 0L) return false
+            return (nowMs - lastCheckMs) in 0L until AUTO_UPDATE_CHECK_INTERVAL_MS
+        }
 
         internal fun decideRetryAction(
             hasValidCachedApk: Boolean,

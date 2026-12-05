@@ -46,7 +46,7 @@ object ShareCardRenderer {
             val sansBold = loadTypeface(context, R.font.ibm_plex_sans_semibold, Typeface.SANS_SERIF, Typeface.BOLD)
             val mono = loadTypeface(context, R.font.space_mono_bold, Typeface.MONOSPACE, Typeface.BOLD)
 
-            drawCardFrame(canvas, mono, "SHABEKI MONTHLY LEDGER", summary.yearMonth)
+            drawCardFrame(canvas, mono, "Shabeki monthly summary", summary.yearMonth)
 
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFF1E1B18.toInt()
@@ -55,10 +55,10 @@ object ShareCardRenderer {
             }
             canvas.drawText(summary.monthTitle, 84f, 255f, titlePaint)
 
-            drawStatBlock(canvas, 84f, 320f, 436f, 200f, "LISTENING TIME", formatMinutesLarge(summary.listeningMinutes), "${summary.listeningSessions} sessions", mono, sansBold, sans)
-            drawStatBlock(canvas, 560f, 320f, 436f, 200f, "READING TIME", formatMinutesLarge(summary.readingMinutes), "${summary.readingDaysInMonth} active days", mono, sansBold, sans)
-            drawStatBlock(canvas, 84f, 550f, 436f, 190f, "BOOKS FINISHED", "${summary.booksFinishedCount}", summary.finishedBookTitles.firstOrNull()?.take(24) ?: "Keep turning pages", mono, sansBold, sans)
-            drawStatBlock(canvas, 560f, 550f, 436f, 190f, "READING STREAK", "${summary.currentStreakDays}d", "Best streak: ${summary.bestStreakDays}d", mono, sansBold, sans)
+            drawStatBlock(canvas, 84f, 320f, 436f, 200f, "Listening", formatMinutesLarge(summary.listeningMinutes), "${summary.listeningSessions} plays", mono, sansBold, sans)
+            drawStatBlock(canvas, 560f, 320f, 436f, 200f, "Reading", formatMinutesLarge(summary.readingMinutes), "${summary.readingDaysInMonth} days", mono, sansBold, sans)
+            drawStatBlock(canvas, 84f, 550f, 436f, 190f, "Books finished", "${summary.booksFinishedCount}", summary.finishedBookTitles.firstOrNull()?.take(24) ?: "None finished yet", mono, sansBold, sans)
+            drawStatBlock(canvas, 560f, 550f, 436f, 190f, "Reading streak", "${summary.currentStreakDays}d", "Best: ${summary.bestStreakDays}d", mono, sansBold, sans)
 
             val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFB04A2A.toInt()
@@ -66,7 +66,7 @@ object ShareCardRenderer {
                 typeface = mono
                 letterSpacing = 0.12f
             }
-            canvas.drawText("TOP ARTISTS THIS MONTH", 84f, 825f, sectionPaint)
+            canvas.drawText("Top artists", 84f, 825f, sectionPaint)
 
             val rulePaint = Paint().apply { color = 0xFFD9D1C4.toInt(); strokeWidth = 2f }
             canvas.drawLine(84f, 848f, CARD_W - 84f, 848f, rulePaint)
@@ -83,20 +83,20 @@ object ShareCardRenderer {
             }
 
             if (summary.topArtists.isEmpty()) {
-                canvas.drawText("No tracks logged yet this month.", 84f, 920f, artistPaint)
+                canvas.drawText("Nothing played yet this month.", 84f, 920f, artistPaint)
             } else {
                 summary.topArtists.take(5).forEachIndexed { idx, stat ->
                     val y = 918f + idx * 68f
                     val ellipsized = TextUtils.ellipsize(stat.artist, artistPaint, 620f, TextUtils.TruncateAt.END).toString()
                     canvas.drawText("${idx + 1}. $ellipsized", 84f, y, artistPaint)
                     val mins = (stat.totalMs / 60_000f).toInt().coerceAtLeast(1)
-                    val rightTxt = "${mins}m · ${stat.sessionCount}x"
+                    val rightTxt = "${mins} min, ${stat.sessionCount}x"
                     val rw = metaPaint.measureText(rightTxt)
                     canvas.drawText(rightTxt, CARD_W - 84f - rw, y, metaPaint)
                 }
             }
 
-            drawFooter(canvas, mono, "Top Album: ${summary.topAlbum.take(36)}")
+            drawFooter(canvas, mono, "Top album: ${summary.topAlbum.take(36)}")
             saveBitmapToShareUri(context, bmp, "shabeki_ledger_${summary.yearMonth}")
         }
     }
@@ -113,7 +113,7 @@ object ShareCardRenderer {
             val sans = loadTypeface(context, R.font.ibm_plex_sans_regular, Typeface.SANS_SERIF, Typeface.NORMAL)
             val mono = loadTypeface(context, R.font.space_mono_bold, Typeface.MONOSPACE, Typeface.BOLD)
 
-            drawCardFrame(canvas, mono, "NOW SPINNING · SHABEKI", track.sourceType.badge)
+            drawCardFrame(canvas, mono, "Now playing", track.sourceType.badge)
 
             val artBox = RectF(190f, 210f, 890f, 910f)
             val artBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE6DFD3.toInt() }
@@ -161,7 +161,7 @@ object ShareCardRenderer {
             canvas.drawText(aText, 84f, 1068f, artistPaint)
             canvas.drawText(albText, 84f, 1122f, albumPaint)
 
-            drawFooter(canvas, mono, "${track.codecLabel.ifBlank { "LOSSLESS" }} · ${track.catalogNumber}")
+            drawFooter(canvas, mono, "Listening room")
             saveBitmapToShareUri(context, bmp, "shabeki_track_${track.id.hashCode().toUInt()}")
         }
     }
@@ -179,7 +179,7 @@ object ShareCardRenderer {
             val sans = loadTypeface(context, R.font.ibm_plex_sans_regular, Typeface.SANS_SERIF, Typeface.NORMAL)
             val mono = loadTypeface(context, R.font.space_mono_bold, Typeface.MONOSPACE, Typeface.BOLD)
 
-            drawCardFrame(canvas, mono, "DOSTOY READING DESK · SHABEKI", book.sourceFormat.ifBlank { book.mediaType.badge })
+            drawCardFrame(canvas, mono, "Reading room", book.mediaType.badge)
 
             val coverBox = RectF(270f, 200f, 810f, 860f)
             val coverBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE6DFD3.toInt() }
@@ -214,16 +214,16 @@ object ShareCardRenderer {
             val aText = TextUtils.ellipsize(book.author, authorPaint, CARD_W - 168f, TextUtils.TruncateAt.END).toString()
             val pct = ((progress?.progressFraction ?: 0f) * 100f).toInt().coerceIn(0, 100)
             val progLine = when {
-                progress?.isFinished == true -> "Finished · ${book.language}"
-                pct > 0 -> "$pct% read · ${book.language}"
-                else -> "${book.mediaType.badge} · ${book.language}"
+                progress?.isFinished == true -> "Finished, ${book.language}"
+                pct > 0 -> "$pct% read, ${book.language}"
+                else -> "${book.mediaType.badge}, ${book.language}"
             }
 
             canvas.drawText(tText, 84f, 955f, titlePaint)
             canvas.drawText(aText, 84f, 1018f, authorPaint)
             canvas.drawText(progLine, 84f, 1072f, metaPaint)
 
-            drawFooter(canvas, mono, book.sourceName.ifBlank { "Shabeki Reading Room" })
+            drawFooter(canvas, mono, book.sourceName.ifBlank { "Reading room" })
             saveBitmapToShareUri(context, bmp, "shabeki_book_${book.id.hashCode().toUInt()}")
         }
     }
@@ -300,7 +300,7 @@ object ShareCardRenderer {
             textSize = 24f
             typeface = mono
         }
-        canvas.drawText("SHABEKI PLAYER", 84f, CARD_H - 80f, footPaint)
+        canvas.drawText("Shabeki", 84f, CARD_H - 80f, footPaint)
         val trimmed = TextUtils.ellipsize(rightNote, footPaint, 580f, TextUtils.TruncateAt.END).toString()
         val rw = footPaint.measureText(trimmed)
         canvas.drawText(trimmed, CARD_W - 84f - rw, CARD_H - 80f, footPaint)

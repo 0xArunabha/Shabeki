@@ -34,7 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,12 +58,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -78,7 +76,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -469,7 +466,7 @@ fun ListenerPassAvatarButton(
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
-    val (dyeStart, dyeEnd) = remember(profile.passTheme) { profile.passTheme.leatherPalette() }
+    val (dyeStart, _) = remember(profile.passTheme) { profile.passTheme.leatherPalette() }
     val rimColor = if (profile.guestModePauseHistory) {
         colors.hotFlame
     } else {
@@ -487,14 +484,14 @@ fun ListenerPassAvatarButton(
             .clip(RoundedCornerShape(10.dp))
             .semantics {
                 contentDescription = if (profile.guestModePauseHistory) {
-                    "Open Listener Pass (${profile.displayName}), Guest mode active"
+                    "Open profile card (${profile.displayName}), Guest mode"
                 } else {
-                    "Open Listener Pass (${profile.displayName})"
+                    "Open profile card (${profile.displayName})"
                 }
             }
             .clickable(
                 role = Role.Button,
-                onClickLabel = "Open Listener Pass",
+                onClickLabel = "Open profile card",
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
@@ -503,7 +500,7 @@ fun ListenerPassAvatarButton(
             modifier = Modifier
                 .size(31.dp)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(dyeStart, dyeEnd)))
+                .background(dyeStart)
                 .border(1.4.dp, rimColor, CircleShape)
                 .padding(1.5.dp)
                 .clip(CircleShape),
@@ -526,7 +523,6 @@ fun ListenerPassAvatarButton(
                     text = initial,
                     style = typo.editorialSubhead.copy(
                         fontFamily = NewsreaderFamily,
-                        fontStyle = FontStyle.Italic,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     ),
@@ -572,37 +568,9 @@ fun ListenerPassCard(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val haptic = LocalHapticFeedback.current
-    val reduceMotion = rememberReduceMotion()
 
-    val (leatherTop, leatherBottom) = remember(profile.passTheme) { profile.passTheme.leatherPalette() }
-    val sheenProgress = remember { Animatable(-0.6f) }
+    val (leatherTop, _) = remember(profile.passTheme) { profile.passTheme.leatherPalette() }
     var tapSweepCount by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(
-        sheenTriggerKey,
-        tapSweepCount,
-        profile.passTheme,
-        profile.guestModePauseHistory,
-        reduceMotion
-    ) {
-        if (reduceMotion) return@LaunchedEffect
-        sheenProgress.snapTo(-0.6f)
-        sheenProgress.animateTo(
-            targetValue = 1.6f,
-            animationSpec = tween(durationMillis = 1150, easing = FastOutSlowInEasing)
-        )
-        // Calm periodic catch-light on active card
-        if (interactive) {
-            while (true) {
-                delay(8500L)
-                sheenProgress.snapTo(-0.6f)
-                sheenProgress.animateTo(
-                    targetValue = 1.6f,
-                    animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing)
-                )
-            }
-        }
-    }
 
     val shape = RoundedCornerShape(18.dp)
     val effectiveAvatarModel: Any? = when {
@@ -627,65 +595,15 @@ fun ListenerPassCard(
                     Modifier
                 }
             )
-            .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.42f))
+            .shadow(4.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f))
             .clip(shape)
-            .background(Brush.linearGradient(listOf(leatherTop, leatherBottom)))
-            .leatherBindingBackground(
-                cornerRadius = 18.dp,
-                stitchColor = KissaHardwarePalette.BrassFoil.copy(alpha = 0.95f),
-                grainStrength = 1.05f
-            )
-            .border(1.2.dp, Color.Black.copy(alpha = 0.42f), shape)
-            .drawWithContent {
-                drawContent()
-                val shift = sheenProgress.value
-                if (reduceMotion) {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                KissaHardwarePalette.BrassHighlight.copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width * 0.55f, size.height * 0.55f)
-                        )
-                    )
-                } else if (shift > -0.55f && shift < 1.55f) {
-                    val w = size.width
-                    val h = size.height
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.34f to KissaHardwarePalette.BrassFoil.copy(alpha = 0.13f),
-                                0.50f to Color(0xFFFFF8E6).copy(alpha = 0.22f),
-                                0.66f to KissaHardwarePalette.BrassFoil.copy(alpha = 0.11f),
-                                1.0f to Color.Transparent
-                            ),
-                            start = Offset(w * shift, 0f),
-                            end = Offset(w * (shift + 0.38f), h)
-                        )
-                    )
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                KissaHardwarePalette.BrassHighlight.copy(alpha = 0.72f),
-                                Color.Transparent
-                            ),
-                            start = Offset(w * (shift - 0.04f), 0f),
-                            end = Offset(w * (shift + 0.34f), h)
-                        ),
-                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                        style = Stroke(width = 1.35.dp.toPx())
-                    )
-                }
-            }
+            .background(leatherTop)
+            .border(1.dp, Color.Black.copy(alpha = 0.32f), shape)
             .then(
                 if (interactive && onEditPass != null) {
                     Modifier.clickable(
                         role = Role.Button,
-                        onClickLabel = "Edit Listener Pass"
+                        onClickLabel = "Edit profile card"
                     ) {
                         tapSweepCount++
                         onEditPass()
@@ -711,14 +629,14 @@ fun ListenerPassCard(
                 BrassLanyardGrommet()
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = "SHABEKI LISTENING CLUB · PRESS PASS",
-                        style = typo.monoMicro.copy(fontSize = 10.5.sp, letterSpacing = 0.7.sp),
+                        text = "Shabeki profile",
+                        style = typo.bodyMedium.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                         color = KissaHardwarePalette.BrassHighlight.copy(alpha = 0.92f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "NO. ${profile.passSerial.ifBlank { "SHB-042" }.uppercase()}",
+                        text = "#${profile.passSerial.ifBlank { "SHB-042" }.uppercase()}",
                         style = typo.monoBold.copy(fontSize = 11.sp),
                         color = Color(0xFFD8D0C0).copy(alpha = 0.85f),
                         maxLines = 1
@@ -747,8 +665,8 @@ fun ListenerPassCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "GUEST · PAUSED",
-                        style = typo.monoBold.copy(fontSize = 10.sp, letterSpacing = 0.5.sp),
+                        text = "Guest",
+                        style = typo.bodyMedium.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
                         color = KissaHardwarePalette.BrassHighlight
                     )
                 }
@@ -808,7 +726,6 @@ fun ListenerPassCard(
                         text = monogram,
                         style = typo.crateDisplay.copy(
                             fontFamily = NewsreaderFamily,
-                            fontStyle = FontStyle.Italic,
                             fontSize = 26.sp
                         ),
                         color = KissaHardwarePalette.ArchivalCream
@@ -820,7 +737,7 @@ fun ListenerPassCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                val safeName = profile.displayName.trim().ifBlank { "Studio Member" }
+                val safeName = profile.displayName.trim().ifBlank { "Listener" }
                 Text(
                     text = stylizeScriptText(safeName, useSerif = true),
                     style = typo.trackHeadline.copy(fontSize = 21.sp, lineHeight = 25.sp)
@@ -834,7 +751,7 @@ fun ListenerPassCard(
                         if (it.startsWith("@")) it else "@$it"
                     },
                     profile.signatureGear.trim().takeIf { it.isNotBlank() }
-                ).joinToString(" · ")
+                ).joinToString(", ")
                 if (metaHandle.isNotBlank()) {
                     Text(
                         text = stylizeScriptText(metaHandle),
@@ -845,14 +762,13 @@ fun ListenerPassCard(
                     )
                 }
                 val motto = profile.tagline.trim().ifBlank {
-                    "Quiet paper desk · Listening & reading in session"
+                    "Music and books on this phone"
                 }
                 Text(
                     text = stylizeScriptText(motto, useSerif = true),
                     style = typo.body.copy(
                         fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontStyle = FontStyle.Italic
+                        lineHeight = 16.sp
                     ).forScript(motto, useSerif = true),
                     color = Color(0xFFE5DDD0).copy(alpha = 0.86f),
                     maxLines = 2,
@@ -861,13 +777,12 @@ fun ListenerPassCard(
             }
         }
 
-        // Row 3: Cream Archival Cardstock Spec Insert Strip
+        // Row 3: Archival Cardstock Spec Insert Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(archivalBg)
-                .paperGrainBackground(alpha = 0.055f, forceDarkContrast = colors.isDark)
                 .border(1.dp, KissaHardwarePalette.BrassFoil.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -876,8 +791,8 @@ fun ListenerPassCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 val rigText = activeGearName.ifBlank { outputDeviceType }
                 Text(
-                    text = "RIG · ${rigText.uppercase()}",
-                    style = typo.monoBold.copy(fontSize = 11.sp),
+                    text = "Audio: $rigText",
+                    style = typo.bodyMedium.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                     color = archivalInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -906,7 +821,7 @@ fun ListenerPassCard(
                         )
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = "Edit pass"
+                            onClickLabel = "Edit profile card"
                         ) { onEditPass() }
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -919,8 +834,8 @@ fun ListenerPassCard(
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
-                        text = "EDIT PASS",
-                        style = typo.monoBold.copy(fontSize = 10.5.sp),
+                        text = "Edit",
+                        style = typo.bodyMedium.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                         color = if (colors.isDark) KissaHardwarePalette.BrassHighlight else KissaHardwarePalette.ArchivalCreamInk
                     )
                 }
@@ -935,11 +850,7 @@ private fun BrassLanyardGrommet() {
         val center = Offset(size.width / 2f, size.height / 2f)
         val outerR = size.minDimension * 0.46f
         drawCircle(
-            brush = Brush.linearGradient(
-                colors = listOf(KissaHardwarePalette.BrassHighlight, KissaHardwarePalette.BrassShadow),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height)
-            ),
+            color = KissaHardwarePalette.BrassFoil,
             radius = outerR,
             center = center
         )
@@ -979,15 +890,7 @@ private fun ScallopedWaxSeal(modifier: Modifier = Modifier) {
             path.close()
             drawPath(
                 path = path,
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        KissaHardwarePalette.WaxHighlight,
-                        KissaHardwarePalette.WaxOxblood,
-                        KissaHardwarePalette.WaxRim
-                    ),
-                    center = Offset(cx - baseR * 0.28f, cy - baseR * 0.28f),
-                    radius = baseR * 1.45f
-                )
+                color = KissaHardwarePalette.WaxOxblood
             )
             drawPath(
                 path = path,
@@ -1011,7 +914,6 @@ private fun ScallopedWaxSeal(modifier: Modifier = Modifier) {
             text = "S",
             style = LocalKissaTypography.current.editorialSubhead.copy(
                 fontFamily = NewsreaderFamily,
-                fontStyle = FontStyle.Italic,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp
             ),
@@ -1062,7 +964,7 @@ fun ListenerPassEditorSheet(
         guestMode
     ) {
         profile.copy(
-            displayName = displayName.ifBlank { "Studio Member" },
+            displayName = displayName.ifBlank { "Listener" },
             handle = handle,
             tagline = tagline,
             signatureGear = signatureGear,
@@ -1096,7 +998,6 @@ fun ListenerPassEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .paperGrainBackground(alpha = 0.045f)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 18.dp),
@@ -1109,12 +1010,12 @@ fun ListenerPassEditorSheet(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "STUDIO CREDENTIALS",
-                        style = typo.uiMicro,
+                        text = "Profile",
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.primary
                     )
                     Text(
-                        text = "Listener Press Pass",
+                        text = "Profile card",
                         style = typo.crateDisplay.copy(fontSize = 24.sp),
                         color = colors.onSurface
                     )
@@ -1124,7 +1025,7 @@ fun ListenerPassEditorSheet(
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(colors.surfaceContainerHigh)
-                        .clickable(role = Role.Button, onClickLabel = "Close Listener Pass editor", onClick = onDismiss),
+                        .clickable(role = Role.Button, onClickLabel = "Close profile card editor", onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1196,7 +1097,7 @@ fun ListenerPassEditorSheet(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Outlined.PhotoCamera,
+                                imageVector = Icons.Rounded.PhotoCamera,
                                 contentDescription = null,
                                 tint = KissaHardwarePalette.BrassHighlight,
                                 modifier = Modifier.size(22.dp)
@@ -1205,16 +1106,16 @@ fun ListenerPassEditorSheet(
                     }
 
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("PASS PORTRAIT", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                        Text("Photo", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             KissaHardwareChip(
-                                label = "CHOOSE PHOTO",
+                                label = "Choose photo",
                                 active = true,
                                 onClick = onPickAvatar
                             )
                             if (hasAnyAvatar) {
                                 KissaHardwareChip(
-                                    label = "CLEAR",
+                                    label = "Clear",
                                     active = false,
                                     onClick = onClearAvatar
                                 )
@@ -1225,7 +1126,7 @@ fun ListenerPassEditorSheet(
 
                 // Leather Dye Selector
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("LEATHER BINDING DYE", style = typo.uiMicro, color = colors.outline)
+                    Text("Card colour", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.outline)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1261,8 +1162,8 @@ fun ListenerPassEditorSheet(
                                         .border(1.dp, KissaHardwarePalette.BrassFoil.copy(alpha = 0.8f), CircleShape)
                                 )
                                 Text(
-                                    text = theme.label.uppercase(),
-                                    style = typo.uiMicro,
+                                    text = theme.label,
+                                    style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                     color = if (selected) colors.onPrimary else colors.onSurfaceVariant
                                 )
                             }
@@ -1309,8 +1210,8 @@ fun ListenerPassEditorSheet(
                 OutlinedTextField(
                     value = signatureGear,
                     onValueChange = { signatureGear = it.take(48) },
-                    label = { Text("Signature headphones / rig") },
-                    placeholder = { Text("e.g. Sennheiser HD 650 · USB DAC") },
+                    label = { Text("Headphones or speaker") },
+                    placeholder = { Text("Sennheiser HD 650") },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -1318,7 +1219,7 @@ fun ListenerPassEditorSheet(
                 OutlinedTextField(
                     value = tagline,
                     onValueChange = { tagline = it.take(90) },
-                    label = { Text("Listening desk motto") },
+                    label = { Text("Bio") },
                     maxLines = 2,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -1345,15 +1246,15 @@ fun ListenerPassEditorSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Guest Mode · Incognito Listening Desk",
+                            text = "Guest mode",
                             style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface
                         )
                         Text(
                             text = if (guestMode) {
-                                "ON · Listening logbook & skip signals are paused"
+                                "History is paused while guest mode is on."
                             } else {
-                                "Pause history & skip learning when lending your headphones"
+                                "Pause history when sharing your phone."
                             },
                             style = typo.body.copy(fontSize = 12.sp),
                             color = if (guestMode) colors.hotFlame else colors.onSurfaceVariant
@@ -1363,7 +1264,7 @@ fun ListenerPassEditorSheet(
                     KissaBakeliteSwitch(
                         checked = guestMode,
                         onCheckedChange = { guestMode = it },
-                        contentDescription = "Guest Mode pause history"
+                        contentDescription = "Guest mode pause history"
                     )
                 }
             }
@@ -1376,8 +1277,8 @@ fun ListenerPassEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (guestMode) "GUEST · HISTORY PAUSED" else "LOCAL · NEVER UPLOADED",
-                    style = typo.monoMicro.copy(fontSize = 11.sp),
+                    text = if (guestMode) "Guest mode on" else "Stays on this phone",
+                    style = typo.body.copy(fontSize = 11.5.sp),
                     color = if (guestMode) colors.hotFlame else colors.outline
                 )
                 Box(
@@ -1386,11 +1287,11 @@ fun ListenerPassEditorSheet(
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.primary)
                         .border(1.dp, KissaHardwarePalette.BrassFoil.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Stamp and save Listener Pass") {
+                        .clickable(role = Role.Button, onClickLabel = "Save card") {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onSave(
                                 draftProfile.copy(
-                                    displayName = displayName.trim().ifBlank { "Studio Member" },
+                                    displayName = displayName.trim().ifBlank { "Listener" },
                                     handle = handle.trim(),
                                     tagline = tagline.trim(),
                                     signatureGear = signatureGear.trim(),
@@ -1407,8 +1308,8 @@ fun ListenerPassEditorSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "STAMP & SAVE PASS",
-                        style = typo.uiMicro,
+                        text = "Save card",
+                        style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.onPrimary
                     )
                 }

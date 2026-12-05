@@ -248,24 +248,24 @@ class AppUpdateManager(
 
                         response.code == 403 || response.code == 429 -> {
                             AppUpdateCheckOutcome.Failed(
-                                "GitHub rate limit reached. Please try checking again in a few minutes."
+                                "GitHub rate limit reached. Try again in a few minutes."
                             )
                         }
 
                         else -> {
                             AppUpdateCheckOutcome.Failed(
-                                "Couldn't check for updates right now (HTTP ${response.code}). Please try again in a moment."
+                                "Could not check for updates (HTTP ${response.code}). Try again."
                             )
                         }
                     }
                 }
             } catch (_: IOException) {
                 AppUpdateCheckOutcome.Failed(
-                    "Couldn't reach the update service. Check your connection and try again."
+                    "Could not reach update service. Check your connection."
                 )
             } catch (_: Throwable) {
                 AppUpdateCheckOutcome.Failed(
-                    "Couldn't check for updates right now. Please try again in a moment."
+                    "Could not check for updates right now. Try again."
                 )
             }
         }
@@ -289,13 +289,13 @@ class AppUpdateManager(
 
                     fallback.code == 403 || fallback.code == 429 -> {
                         AppUpdateCheckOutcome.Failed(
-                            "GitHub rate limit reached. Please try checking again in a few minutes."
+                            "GitHub rate limit reached. Try again in a few minutes."
                         )
                     }
 
                     else -> {
                         AppUpdateCheckOutcome.Failed(
-                            "Couldn't check for updates right now. Please try again in a moment."
+                            "Could not check for updates right now. Try again."
                         )
                     }
                 }
@@ -427,7 +427,7 @@ class AppUpdateManager(
                         )
                     }
                     if (!response.isSuccessful) {
-                        val msg = "Couldn't download the update right now (HTTP ${response.code}). Please try again."
+                        val msg = "Download failed (HTTP ${response.code}). Try again."
                         return if (response.code in setOf(400, 401, 403, 404, 410, 451)) {
                             Result.failure(
                                 NonRetryableUpdateDownloadException(
@@ -444,13 +444,13 @@ class AppUpdateManager(
                     if (contentType.contains("text/html", ignoreCase = true)) {
                         return Result.failure(
                             NonRetryableUpdateDownloadException(
-                                "Received a web page instead of the APK package (check Wi-Fi sign-in or network) and try again."
+                                "Received a web page instead of the update file. Check Wi-Fi and try again."
                             )
                         )
                     }
 
                     val body = response.body ?: return Result.failure(
-                        IOException("Empty response while downloading the update. Please try again.")
+                        IOException("Download failed. Try again.")
                     )
                     val isPartialResume = response.code == 206 && resumeOffset > 0L &&
                         parseContentRangeStart(response.header("Content-Range")) == resumeOffset

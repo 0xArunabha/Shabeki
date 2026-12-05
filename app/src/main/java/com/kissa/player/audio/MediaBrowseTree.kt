@@ -122,7 +122,7 @@ object MediaBrowseTree {
                 browsableFolder(
                     id = "$PREFIX_AUDIOBOOK${book.id}",
                     title = book.title,
-                    subtitle = "${book.author} · ${book.chapters.size} chapters",
+                    subtitle = "${book.author}, ${book.chapters.size} chapters",
                     mediaType = MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
                 )
             }

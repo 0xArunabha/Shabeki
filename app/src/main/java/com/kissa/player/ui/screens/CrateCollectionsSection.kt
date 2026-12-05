@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,7 +55,6 @@ import com.kissa.player.data.model.LibraryLayoutMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.kissaTactilePress
-import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -102,7 +102,6 @@ internal fun AlbumsLibraryGrid(
                         .kissaTactilePress(pressedScale = 0.98f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isPlaying) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-                        .paperGrainBackground(alpha = 0.04f)
                         .border(
                             if (isPlaying) 1.5.dp else 1.dp,
                             if (isPlaying) colors.primary else colors.outlineVariant.copy(alpha = 0.5f),
@@ -137,8 +136,8 @@ internal fun AlbumsLibraryGrid(
                         )
                         val sub = buildString {
                             append(crate.artist)
-                            append(" · ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}")
-                            if (durText.isNotEmpty()) append(" · $durText")
+                            append(", ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}")
+                            if (durText.isNotEmpty()) append(", $durText")
                         }
                         Text(
                             text = stylizeScriptText(sub),
@@ -180,7 +179,6 @@ internal fun AlbumsLibraryGrid(
                                 .kissaTactilePress(pressedScale = 0.97f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.surfaceContainerLowest)
-                                .paperGrainBackground(alpha = 0.04f)
                                 .border(
                                     if (isPlaying || selected) 1.5.dp else 1.dp,
                                     if (isPlaying || selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
@@ -229,7 +227,7 @@ internal fun AlbumsLibraryGrid(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val subtitleLine = "${crate.artist} · ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}"
+                            val subtitleLine = "${crate.artist}, ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}"
                             Text(
                                 text = stylizeScriptText(subtitleLine),
                                 style = typo.body.copy(fontSize = 12.sp).forScript(subtitleLine),
@@ -320,7 +318,7 @@ internal fun ArtistsLibraryList(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${group.albumCount} ${if (group.albumCount == 1) "album" else "albums"} · ${group.tracks.size} ${if (group.tracks.size == 1) "song" else "songs"}",
+                            text = "${group.albumCount} ${if (group.albumCount == 1) "album" else "albums"}, ${group.tracks.size} ${if (group.tracks.size == 1) "song" else "songs"}",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant,
                             maxLines = 1
@@ -381,7 +379,7 @@ internal fun FoldersLibraryList(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.FolderOpen,
+                            imageVector = Icons.Rounded.FolderOpen,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(20.dp)
@@ -471,8 +469,8 @@ internal fun PhysicalCrateDeckSection(
                             Text("Prev", style = typo.uiMicro, color = colors.onSurfaceVariant)
                         }
                         Text(
-                            text = "ALBUM ${activeCrateIndex + 1} / ${crates.size}",
-                            style = typo.uiMicro,
+                            text = "${activeCrateIndex + 1} of ${crates.size}",
+                            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface
                         )
                         Row(
@@ -520,7 +518,7 @@ internal fun PhysicalCrateDeckSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${activeCrate.tracks.size} SONGS", style = typo.uiMicro, color = colors.outline)
+                    Text("${activeCrate.tracks.size} songs", style = typo.body.copy(fontSize = 12.sp), color = colors.outline)
                     Text(activeCrate.tracks.firstOrNull()?.codecLabel ?: "", style = typo.monoMicro, color = colors.onSurfaceVariant)
                 }
             }
@@ -679,8 +677,8 @@ internal fun PhysicalVinylCrateCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("${activeCrate.catalogNumber} · ${activeCrate.year}", style = typo.monoMicro, color = colors.primary)
-                Text("${activeCrate.tracks.size} TRACKS", style = typo.monoMicro, color = colors.outline)
+                Text(activeCrate.year, style = typo.monoMicro, color = colors.primary)
+                Text("${activeCrate.tracks.size} songs", style = typo.body.copy(fontSize = 11.5.sp), color = colors.outline)
             }
 
             Spacer(Modifier.height(4.dp))
@@ -691,7 +689,9 @@ internal fun PhysicalVinylCrateCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val artistLabelLine = "${activeCrate.artist} · ${activeCrate.label}"
+            val artistLabelLine = listOf(activeCrate.artist, activeCrate.label)
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
             Text(
                 text = stylizeScriptText(artistLabelLine),
                 style = typo.body.forScript(artistLabelLine),
@@ -732,7 +732,7 @@ internal fun CrateSpineStrip(crate: AlbumCrate, widthFraction: Float, containerC
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val spineTitle = "${crate.catalogNumber} · ${crate.title.uppercase()}"
+        val spineTitle = crate.title
         Text(
             text = stylizeScriptText(spineTitle),
             style = typo.monoMicro.copy(fontSize = 12.sp).forScript(spineTitle),

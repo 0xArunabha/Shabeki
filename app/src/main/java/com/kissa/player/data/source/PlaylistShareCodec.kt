@@ -247,7 +247,7 @@ object PlaylistShareCodec {
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(
                 Intent.EXTRA_TEXT,
-                "Import '${playlist.name}' (${playlist.tracks.size} tracks) in Shabeki -> Library -> Playlists -> Import"
+                "Import '${playlist.name}' (${playlist.tracks.size} songs) in Shabeki. Go to Library, Playlists, then Import."
             )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

@@ -114,10 +114,10 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
             val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
             val chNum = (progress?.chapterIndex ?: 0) + 1
             val label = when {
-                book == null -> "Dostoy Reading Desk"
-                progress?.isFinished == true -> "${book.title} · Finished"
-                pct > 0 -> "${book.title} · $pct% · Ch. $chNum"
-                else -> "${book.title} · Ch. $chNum"
+                book == null -> "Reading room"
+                progress?.isFinished == true -> "${book.title}, Finished"
+                pct > 0 -> "${book.title}, $pct%, Ch. $chNum"
+                else -> "${book.title}, Ch. $chNum"
             }
             prefs.edit {
                 putString(KEY_BOOK_LABEL, label)
@@ -140,11 +140,11 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
         private fun pushUpdates(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val title = prefs.getString(KEY_TRACK_TITLE, null) ?: "Shabeki"
-            val artist = prefs.getString(KEY_TRACK_ARTIST, null) ?: "Tap Play to resume"
+            val artist = prefs.getString(KEY_TRACK_ARTIST, null) ?: "Tap play to resume"
             val mediaUri = prefs.getString(KEY_TRACK_MEDIA_URI, null)
             val artworkUri = prefs.getString(KEY_TRACK_ARTWORK_URI, null) ?: prefs.getString(KEY_BOOK_COVER, null)
             val isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
-            val bookLabel = prefs.getString(KEY_BOOK_LABEL, null) ?: "Dostoy Reading Desk"
+            val bookLabel = prefs.getString(KEY_BOOK_LABEL, null) ?: "Reading room"
             val bookPct = prefs.getInt(KEY_BOOK_PCT, 0).coerceIn(0, 100)
 
             val coverBmp = decodeSmallCoverBitmap(context, artworkUri, mediaUri)

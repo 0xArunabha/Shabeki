@@ -19,8 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -186,7 +186,9 @@ internal fun SearchLibraryRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val artistAlbum = "${track.artist} · ${track.album}"
+                val artistAlbum = listOf(track.artist, track.album)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
                 Text(
                     text = stylizeScriptText(artistAlbum),
                     style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
@@ -196,12 +198,8 @@ internal fun SearchLibraryRow(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            val liveStreamLabel = track.codecLabel.ifBlank { track.sideCode }
-                .takeIf { it.isNotBlank() && !it.equals("AUDIO", ignoreCase = true) }
-                ?.let { "LIVE ${it.uppercase()}" }
-                ?: "LIVE RADIO"
             Text(
-                text = if (track.isLiveStream) liveStreamLabel else formatTimecode(track.durationMs),
+                text = if (track.isLiveStream) "Live" else formatTimecode(track.durationMs),
                 style = typo.monoMicro,
                 color = colors.onSurfaceVariant
             )
@@ -358,7 +356,7 @@ internal fun SearchRadioResultRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val radioSub = "${track.artist} · ${track.album}"
+                val radioSub = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(", ")
                 Text(
                     text = stylizeScriptText(radioSub),
                     style = typo.body.copy(fontSize = 12.sp).forScript(radioSub),
@@ -368,13 +366,8 @@ internal fun SearchRadioResultRow(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            val radioBadge = if (track.catalogNumber.startsWith("RB-")) {
-                "LIVE · ${track.codecLabel.ifBlank { "RADIO" }}"
-            } else {
-                "LIVE · FLAC"
-            }
             Text(
-                text = radioBadge,
+                text = "Live",
                 style = typo.monoMicro,
                 color = colors.primary,
                 maxLines = 1
@@ -480,7 +473,9 @@ internal fun SearchCatalogResultRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val artistAlbum = "${track.artist} · ${track.album}"
+                val artistAlbum = listOf(track.artist, track.album)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
                 Text(
                     text = stylizeScriptText(artistAlbum),
                     style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
@@ -516,7 +511,7 @@ internal fun SearchCatalogResultRow(
                 ) {
                     Icon(
                         imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
-                        contentDescription = if (isSaved) "Remove from crate" else "Save to crate",
+                        contentDescription = if (isSaved) "Remove from saved" else "Save",
                         tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
@@ -579,7 +574,7 @@ internal fun SearchArchiveAlbumCard(
     var expanded by remember(albumTitle, tracks.size) { mutableStateOf(initiallyExpanded) }
     val leadTrack = tracks.firstOrNull() ?: return
     val totalDurationMs = tracks.sumOf { it.durationMs }
-    val codec = leadTrack.codecLabel.ifBlank { "HI-RES FLAC" }
+    val codec = "FLAC"
     val allOffline = tracks.all { it.offlineCacheKey != null && it.offlineCacheKey in cachedKeys }
     val anyDownloading = tracks.any { it.offlineCacheKey != null && it.offlineCacheKey in downloadingKeys }
 
@@ -623,15 +618,11 @@ internal fun SearchArchiveAlbumCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val artistLine = buildString {
-                    append(albumArtist)
-                    append(" · ")
-                    append("${tracks.size} tracks")
-                    if (totalDurationMs > 0L) {
-                        append(" · ")
-                        append(formatTimecode(totalDurationMs))
-                    }
-                }
+                val artistLine = listOfNotNull(
+                    albumArtist.takeIf { it.isNotBlank() },
+                    "${tracks.size} tracks",
+                    if (totalDurationMs > 0L) formatTimecode(totalDurationMs) else null
+                ).joinToString(", ")
                 Text(
                     text = stylizeScriptText(artistLine),
                     style = typo.body.copy(fontSize = 12.sp).forScript(artistLine),
@@ -678,7 +669,7 @@ internal fun SearchArchiveAlbumCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "PLAY ALBUM",
+                    text = "Play album",
                     style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                     color = colors.onPrimary
                 )
@@ -707,7 +698,7 @@ internal fun SearchArchiveAlbumCard(
                     )
                 } else {
                     Icon(
-                        imageVector = if (allOffline) Icons.Rounded.CheckCircle else Icons.Outlined.DownloadForOffline,
+                        imageVector = if (allOffline) Icons.Rounded.CheckCircle else Icons.Rounded.DownloadForOffline,
                         contentDescription = null,
                         tint = if (allOffline) colors.primary else colors.onSurface,
                         modifier = Modifier.size(15.dp)
@@ -715,9 +706,9 @@ internal fun SearchArchiveAlbumCard(
                 }
                 Text(
                     text = when {
-                        anyDownloading -> "DOWNLOADING..."
-                        allOffline -> "ALBUM OFFLINE"
-                        else -> "DOWNLOAD ALBUM"
+                        anyDownloading -> "Downloading…"
+                        allOffline -> "Offline"
+                        else -> "Download album"
                     },
                     style = typo.uiMicro,
                     color = if (allOffline) colors.primary else colors.onSurface
@@ -731,19 +722,19 @@ internal fun SearchArchiveAlbumCard(
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainer)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Play $albumTitle as Side A and Side B", onClick = onPlayWithVinylSides)
+                        .clickable(role = Role.Button, onClickLabel = "Play $albumTitle in halves", onClick = onPlayWithVinylSides)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Album,
+                        imageVector = Icons.Rounded.Album,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "SIDE A·B",
+                        text = "Play in halves",
                         style = typo.uiMicro,
                         color = colors.onSurface
                     )
@@ -761,15 +752,12 @@ internal fun SearchArchiveAlbumCard(
                     val isDownloading = cacheKey != null && cacheKey in downloadingKeys
                     SearchCatalogResultRow(
                         track = track,
-                        metaLabel = buildString {
-                            append("${index + 1}. ")
-                            if (track.durationMs > 0L) {
-                                append(formatTimecode(track.durationMs))
-                                append(" · ")
-                            }
-                            append(track.codecLabel.ifBlank { "HI-RES FLAC" })
-                            if (isCached) append(" · OFFLINE")
-                        },
+                        metaLabel = listOfNotNull(
+                            "${index + 1}",
+                            if (track.durationMs > 0L) formatTimecode(track.durationMs) else null,
+                            "FLAC",
+                            if (isCached) "Offline" else null
+                        ).joinToString(", "),
                         isSaved = isSaved,
                         isActive = track.id == activeTrackId,
                         showOfflineAction = cacheKey != null,

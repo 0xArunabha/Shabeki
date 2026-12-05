@@ -33,19 +33,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -112,8 +112,6 @@ import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
-import com.kissa.player.ui.components.ListenerPassCard
-import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -251,7 +249,6 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
-            .paperGrainBackground(alpha = 0.05f)
     ) {
         // Consume stray taps on blank areas without intercepting child controls or TalkBack focus.
         Box(
@@ -348,10 +345,6 @@ fun SettingsScreen(
                     streamCacheLimitMb = streamCacheLimitMb,
                     tasteCount = tasteCount,
                     appUpdate = appUpdate,
-                    listenerProfile = listenerProfile,
-                    audioGearProfiles = audioGearProfiles,
-                    onOpenListenerPassEditor = onOpenListenerPassEditor,
-                    onToggleGuestMode = onToggleGuestMode,
                     onSelectSection = onSelectSection,
                     onSelectSurfaceMode = onSelectSurfaceMode,
                     onSetSleepTimer = onSetSleepTimer,
@@ -463,19 +456,33 @@ fun SettingsScreen(
                     logs = logs,
                     onUpdateNote = onUpdateLogNote,
                     embeddedHeader = {},
-                    bottomPadding = 28.dp,
-                    onOpenMonthlyLedger = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
+                    bottomPadding = 28.dp
                 )
 
-                SettingsSection.MONTHLY_LEDGER -> MonthlyLedgerScreen(
-                    yearMonth = selectedLedgerMonth,
-                    logs = logs,
-                    savedBooks = savedBooks,
-                    bookProgressMap = bookProgressMap,
-                    dailyReadingStats = dailyReadingStats,
-                    onShiftMonth = onShiftLedgerMonth,
-                    onShareLedger = onShareMonthlyLedger
-                )
+                SettingsSection.MONTHLY_LEDGER -> {
+                    val activeGearName = remember(
+                        audioGearProfiles,
+                        acoustics.activeGearProfileId,
+                        acoustics.outputDeviceName
+                    ) {
+                        audioGearProfiles.firstOrNull { it.id == acoustics.activeGearProfileId }?.name
+                            ?: acoustics.outputDeviceName
+                    }
+                    MonthlyLedgerScreen(
+                        yearMonth = selectedLedgerMonth,
+                        logs = logs,
+                        savedBooks = savedBooks,
+                        bookProgressMap = bookProgressMap,
+                        dailyReadingStats = dailyReadingStats,
+                        onShiftMonth = onShiftLedgerMonth,
+                        onShareLedger = onShareMonthlyLedger,
+                        listenerProfile = listenerProfile,
+                        activeGearName = activeGearName,
+                        outputDeviceType = acoustics.outputDeviceType,
+                        onEditProfile = onOpenListenerPassEditor,
+                        onToggleGuestMode = onToggleGuestMode
+                    )
+                }
 
                 SettingsSection.ABOUT -> SettingsAboutBody(
                     crashReportSummary = crashReportSummary,
@@ -515,10 +522,6 @@ private fun SettingsOverviewBody(
     streamCacheLimitMb: Int,
     tasteCount: Int,
     appUpdate: AppUpdateUiState = AppUpdateUiState(),
-    listenerProfile: ListenerProfile = ListenerProfile(),
-    audioGearProfiles: List<AudioGearProfile> = emptyList(),
-    onOpenListenerPassEditor: () -> Unit = {},
-    onToggleGuestMode: (Boolean) -> Unit = {},
     onSelectSection: (SettingsSection) -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit,
@@ -531,34 +534,16 @@ private fun SettingsOverviewBody(
         ((cacheSummary.usedBytes + cachedBooksBytes + streamCacheUsedBytes) / (1024f * 1024f))
     }
     val totalListenMin = remember(logs) { logs.sumOf { it.durationPlayedMs } / 60_000L }
-    val activeGearName = remember(audioGearProfiles, acoustics.activeGearProfileId, acoustics.outputDeviceName) {
-        audioGearProfiles.firstOrNull { it.id == acoustics.activeGearProfileId }?.name
-            ?: acoustics.outputDeviceName
-    }
-    val passListenSummary = remember(totalListenMin, logs.size, savedBookCount) {
-        val hrs = String.format(java.util.Locale.US, "%.1f", totalListenMin / 60f)
-        "$hrs HRS · ${logs.size} PLAYS · $savedBookCount BOOKS"
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            ListenerPassCard(
-                profile = listenerProfile,
-                activeGearName = activeGearName,
-                outputDeviceType = acoustics.outputDeviceType,
-                listeningSummary = passListenSummary,
-                onEditPass = onOpenListenerPassEditor,
-                onToggleGuestMode = onToggleGuestMode
-            )
-        }
 
         item {
             Text(
-                text = "Choose how Shabeki looks, sounds, reads & stores files.",
+                text = "Set how Shabeki looks, sounds and stores files.",
                 style = typo.body,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 2.dp)
@@ -567,7 +552,7 @@ private fun SettingsOverviewBody(
 
         // Group 1: Appearance & Home Interests (placed right at top for instant reach)
         item {
-            SettingsGroupSection(label = "APPEARANCE & HOME") {
+            SettingsGroupSection(label = "Appearance") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -621,7 +606,7 @@ private fun SettingsOverviewBody(
                             val rem = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
                                 "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')} left"
                             } else sleepTimerOption.label
-                            Text("Sleep timer · $rem", style = typo.body.copy(fontSize = 12.5.sp), color = colors.primary)
+                            Text("Sleep timer: $rem", style = typo.body.copy(fontSize = 12.5.sp), color = colors.primary)
                             Text(
                                 text = "Turn off",
                                 style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
@@ -638,8 +623,8 @@ private fun SettingsOverviewBody(
                 }
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Home Tastes & Interests",
-                    subtitle = if (tasteCount > 0) "$tasteCount topics picked for your home feed" else "Pick music & book genres you enjoy",
+                    title = "Home interests",
+                    subtitle = if (tasteCount > 0) "$tasteCount topics picked" else "Pick music and book genres",
                     icon = Icons.Rounded.Tune,
                     onClick = onEditInterests
                 )
@@ -648,33 +633,33 @@ private fun SettingsOverviewBody(
 
         // Group 2: Audio & Reading
         item {
-            SettingsGroupSection(label = "AUDIO & READING") {
+            SettingsGroupSection(label = "Audio and reading") {
                 val soundSubtitle = buildList {
                     add(acoustics.autoEqName?.let { "AutoEQ: $it" } ?: acoustics.presetName)
                     if (acoustics.stage3D.isActive && !acoustics.usbBitPerfectActive) {
                         add("3D ${acoustics.stage3D.preset.label}")
                     }
                     add(if (acoustics.eqEnabled && !acoustics.usbBitPerfectActive) "EQ on" else "EQ off")
-                }.joinToString(" · ")
+                }.joinToString(", ")
                 val soundBadge = when {
-                    acoustics.usbBitPerfectActive -> "DIRECT USB"
-                    acoustics.stage3D.isActive -> "3D STAGE"
-                    acoustics.autoEqName != null -> "AUTOEQ"
-                    acoustics.eqEnabled -> "ON"
-                    else -> "OFF"
+                    acoustics.usbBitPerfectActive -> "Direct USB"
+                    acoustics.stage3D.isActive -> "3D"
+                    acoustics.autoEqName != null -> "AutoEQ"
+                    acoustics.eqEnabled -> "On"
+                    else -> "Off"
                 }
                 SettingsHubRow(
-                    title = "Sound & Equaliser",
+                    title = "Sound",
                     subtitle = soundSubtitle,
-                    icon = Icons.Outlined.GraphicEq,
+                    icon = Icons.Rounded.GraphicEq,
                     badge = soundBadge,
                     onClick = { onSelectSection(SettingsSection.ACOUSTICS) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Reading Defaults",
-                    subtitle = "${readerTheme.label} page · ${readerFontSizeSp}sp · ${readingSummary.todayMinutes}m read today",
-                    icon = Icons.Outlined.AutoStories,
+                    title = "Reading",
+                    subtitle = "${readerTheme.label} page, ${readerFontSizeSp}sp, ${readingSummary.todayMinutes} min today",
+                    icon = Icons.Rounded.AutoStories,
                     onClick = { onSelectSection(SettingsSection.READER) }
                 )
             }
@@ -686,26 +671,26 @@ private fun SettingsOverviewBody(
             val navidromeLive = navidromeConfig.isConfigured && navidromeConfig.enabled
             val capSuffix = if (CacheLimitPolicy.isUnlimited(streamCacheLimitMb)) "" else " cap"
             val capText = CacheLimitPolicy.formatCapLabel(streamCacheLimitMb) + capSuffix
-            SettingsGroupSection(label = "SOURCES, STORAGE & BACKUPS") {
+            SettingsGroupSection(label = "Sources and backup") {
                 SettingsHubRow(
-                    title = "Book Sources & Servers",
-                    subtitle = "$enabledFeeds online ${if (enabledFeeds == 1) "source" else "sources"} · ${if (navidromeLive) "Server connected" else "No private server"}",
-                    icon = Icons.Outlined.Bookmarks,
-                    badge = if (navidromeLive) "ONLINE" else null,
+                    title = "Sources",
+                    subtitle = "$enabledFeeds ${if (enabledFeeds == 1) "source" else "sources"}, ${if (navidromeLive) "server on" else "no server"}",
+                    icon = Icons.Rounded.Bookmarks,
+                    badge = if (navidromeLive) "Online" else null,
                     onClick = { onSelectSection(SettingsSection.SOURCES) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Downloads & Storage",
-                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB / $capText · ${if (wifiOnlyDownloads) "Wi-Fi only" else "Wi-Fi & mobile"}",
-                    icon = Icons.Outlined.FileDownload,
+                    title = "Downloads and storage",
+                    subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB of $capText, ${if (wifiOnlyDownloads) "Wi-Fi only" else "All networks"}",
+                    icon = Icons.Rounded.FileDownload,
                     onClick = { onSelectSection(SettingsSection.DOWNLOADS) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Backups",
-                    subtitle = "$playlistCount playlists · $favoriteCount favorites · bookmarks & highlights",
-                    icon = Icons.Outlined.FileUpload,
+                    title = "Backup",
+                    subtitle = "$playlistCount playlists, $favoriteCount favorites, saved notes",
+                    icon = Icons.Rounded.FileUpload,
                     onClick = { onSelectSection(SettingsSection.BACKUP) }
                 )
             }
@@ -713,26 +698,26 @@ private fun SettingsOverviewBody(
 
         // Group 4: Activity & Updates
         item {
-            SettingsGroupSection(label = "ACTIVITY & APP") {
+            SettingsGroupSection(label = "Activity and app") {
                 SettingsHubRow(
-                    title = "Listening History",
-                    subtitle = "${logs.size} plays · ${totalListenMin}m listened",
+                    title = "History",
+                    subtitle = "${logs.size} plays, ${totalListenMin} min",
                     icon = Icons.Rounded.History,
                     onClick = { onSelectSection(SettingsSection.LOGBOOK) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
-                    title = "Monthly Summary",
-                    subtitle = "Top artists, reading streak & share card",
-                    icon = Icons.Outlined.LibraryMusic,
+                    title = "Monthly summary",
+                    subtitle = "Stats, top artists and profile card",
+                    icon = Icons.Rounded.LibraryMusic,
                     onClick = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
                 )
                 KissaLedgerDivider()
                 SettingsHubRow(
                     title = "About Shabeki",
-                    subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Updates & licences",
-                    icon = Icons.Outlined.Album,
-                    badge = appUpdate.release?.let { "NEW v${it.versionName}" },
+                    subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    icon = Icons.Rounded.Album,
+                    badge = appUpdate.release?.let { "v${it.versionName}" },
                     onClick = { onSelectSection(SettingsSection.ABOUT) }
                 )
             }
@@ -750,7 +735,7 @@ private fun SettingsGroupSection(
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
             text = label,
-            style = typo.uiMicro,
+            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
             color = colors.outline,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
@@ -759,7 +744,6 @@ private fun SettingsGroupSection(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surfaceContainerLow)
-                .paperGrainBackground(alpha = 0.05f)
                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
         ) {
             content()
@@ -883,13 +867,13 @@ private fun SettingsReaderBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("READING LOG", style = typo.uiMicro, color = colors.onSurface)
+                    Text("Reading log", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("PACE · $measuredWpm WPM", style = typo.monoMicro, color = colors.primary)
+                        Text("$measuredWpm wpm", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.primary)
                         if (measuredWpm != 220) {
                             Text(
-                                text = "RESET",
-                                style = typo.uiMicro,
+                                text = "Reset",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                 color = colors.primary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
@@ -901,9 +885,9 @@ private fun SettingsReaderBody(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(
-                        "TODAY" to "${summary.todayMinutes} min",
-                        "7 DAYS" to "${summary.sevenDayMinutes} min",
-                        "BOOKS" to "$savedBookCount"
+                        "Today" to "${summary.todayMinutes} min",
+                        "7 days" to "${summary.sevenDayMinutes} min",
+                        "Books" to "$savedBookCount"
                     ).forEach { (label, value) ->
                         Column(
                             modifier = Modifier
@@ -913,7 +897,7 @@ private fun SettingsReaderBody(
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(label, style = typo.uiMicro, color = colors.outline)
+                            Text(label, style = typo.bodyMedium.copy(fontSize = 11.sp), color = colors.outline)
                             Text(value, style = typo.monoBold, color = colors.onSurface)
                         }
                     }
@@ -977,7 +961,7 @@ private fun SettingsReaderBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("BOOK TYPOGRAPHY", style = typo.uiMicro, color = colors.onSurface)
+                    Text("Text size", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             modifier = Modifier
@@ -1007,13 +991,13 @@ private fun SettingsReaderBody(
                     }
                 }
                 Text(
-                    text = "“Man is a mystery. It needs to be unravelled, and if you spend your whole life unravelling it, don't say you've wasted time.”",
+                    text = "Shabeki ${BuildConfig.VERSION_NAME}",
                     fontFamily = NewsreaderFamily,
                     fontSize = readerFontSizeSp.sp,
                     lineHeight = (readerFontSizeSp * 1.48f).sp,
                     color = colors.onSurface
                 )
-                Text("READER PAGE FINISH", style = typo.uiMicro, color = colors.outline)
+                Text("Page colour", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.outline)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ReaderSurfaceTheme.entries.forEach { theme ->
                         val selected = theme == readerTheme
@@ -1049,7 +1033,7 @@ private fun SettingsReaderBody(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("AUDIOBOOK SPEED", style = typo.uiMicro, color = colors.onSurface)
+                    Text("Audiobook speed", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     Text("${audiobookSpeed}×", style = typo.monoBold, color = colors.primary)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1071,8 +1055,8 @@ private fun SettingsReaderBody(
                 KissaLedgerDivider()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Outlined.Timer, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                        Text("SLEEP TIMER", style = typo.uiMicro, color = colors.onSurface)
+                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Text("Sleep timer", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     }
                     val remainingLabel = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
                         "${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
@@ -1148,9 +1132,9 @@ private fun SettingsDownloadsBody(
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("LIBRARY INDEX", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Library", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                         Text(
-                            text = "$totalLibraryCount tracks ($localCount local · $hiResCount hi-res · $ytmCount YTM)",
+                            text = "$totalLibraryCount songs ($localCount on phone, $hiResCount hi-res, $ytmCount saved)",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
                         )
@@ -1166,7 +1150,7 @@ private fun SettingsDownloadsBody(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                            Text("RESCAN", style = typo.uiMicro, color = colors.primary)
+                            Text("Rescan", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                         }
                     }
                 }
@@ -1194,7 +1178,7 @@ private fun SettingsDownloadsBody(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Wifi,
+                        imageVector = Icons.Rounded.Wifi,
                         contentDescription = null,
                         tint = if (wifiOnlyDownloads) colors.primary else colors.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
@@ -1207,9 +1191,9 @@ private fun SettingsDownloadsBody(
                         )
                         Text(
                             text = if (wifiOnlyDownloads) {
-                                "ON by default · waits for Wi-Fi before saving songs or books offline"
+                                "Waits for Wi-Fi before saving songs or books."
                             } else {
-                                "OFF · allows downloads over mobile data as well as Wi-Fi"
+                                "Uses Wi-Fi and mobile data for downloads."
                             },
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
@@ -1245,19 +1229,19 @@ private fun SettingsDownloadsBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("CACHE LIMIT · STREAMED & DOWNLOADED", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Cache limit", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                         val capText = CacheLimitPolicy.formatCapLabel(streamCacheLimitMb)
                         Text(
                             text = if (isUnlimitedCache) {
                                 String.format(
                                     java.util.Locale.US,
-                                    "%.1f MB used · Unlimited cache (no auto-eviction)",
+                                    "%.1f MB used, unlimited",
                                     totalUsedMb
                                 )
                             } else {
                                 String.format(
                                     java.util.Locale.US,
-                                    "%.1f MB used / %s cap · oldest files removed first",
+                                    "%.1f MB of %s used",
                                     totalUsedMb,
                                     capText
                                 )
@@ -1280,14 +1264,14 @@ private fun SettingsDownloadsBody(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteSweep,
+                            imageVector = Icons.Rounded.DeleteSweep,
                             contentDescription = null,
                             tint = if (totalUsedBytes > 0L) colors.primary else colors.outline,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "CLEAR ALL",
-                            style = typo.uiMicro,
+                            text = "Clear all",
+                            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = if (totalUsedBytes > 0L) colors.primary else colors.outline
                         )
                     }
@@ -1310,7 +1294,7 @@ private fun SettingsDownloadsBody(
                 Text(
                     text = String.format(
                         java.util.Locale.US,
-                        "Streams: %.1f MB · Offline music (%d): %.1f MB · Offline books: %.1f MB",
+                        "Streams %.1f MB, offline songs (%d) %.1f MB, books %.1f MB",
                         streamMb,
                         cacheSummary.cachedCount,
                         trackMb,
@@ -1366,9 +1350,9 @@ private fun SettingsDownloadsBody(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("OFFLINE TRACKS (${cachedTracks.size})", style = typo.uiMicro, color = colors.onSurface)
+                            Text("Offline songs (${cachedTracks.size})", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                             Text(
-                                text = String.format(java.util.Locale.US, "%.1f MB · tap to inspect or delete individual tracks", trackMb),
+                                text = String.format(java.util.Locale.US, "%.1f MB. Tap to manage.", trackMb),
                                 style = typo.body.copy(fontSize = 12.sp),
                                 color = colors.onSurfaceVariant
                             )
@@ -1397,7 +1381,7 @@ private fun SettingsDownloadsBody(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val cachedMeta = "${item.artist} · ${item.codecLabel} · ${String.format(java.util.Locale.US, "%.2f", sizeMb)} MB"
+                                        val cachedMeta = "${item.artist}, ${String.format(java.util.Locale.US, "%.2f", sizeMb)} MB"
                                         Text(
                                             text = stylizeScriptText(cachedMeta),
                                             style = typo.body.copy(fontSize = 12.sp).forScript(cachedMeta),
@@ -1415,7 +1399,7 @@ private fun SettingsDownloadsBody(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${item.title}", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove ${item.title}", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -1452,9 +1436,9 @@ private fun SettingsBackupBody(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("SHABEKI JSON BACKUP", style = typo.uiMicro, color = colors.onSurface)
+                Text("Backup file", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                 Text(
-                    text = "$playlistCount playlists · $favoriteCount favorites · $logsCount listening logs, plus saved books, reading positions, highlights and notes.",
+                    text = "$playlistCount playlists, $favoriteCount favorites, $logsCount history items and saved books.",
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
@@ -1464,33 +1448,34 @@ private fun SettingsBackupBody(
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.primary)
-                            .clickable(role = Role.Button, onClickLabel = "Export JSON backup") { onExportBackup() }
+                            .clickable(role = Role.Button, onClickLabel = "Export backup") { onExportBackup() }
                             .padding(vertical = 11.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.FileUpload, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("EXPORT JSON", style = typo.uiMicro, color = colors.onPrimary)
+                        Text("Export", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                     }
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainer)
-                            .clickable(role = Role.Button, onClickLabel = "Import JSON backup") { onImportBackup() }
+                            .clickable(role = Role.Button, onClickLabel = "Import backup") { onImportBackup() }
                             .padding(vertical = 11.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("IMPORT JSON", style = typo.uiMicro, color = colors.onSurface)
+                        Text("Import", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     }
                 }
             }
         }
         item {
+            var showBackupDetails by remember { mutableStateOf(false) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1499,12 +1484,29 @@ private fun SettingsBackupBody(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("ANDROID PHONE BACKUP", style = typo.uiMicro, color = colors.onSurface)
+                Text("Phone backup", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                 Text(
-                    text = "Android cloud backup keeps playlists, reading progress, highlights, and settings. Large downloaded audio and book files stay excluded because of Google's 25 MB quota, while cable phone-to-phone transfer carries everything.",
+                    text = "Cloud backup saves playlists, reading progress, highlights and settings. Downloaded music and books are not included.",
                     style = typo.body.copy(fontSize = 12.sp),
                     color = colors.onSurfaceVariant
                 )
+                Text(
+                    text = if (showBackupDetails) "Hide details" else "Learn more",
+                    style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClickLabel = if (showBackupDetails) "Hide details" else "Learn more") {
+                            showBackupDetails = !showBackupDetails
+                        }
+                        .padding(vertical = 2.dp)
+                )
+                if (showBackupDetails) {
+                    Text(
+                        text = "Google allows up to 25 MB for cloud app backups. Cable phone-to-phone transfer carries downloaded files as well.",
+                        style = typo.body.copy(fontSize = 12.sp),
+                        color = colors.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -1541,12 +1543,12 @@ private fun SettingsAboutBody(
             ) {
                 Text("Shabeki", style = typo.trackHeadline, color = colors.onSurface)
                 Text(
-                    text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · ${BuildConfig.APPLICATION_ID}",
+                    text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     style = typo.monoMicro.copy(fontSize = 12.sp),
                     color = colors.primary
                 )
                 Text(
-                    text = "Quiet Paper & Ceramic audio player, EPUB/TXT reader, and audiobook desk.",
+                    text = "Music player and book reader.",
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
@@ -1595,25 +1597,25 @@ private fun SettingsAboutBody(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = when {
-                                appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Downloading Update"
+                                appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Downloading update"
                                 appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
-                                    appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Update Ready to Install"
-                                appUpdate.phase == AppUpdatePhase.ERROR -> "Update Needs Retry"
-                                availableRelease != null -> "New Edition · v${availableRelease.versionName}"
-                                else -> "Check for Updates"
+                                    appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Update ready to install"
+                                appUpdate.phase == AppUpdatePhase.ERROR -> "Update failed"
+                                availableRelease != null -> "New version v${availableRelease.versionName}"
+                                else -> "Check for updates"
                             },
                             style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface
                         )
                         Text(
                             text = when {
-                                appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Tap to view download progress"
+                                appUpdate.phase == AppUpdatePhase.DOWNLOADING -> "Tap to view progress"
                                 appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL ||
-                                    appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Tap to finish installing v${availableRelease?.versionName.orEmpty()}"
+                                    appUpdate.phase == AppUpdatePhase.PERMISSION_REQUIRED -> "Tap to install v${availableRelease?.versionName.orEmpty()}"
                                 appUpdate.phase == AppUpdatePhase.ERROR ->
-                                    appUpdate.errorMessage ?: "Tap to retry or download in browser"
-                                availableRelease != null -> "Tap to view what’s new and update"
-                                else -> "Running version ${BuildConfig.VERSION_NAME}"
+                                    appUpdate.errorMessage ?: "Tap to try again or download online"
+                                availableRelease != null -> "Tap to see what changed"
+                                else -> "Version ${BuildConfig.VERSION_NAME}"
                             },
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant,
@@ -1624,8 +1626,8 @@ private fun SettingsAboutBody(
                 }
                 if (appUpdate.phase == AppUpdatePhase.ERROR) {
                     Text(
-                        text = "RETRY",
-                        style = typo.monoBold,
+                        text = "Retry",
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.error,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -1635,8 +1637,8 @@ private fun SettingsAboutBody(
                     )
                 } else if (hasUpdate) {
                     Text(
-                        text = if (appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL) "INSTALL" else "UPDATE",
-                        style = typo.monoBold,
+                        text = if (appUpdate.phase == AppUpdatePhase.READY_TO_INSTALL) "Install" else "Update",
+                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.onPrimary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -1670,15 +1672,15 @@ private fun SettingsAboutBody(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.BugReport,
+                        imageVector = Icons.Rounded.BugReport,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(18.dp)
                     )
-                    Text("CRASH LOG · ON-DEVICE ONLY", style = typo.uiMicro, color = colors.onSurface)
+                    Text("Crash reports", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                 }
                 Text(
-                    text = "If Shabeki crashes, the last report is saved locally here. Nothing is ever sent automatically.",
+                    text = "If Shabeki crashes, the last report is saved only on this phone.",
                     style = typo.body.copy(fontSize = 12.sp),
                     color = colors.onSurfaceVariant
                 )
@@ -1717,9 +1719,9 @@ private fun SettingsAboutBody(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("SHARE REPORT", style = typo.uiMicro, color = colors.onPrimary)
+                            Text("Share report", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                         }
                         Row(
                             modifier = Modifier
@@ -1732,14 +1734,14 @@ private fun SettingsAboutBody(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("CLEAR", style = typo.uiMicro, color = colors.error)
+                            Text("Clear", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.error)
                         }
                     }
                 } else {
                     Text(
-                        text = "No crash recorded on this device.",
+                        text = "No crashes recorded.",
                         style = typo.bodyMedium.copy(fontSize = 13.sp),
                         color = colors.primary
                     )
@@ -1755,7 +1757,7 @@ private fun SettingsAboutBody(
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Open 3-screen welcome guide") {
+                    .clickable(role = Role.Button, onClickLabel = "Open welcome guide") {
                         onReplayWelcome()
                     }
                     .padding(14.dp),
@@ -1769,8 +1771,8 @@ private fun SettingsAboutBody(
                 ) {
                     Icon(Icons.Rounded.Replay, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                     Column {
-                        Text("Welcome Guide", style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
-                        Text("Replay the 3-screen intro (rooms, imports & backups)", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                        Text("Welcome guide", style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
+                        Text("See how rooms, imports and backups work.", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
                     }
                 }
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -1786,8 +1788,8 @@ private fun SettingsAboutBody(
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
             ) {
                 Text(
-                    text = "FONT LICENCES (SIL OFL 1.1)",
-                    style = typo.uiMicro,
+                    text = "Font licences (SIL OFL 1.1)",
+                    style = typo.bodyMedium.copy(fontSize = 12.sp),
                     color = colors.outline,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
@@ -1818,7 +1820,7 @@ private fun SettingsAboutBody(
         AlertDialog(
             onDismissRequest = { inspectingLicense = null },
             containerColor = colors.surfaceContainerLow,
-            title = { Text("$name · SIL OFL 1.1", style = typo.editorialSubhead, color = colors.onSurface) },
+            title = { Text("$name (SIL OFL 1.1)", style = typo.editorialSubhead, color = colors.onSurface) },
             text = {
                 LazyColumn(modifier = Modifier.height(320.dp)) {
                     item {
@@ -1828,7 +1830,7 @@ private fun SettingsAboutBody(
             },
             confirmButton = {
                 TextButton(onClick = { inspectingLicense = null }) {
-                    Text("CLOSE", style = typo.uiMicro, color = colors.primary)
+                    Text("Close", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                 }
             }
         )

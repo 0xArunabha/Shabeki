@@ -20,9 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,10 +38,12 @@ import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DailyReadingStat
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.MonthlyLedgerSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.ListenerPassCard
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -57,7 +59,12 @@ fun MonthlyLedgerScreen(
     dailyReadingStats: List<DailyReadingStat>,
     onShiftMonth: (Long) -> Unit,
     onShareLedger: (MonthlyLedgerSummary) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listenerProfile: ListenerProfile? = null,
+    activeGearName: String = "",
+    outputDeviceType: String = "",
+    onEditProfile: (() -> Unit)? = null,
+    onToggleGuestMode: ((Boolean) -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -124,16 +131,34 @@ fun MonthlyLedgerScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.primary)
-                        .clickable(role = Role.Button, onClickLabel = "Share monthly ledger picture") {
+                        .clickable(role = Role.Button, onClickLabel = "Share monthly summary") {
                             onShareLedger(summary)
                         }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
-                    Text("SHARE CARD", style = typo.uiMicro.copy(fontWeight = FontWeight.Bold), color = colors.onPrimary)
+                    Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                    Text("Share", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                 }
+            }
+        }
+
+        if (listenerProfile != null) {
+            item(key = "ledger_profile") {
+                val totalMin = remember(logs) { logs.sumOf { it.durationPlayedMs } / 60_000L }
+                val profileSummary = remember(totalMin, logs.size, savedBooks.size) {
+                    val hrs = String.format(Locale.US, "%.1f", totalMin / 60f)
+                    "$hrs hrs, ${logs.size} plays, ${savedBooks.size} books"
+                }
+                ListenerPassCard(
+                    profile = listenerProfile,
+                    activeGearName = activeGearName,
+                    outputDeviceType = outputDeviceType,
+                    listeningSummary = profileSummary,
+                    onEditPass = onEditProfile,
+                    onToggleGuestMode = onToggleGuestMode
+                )
             }
         }
 
@@ -144,13 +169,13 @@ fun MonthlyLedgerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     LedgerMetricTile(
-                        label = "LISTENING TIME",
+                        label = "Listening",
                         value = formatMinutesCompact(summary.listeningMinutes),
                         sub = "${summary.listeningSessions} sessions",
                         modifier = Modifier.weight(1f)
                     )
                     LedgerMetricTile(
-                        label = "READING TIME",
+                        label = "Reading",
                         value = formatMinutesCompact(summary.readingMinutes),
                         sub = "${summary.readingDaysInMonth} active days",
                         modifier = Modifier.weight(1f)
@@ -161,13 +186,13 @@ fun MonthlyLedgerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     LedgerMetricTile(
-                        label = "BOOKS FINISHED",
+                        label = "Books finished",
                         value = "${summary.booksFinishedCount}",
                         sub = summary.finishedBookTitles.firstOrNull() ?: "None finished yet",
                         modifier = Modifier.weight(1f)
                     )
                     LedgerMetricTile(
-                        label = "READING STREAK",
+                        label = "Reading streak",
                         value = "${summary.currentStreakDays}d",
                         sub = "Best streak: ${summary.bestStreakDays}d",
                         modifier = Modifier.weight(1f)
@@ -187,12 +212,12 @@ fun MonthlyLedgerScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                    Text("TOP ARTISTS THIS MONTH", style = typo.uiMicro, color = colors.primary)
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Text("Top artists", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                 }
                 if (summary.topArtists.isEmpty()) {
                     Text(
-                        text = "No listening sessions recorded for ${summary.monthTitle}.",
+                        text = "Nothing played in ${summary.monthTitle}.",
                         style = typo.body,
                         color = colors.onSurfaceVariant
                     )
@@ -215,7 +240,7 @@ fun MonthlyLedgerScreen(
                             Spacer(Modifier.width(8.dp))
                             val mins = (stat.totalMs / 60_000f).toInt().coerceAtLeast(1)
                             Text(
-                                text = "${mins}m · ${stat.sessionCount} plays",
+                                text = "${mins} min, ${stat.sessionCount} plays",
                                 style = typo.monoMicro,
                                 color = colors.onSurfaceVariant
                             )
@@ -244,12 +269,12 @@ fun MonthlyLedgerScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                    Text("FINISHED IN ${summary.monthTitle.uppercase(Locale.US)}", style = typo.uiMicro, color = colors.primary)
+                    Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Text("Finished in ${summary.monthTitle}", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                 }
                 if (summary.finishedBookTitles.isEmpty()) {
                     Text(
-                        text = "Finish any e-book or audiobook chapter set to record it here.",
+                        text = "Books and audiobooks you finish show up here.",
                         style = typo.body,
                         color = colors.onSurfaceVariant
                     )
@@ -287,7 +312,7 @@ private fun LedgerMetricTile(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text(label, style = typo.uiMicro, color = colors.onSurfaceVariant)
+        Text(label, style = typo.bodyMedium.copy(fontSize = 11.5.sp), color = colors.onSurfaceVariant)
         Text(value, style = typo.crateDisplay.copy(fontSize = 24.sp), color = colors.primary)
         Text(
             text = sub,

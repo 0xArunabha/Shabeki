@@ -82,11 +82,11 @@ import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 
 internal val BOOK_DEFAULT_SUGGESTIONS = listOf(
-    SearchQuerySuggestion("Fyodor Dostoevsky", "RUSSIAN PROSE"),
-    SearchQuerySuggestion("Rabindranath Tagore Gitanjali", "বাংলা / VERSE"),
-    SearchQuerySuggestion("Sherlock Holmes complete audiobook", "DETECTIVE"),
-    SearchQuerySuggestion("Marcus Aurelius Meditations", "STOICISM"),
-    SearchQuerySuggestion("Jane Austen Pride and Prejudice", "CLASSICS"),
+    SearchQuerySuggestion("Fyodor Dostoevsky", "Russian prose"),
+    SearchQuerySuggestion("Rabindranath Tagore Gitanjali", "বাংলা / Verse"),
+    SearchQuerySuggestion("Sherlock Holmes complete audiobook", "Detective"),
+    SearchQuerySuggestion("Marcus Aurelius Meditations", "Philosophy"),
+    SearchQuerySuggestion("Jane Austen Pride and Prejudice", "Classics"),
     SearchQuerySuggestion("Byomkesh Bakshi Bengali", "বাংলা রহস্য")
 )
 
@@ -217,14 +217,14 @@ fun DostoyCatalogScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "OPDS Feeds",
+                            text = "OPDS",
                             style = typo.uiLabel.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.primary
                         )
                     }
                 }
                 Text(
-                    text = "Gutendex, LibriVox, Archive, OPDS & Open Library",
+                    text = "Free e-books, audiobooks and Open Library",
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
@@ -278,7 +278,7 @@ fun DostoyCatalogScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Search titles, authors, LibriVox or Open Library...",
+                                text = "Search books, authors, LibriVox or Open Library…",
                                 style = typo.body,
                                 color = colors.outline,
                                 maxLines = 1,
@@ -315,7 +315,7 @@ fun DostoyCatalogScreen(
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "FIND",
+                                text = "Find",
                                 style = typo.uiMicro,
                                 color = colors.onPrimary
                             )
@@ -432,17 +432,17 @@ internal fun rememberBooksLocalHints(
             savedBooks.forEach { b ->
                 val title = b.title.trim()
                 if (title.length >= 2 && seen.add(title.lowercase())) {
-                    add(title to "YOUR SHELF")
+                    add(title to "Saved")
                 }
                 val author = b.author.trim()
                 if (author.length >= 2 && seen.add(author.lowercase())) {
-                    add(author to "AUTHOR · SHELF")
+                    add(author to "Saved author")
                 }
             }
             modernBooks.forEach { b ->
                 val title = b.title.trim()
                 if (title.length >= 2 && seen.add(title.lowercase())) {
-                    add(title to "MODERN")
+                    add(title to "Modern")
                 }
             }
         }
@@ -484,7 +484,7 @@ internal fun BooksSearchFilterStrip(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Text(
-                        text = tab.label.uppercase(),
+                        text = tab.label,
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
@@ -712,7 +712,7 @@ internal fun BooksTypingSuggestionsPane(
             item(key = "books_typing_pills") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "SUBJECTS & AUTHORS",
+                        text = "Subjects and authors",
                         style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                         color = colors.onSurfaceVariant
                     )
@@ -749,9 +749,9 @@ internal fun BooksTypingSuggestionsPane(
             ) {
                 Text(
                     text = when {
-                        trimmedQuery.isNotEmpty() -> "MATCHING SUGGESTIONS FOR \"$trimmedQuery\""
-                        hasRecentHistory -> "RECENT & TRY SEARCHING"
-                        else -> "TRY SEARCHING"
+                        trimmedQuery.isNotEmpty() -> "Suggestions for \"$trimmedQuery\""
+                        hasRecentHistory -> "Recent searches"
+                        else -> "Try searching"
                     },
                     style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                     color = colors.onSurfaceVariant,
@@ -761,7 +761,7 @@ internal fun BooksTypingSuggestionsPane(
                 )
                 if (trimmedQuery.isEmpty() && hasRecentHistory) {
                     Text(
-                        text = "CLEAR",
+                        text = "Clear",
                         style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.primary,
                         modifier = Modifier
@@ -835,7 +835,7 @@ internal fun BooksSearchResultsPane(
                             if (filter == DostoyCatalogFilter.MODERN && modernBooks.isNotEmpty()) {
                                 item {
                                     Text(
-                                        text = "MODERN ESSENTIALS (${modernBooks.size})",
+                                        text = "Modern (${modernBooks.size})",
                                         style = typo.uiMicro,
                                         color = colors.primary
                                     )
@@ -856,7 +856,7 @@ internal fun BooksSearchResultsPane(
                             } else {
                                 item(key = "books_filter_empty_hint") {
                                     Text(
-                                        text = "TRY SEARCHING (${filter.label.uppercase()} · ${language.label.uppercase()})",
+                                        text = "Try searching (${filter.label}, ${language.label})",
                                         style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                                         color = colors.onSurfaceVariant,
                                         modifier = Modifier.padding(top = 4.dp)
@@ -877,7 +877,7 @@ internal fun BooksSearchResultsPane(
             } else if (isSearching) {
                 item {
                     DostoyLoadingStrip(
-                        message = "Querying Gutendex, LibriVox, Archive, OPDS & Open Library for \"$trimmed\"...",
+                        message = "Searching for \"$trimmed\"…",
                         horizontalPadding = 0.dp
                     )
                 }
@@ -893,7 +893,7 @@ internal fun BooksSearchResultsPane(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("SOURCE NOTICE", style = typo.uiMicro, color = colors.error)
+                            Text("Notice", style = typo.uiMicro, color = colors.error)
                             sourceErrors.forEach { msg ->
                                 Text(
                                     text = msg,
@@ -915,7 +915,7 @@ internal fun BooksSearchResultsPane(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "No editions matched \"$trimmed\" (${language.label}).",
+                                text = "No books matched \"$trimmed\" (${language.label}).",
                                 style = typo.body,
                                 color = colors.onSurfaceVariant
                             )
@@ -926,7 +926,7 @@ internal fun BooksSearchResultsPane(
                                     .clickable(onClick = onSubmitSearch)
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
-                                Text("RETRY SEARCH", style = typo.uiMicro, color = colors.onPrimary)
+                                Text("Try again", style = typo.uiMicro, color = colors.onPrimary)
                             }
                         }
                     }
@@ -935,9 +935,9 @@ internal fun BooksSearchResultsPane(
                         item {
                             Text(
                                 text = if (filter == DostoyCatalogFilter.AUDIOBOOK) {
-                                    "AUDIOBOOK EDITIONS (${results.size})"
+                                    "Audiobooks (${results.size})"
                                 } else {
-                                    "READABLE & PLAYABLE (${results.size})"
+                                    "Readable and playable (${results.size})"
                                 },
                                 style = typo.uiMicro,
                                 color = colors.primary
@@ -961,7 +961,7 @@ internal fun BooksSearchResultsPane(
                         item {
                             Spacer(Modifier.height(if (results.isNotEmpty()) 6.dp else 0.dp))
                             Text(
-                                text = "MODERN & LIBRARY CATALOG (${modernResults.size})",
+                                text = "Modern (${modernResults.size})",
                                 style = typo.uiMicro,
                                 color = colors.outline
                             )
@@ -1004,9 +1004,9 @@ internal fun BooksSearchResultsPane(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text("LOADING MORE...", style = typo.uiMicro, color = colors.primary)
+                                    Text("Loading more…", style = typo.uiMicro, color = colors.primary)
                                 } else {
-                                    Text("LOAD MORE RESULTS", style = typo.uiMicro, color = colors.primary)
+                                    Text("Load more", style = typo.uiMicro, color = colors.primary)
                                 }
                             }
                         }

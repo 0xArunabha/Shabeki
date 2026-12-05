@@ -598,7 +598,7 @@ internal class KissaBooksCoordinator(
             } else {
                 if (!book.hasInAppContent) {
                     uiState.update {
-                        it.copy(statusBanner = "Preview-only edition — open online or attach your EPUB/audio.")
+                        it.copy(statusBanner = "Only a preview is free. Open it online or add your own EPUB or audio file.")
                     }
                     return@launch
                 }
@@ -606,7 +606,7 @@ internal class KissaBooksCoordinator(
                 if (savedBooks.value.none { it.id == resolvedBook.id }) {
                     repository.upsertSavedBook(resolvedBook)
                 }
-                uiState.update { it.copy(statusBanner = "Downloading '${resolvedBook.title}' for offline...") }
+                uiState.update { it.copy(statusBanner = "Downloading '${resolvedBook.title}'…") }
                 val result = bookCacheManager.downloadBookOffline(resolvedBook)
                 result.onSuccess { localPath ->
                     repository.updateSavedBookLocalPath(resolvedBook.id, localPath)
@@ -615,13 +615,13 @@ internal class KissaBooksCoordinator(
                         val cur = state.selectedBookForDetail
                         state.copy(
                             selectedBookForDetail = if (cur?.id == resolvedBook.id) resolvedBook.copy(localFilePath = localPath) else cur,
-                            statusBanner = "Offline ready · '${resolvedBook.title}'",
+                            statusBanner = "Saved '${resolvedBook.title}' offline",
                             cachedBooksBytes = bookCacheManager.totalCachedBytes()
                         )
                     }
                 }.onFailure { err ->
                     uiState.update {
-                        it.copy(statusBanner = "Download failed: ${err.message ?: "Unknown error"}")
+                        it.copy(statusBanner = err.message ?: "Download failed. Please try again.")
                     }
                 }
             }
@@ -673,7 +673,7 @@ internal class KissaBooksCoordinator(
             uiState.update {
                 it.copy(
                     cachedBooksBytes = 0L,
-                    statusBanner = "Cleared all offline books and audiobook chapters"
+                    statusBanner = "Cleared offline books"
                 )
             }
         }
@@ -739,9 +739,9 @@ internal class KissaBooksCoordinator(
         scope.launch {
             val attached = bookCacheManager.attachLocalEbookToBook(book, uri, displayName)
             if (attached != null) {
-                commitAttachedBook(attached, "Attached ${attached.sourceFormat} to '${attached.title}'")
+                commitAttachedBook(attached, "Added ${attached.sourceFormat} to '${attached.title}'")
             } else {
-                uiState.update { it.copy(statusBanner = "Unsupported file — pick a valid .epub or .txt") }
+                uiState.update { it.copy(statusBanner = "Pick an EPUB or TXT file.") }
             }
         }
     }
@@ -752,10 +752,10 @@ internal class KissaBooksCoordinator(
             if (attached != null) {
                 commitAttachedBook(
                     attached,
-                    "Attached ${attached.chapters.size} audio chapter(s) to '${attached.title}'"
+                    "Added ${attached.chapters.size} audio files to '${attached.title}'"
                 )
             } else {
-                uiState.update { it.copy(statusBanner = "Unsupported audio — pick .mp3, .m4b, .m4a, .ogg, or .flac") }
+                uiState.update { it.copy(statusBanner = "Pick an MP3, M4B, M4A, OGG or FLAC file.") }
             }
         }
     }
@@ -1015,7 +1015,7 @@ internal class KissaBooksCoordinator(
             )
             uiState.update {
                 it.copy(
-                    statusBanner = if (exists) "Removed bookmark" else "Bookmarked · $chapterTitle"
+                    statusBanner = if (exists) "Removed bookmark" else "Bookmarked $chapterTitle"
                 )
             }
         }
@@ -1107,7 +1107,7 @@ internal class KissaBooksCoordinator(
                 activeAudiobook = book,
                 isAudiobookDeckExpanded = openDeckAfter,
                 isPlatterExpanded = false,
-                statusBanner = if (book.chapters.isEmpty()) "Loading chapters for '${book.title}'..." else null
+                statusBanner = if (book.chapters.isEmpty()) "Loading chapters for '${book.title}'…" else null
             )
         }
 
@@ -1121,9 +1121,9 @@ internal class KissaBooksCoordinator(
             val resolved = detailResult.book
 
             if (resolved.chapters.isEmpty()) {
-                val detailMsg = detailResult.errorMessage?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                val detailMsg = detailResult.errorMessage?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
                 uiState.update {
-                    it.copy(statusBanner = "No playable audio chapters found for '${resolved.title}'$detailMsg")
+                    it.copy(statusBanner = "No chapters found for '${resolved.title}'.$detailMsg")
                 }
                 return@launch
             }
@@ -1135,7 +1135,7 @@ internal class KissaBooksCoordinator(
                 Track(
                     id = "${resolved.id}_ch_${ch.index}",
                     title = ch.title,
-                    artist = if (resolved.narrator.isNotBlank()) "${resolved.author} · Read by ${resolved.narrator}" else resolved.author,
+                    artist = if (resolved.narrator.isNotBlank()) "${resolved.author}, read by ${resolved.narrator}" else resolved.author,
                     album = resolved.title,
                     catalogNumber = resolved.id,
                     sideCode = "CH.${(ch.index + 1).toString().padStart(2, '0')}",
@@ -1144,8 +1144,8 @@ internal class KissaBooksCoordinator(
                     mediaUri = uri,
                     artworkUri = resolved.coverUri,
                     codecLabel = resolved.sourceFormat.ifBlank { "MP3" },
-                    formatShort = "CH.${ch.index + 1}",
-                    yearLabel = resolved.yearLabel.ifBlank { "LIBRIVOX" },
+                    formatShort = "Ch. ${ch.index + 1}",
+                    yearLabel = resolved.yearLabel.ifBlank { "LibriVox" },
                     linerNote = resolved.description
                 )
             }

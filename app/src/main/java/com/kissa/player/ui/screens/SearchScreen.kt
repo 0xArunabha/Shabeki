@@ -95,12 +95,12 @@ internal val MUSIC_QUICK_PILLS = listOf(
 )
 
 internal val MUSIC_DEFAULT_SUGGESTIONS = listOf(
-    SearchQuerySuggestion("late night jazz piano trio", "NOCTURNE"),
-    SearchQuerySuggestion("24bit concert", "HI-RES FLAC"),
-    SearchQuerySuggestion("chill lofi beats instrumental", "STUDY"),
-    SearchQuerySuggestion("bossa nova acoustic trio", "LOUNGE"),
-    SearchQuerySuggestion("modal jazz quartet", "JAZZ"),
-    SearchQuerySuggestion("ambient electronic", "ATMOS")
+    SearchQuerySuggestion("late night jazz piano trio", "Jazz"),
+    SearchQuerySuggestion("24bit concert", "Concerts"),
+    SearchQuerySuggestion("chill lofi beats instrumental", "Focus"),
+    SearchQuerySuggestion("bossa nova acoustic trio", "Bossa nova"),
+    SearchQuerySuggestion("modal jazz quartet", "Quartets"),
+    SearchQuerySuggestion("ambient electronic", "Ambient")
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -229,7 +229,7 @@ fun SearchScreen(
                     color = colors.onSurface
                 )
                 Text(
-                    text = "Find songs, live radio, ebooks & audiobooks",
+                    text = "Find songs, radio, e-books and audiobooks",
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
@@ -283,11 +283,11 @@ fun SearchScreen(
                         if (discoverQuery.isEmpty()) {
                             Text(
                                 text = when (searchSourceTab) {
-                                    SearchCatalogSource.RADIO -> "Search Radio Browser or live FLAC radio..."
-                                    SearchCatalogSource.ARCHIVE_ORG -> "Search Hi-Res 24-bit / 16-bit FLAC albums..."
-                                    SearchCatalogSource.YTM -> "Search YouTube Music catalog..."
-                                    SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search your Navidrome server..." else "Configure Navidrome in Settings -> Sources"
-                                    SearchCatalogSource.ALL -> "Search YT Music 1st, Hi-Res FLAC, or Radio..."
+                                    SearchCatalogSource.RADIO -> "Search radio stations…"
+                                    SearchCatalogSource.ARCHIVE_ORG -> "Search hi-res albums…"
+                                    SearchCatalogSource.YTM -> "Search YouTube Music…"
+                                    SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search Navidrome…" else "Add your Navidrome server in Settings."
+                                    SearchCatalogSource.ALL -> "Search YouTube Music, hi-res or radio…"
                                 },
                                 style = typo.body,
                                 color = colors.outline,
@@ -325,7 +325,7 @@ fun SearchScreen(
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "FIND",
+                                text = "Find",
                                 style = typo.uiMicro,
                                 color = colors.onPrimary
                             )
@@ -449,11 +449,11 @@ internal fun rememberMusicLocalHints(allTracks: List<Track>): List<Pair<String, 
             allTracks.forEach { t ->
                 val artist = t.artist.trim()
                 if (artist.length >= 2 && seen.add(artist.lowercase())) {
-                    add(artist to "IN LIBRARY")
+                    add(artist to "Saved")
                 }
                 val album = t.album.trim()
                 if (album.length >= 2 && seen.add(album.lowercase())) {
-                    add(album to "ALBUM · LIBRARY")
+                    add(album to "Saved album")
                 }
             }
         }
@@ -492,7 +492,7 @@ internal fun MusicSearchFilterStrip(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Text(
-                        text = source.label.uppercase(),
+                        text = source.label,
                         style = typo.uiMicro.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
@@ -670,7 +670,7 @@ internal fun MusicTypingSuggestionsPane(
             item(key = "music_typing_pills") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "QUICK GENRES",
+                        text = "Quick genres",
                         style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                         color = colors.onSurfaceVariant
                     )
@@ -707,9 +707,9 @@ internal fun MusicTypingSuggestionsPane(
             ) {
                 Text(
                     text = when {
-                        trimmedQuery.isNotEmpty() -> "MATCHING SUGGESTIONS FOR \"$trimmedQuery\""
-                        hasRecentHistory -> "RECENT & TRY SEARCHING"
-                        else -> "TRY SEARCHING"
+                        trimmedQuery.isNotEmpty() -> "Suggestions for \"$trimmedQuery\""
+                        hasRecentHistory -> "Recent searches"
+                        else -> "Try searching"
                     },
                     style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                     color = colors.onSurfaceVariant,
@@ -719,7 +719,7 @@ internal fun MusicTypingSuggestionsPane(
                 )
                 if (trimmedQuery.isEmpty() && hasRecentHistory) {
                     Text(
-                        text = "CLEAR",
+                        text = "Clear",
                         style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.primary,
                         modifier = Modifier
@@ -841,7 +841,7 @@ internal fun MusicSearchResultsPane(
             if (searchSourceTab == SearchCatalogSource.RADIO) {
                 item(key = "search_radio_tab_header") {
                     Text(
-                        text = "DIRECT HTTPS FLAC RADIO · LIVE CHANNELS (${filteredRadioStations.size})",
+                        text = "Live radio (${filteredRadioStations.size})",
                         style = typo.uiMicro,
                         color = colors.primary
                     )
@@ -862,26 +862,26 @@ internal fun MusicSearchResultsPane(
                 item(key = "search_rb_tab_header") {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "RADIO BROWSER · WORLDWIDE DIRECTORY (${radioBrowserResults.size})",
+                        text = "Radio Browser (${radioBrowserResults.size})",
                         style = typo.uiMicro,
                         color = colors.primary
                     )
                 }
                 when {
                     isSearchingRadio -> item(key = "search_rb_loading") {
-                        SearchLoadingCard(message = "Searching Radio Browser stations...")
+                        SearchLoadingCard(message = "Searching radio stations…")
                     }
                     !radioSearchError.isNullOrBlank() -> item(key = "search_rb_error") {
                         SearchPromptCard(
                             message = radioSearchError,
-                            actionLabel = "RETRY",
+                            actionLabel = "Try again",
                             onAction = onSubmitSearch
                         )
                     }
                     radioBrowserResults.isEmpty() -> item(key = "search_rb_empty") {
                         SearchPromptCard(
-                            message = "Search live stations worldwide (e.g. jazz, classical, ambient) or load top-voted streams.",
-                            actionLabel = "LOAD STATIONS",
+                            message = "Search live stations worldwide or load top stations.",
+                            actionLabel = "Load stations",
                             onAction = onSubmitSearch
                         )
                     }
@@ -900,7 +900,7 @@ internal fun MusicSearchResultsPane(
             } else if (searchSourceTab == SearchCatalogSource.NAVIDROME) {
                 item(key = "search_nd_tab_header") {
                     Text(
-                        text = "NAVIDROME / SUBSONIC PERSONAL SERVER (${navidromeResults.size})",
+                        text = "Navidrome (${navidromeResults.size})",
                         style = typo.uiMicro,
                         color = colors.primary
                     )
@@ -908,33 +908,33 @@ internal fun MusicSearchResultsPane(
                 when {
                     !navidromeConfigured -> item(key = "search_nd_unconfigured") {
                         SearchPromptCard(
-                            message = "Connect your personal Navidrome / Subsonic music server in Settings -> Catalogs & Servers.",
-                            actionLabel = "CONFIGURE",
+                            message = "Add your Navidrome or Subsonic server in Settings.",
+                            actionLabel = "Settings",
                             onAction = onOpenSourcesSettings
                         )
                     }
                     isSearchingNavidrome -> item(key = "search_nd_loading") {
-                        SearchLoadingCard(message = "Querying Navidrome server...")
+                        SearchLoadingCard(message = "Searching Navidrome…")
                     }
                     !navidromeError.isNullOrBlank() -> item(key = "search_nd_error") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SearchPromptCard(
                                 message = navidromeError,
-                                actionLabel = "RETRY",
+                                actionLabel = "Try again",
                                 onAction = onSubmitSearch
                             )
                             SearchPromptCard(
-                                message = "Check server URL, username, or password in Catalogs & Servers.",
-                                actionLabel = "SETTINGS",
+                                message = "Check server URL, username or password in Settings.",
+                                actionLabel = "Settings",
                                 onAction = onOpenSourcesSettings
                             )
                         }
                     }
                     navidromeResults.isEmpty() -> item(key = "search_nd_empty") {
                         SearchPromptCard(
-                            message = if (trimmed.isEmpty()) "Tap REFRESH to list newest albums from your server."
-                            else "No Navidrome tracks matched \"$trimmed\".",
-                            actionLabel = if (trimmed.isEmpty()) "REFRESH" else "SEARCH",
+                            message = if (trimmed.isEmpty()) "Tap Refresh to load albums from your server."
+                            else "No Navidrome songs matched \"$trimmed\".",
+                            actionLabel = if (trimmed.isEmpty()) "Refresh" else "Search",
                             onAction = onSubmitSearch
                         )
                     }
@@ -948,14 +948,11 @@ internal fun MusicSearchResultsPane(
                         val isDownloading = cacheKey != null && cacheKey in downloadingVideoIds
                         SearchCatalogResultRow(
                             track = track,
-                            metaLabel = buildString {
-                                if (track.durationMs > 0L) {
-                                    append(formatTimecode(track.durationMs))
-                                    append(" · ")
-                                }
-                                append(track.codecLabel.ifBlank { "NAVIDROME" })
-                                if (isCached) append(" · OFFLINE")
-                            },
+                            metaLabel = listOfNotNull(
+                                if (track.durationMs > 0L) formatTimecode(track.durationMs) else null,
+                                "Navidrome",
+                                if (isCached) "Offline" else null
+                            ).joinToString(", "),
                             isSaved = isSaved,
                             isActive = track.id == activeTrackId,
                             showOfflineAction = cacheKey != null,
@@ -980,7 +977,7 @@ internal fun MusicSearchResultsPane(
                 if (trimmed.isEmpty()) {
                     item(key = "discover_filter_empty_hint") {
                         Text(
-                            text = "TYPE TO SEARCH ${searchSourceTab.label.uppercase()}",
+                            text = "Type to search ${searchSourceTab.label}",
                             style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                             color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp)
@@ -1002,7 +999,7 @@ internal fun MusicSearchResultsPane(
                     if (searchSourceTab == SearchCatalogSource.ALL && libraryMatches.isNotEmpty()) {
                         item(key = "search_local_header") {
                             Text(
-                                text = "IN YOUR LIBRARY (${libraryMatches.size})",
+                                text = "In your library (${libraryMatches.size})",
                                 style = typo.uiMicro,
                                 color = colors.primary
                             )
@@ -1038,17 +1035,13 @@ internal fun MusicSearchResultsPane(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (searchSourceTab == SearchCatalogSource.ALL) {
-                                        "YOUTUBE MUSIC CATALOG · TOP MATCHES"
-                                    } else {
-                                        "YOUTUBE MUSIC CATALOG"
-                                    },
+                                    text = "YouTube Music",
                                     style = typo.uiMicro,
                                     color = colors.primary
                                 )
                                 if (searchSourceTab == SearchCatalogSource.ALL) {
                                     Text(
-                                        text = "HI-RES FLAC →",
+                                        text = "Hi-res",
                                         style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                                         color = colors.primary,
                                         modifier = Modifier
@@ -1063,12 +1056,12 @@ internal fun MusicSearchResultsPane(
                         }
                         when {
                             isSearchingYtm -> item(key = "search_ytm_loading") {
-                                SearchLoadingCard(message = "Searching YouTube Music...")
+                                SearchLoadingCard(message = "Searching YouTube Music…")
                             }
                             ytmResults.isEmpty() -> item(key = "search_ytm_empty") {
                                 SearchPromptCard(
-                                    message = "Tap FIND to query InnerTube for \"$trimmed\".",
-                                    actionLabel = "SEARCH",
+                                    message = "Tap Find to search YouTube Music for \"$trimmed\".",
+                                    actionLabel = "Search",
                                     onAction = onSubmitSearch
                                 )
                             }
@@ -1082,11 +1075,11 @@ internal fun MusicSearchResultsPane(
                                 val isDownloading = vid != null && vid in downloadingVideoIds
                                 SearchCatalogResultRow(
                                     track = track,
-                                    metaLabel = buildString {
-                                        append(formatTimecode(track.durationMs))
-                                        append(" · YT MUSIC")
-                                        if (isCached) append(" · OFFLINE")
-                                    },
+                                    metaLabel = listOfNotNull(
+                                        formatTimecode(track.durationMs),
+                                        "YouTube Music",
+                                        if (isCached) "Offline" else null
+                                    ).joinToString(", "),
                                     isSaved = isSaved,
                                     isActive = track.id == activeTrackId,
                                     showOfflineAction = true,
@@ -1121,13 +1114,13 @@ internal fun MusicSearchResultsPane(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "OPEN HI-RES ARCHIVE · ALBUMS & 24-BIT / 16-BIT FLAC",
+                                    text = "Hi-res albums",
                                     style = typo.uiMicro,
                                     color = colors.primary
                                 )
                                 if (searchSourceTab == SearchCatalogSource.ALL) {
                                     Text(
-                                        text = "MORE HI-RES →",
+                                        text = "See all",
                                         style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
                                         color = colors.primary,
                                         modifier = Modifier
@@ -1142,12 +1135,12 @@ internal fun MusicSearchResultsPane(
                         }
                         when {
                             isSearchingArchiveOrg -> item(key = "search_hires_loading") {
-                                SearchLoadingCard(message = "Searching Archive.org albums & full tracklists...")
+                                SearchLoadingCard(message = "Searching Internet Archive albums…")
                             }
                             archiveAlbums.isEmpty() -> item(key = "search_hires_empty") {
                                 SearchPromptCard(
-                                    message = "Tap FIND to query Internet Archive full albums & FLAC for \"$trimmed\".",
-                                    actionLabel = "SEARCH",
+                                    message = "Tap Find to search Internet Archive for \"$trimmed\".",
+                                    actionLabel = "Search",
                                     onAction = onSubmitSearch
                                 )
                             }
@@ -1190,7 +1183,7 @@ internal fun MusicSearchResultsPane(
                     ) {
                         item(key = "search_nd_inline_header") {
                             Text(
-                                text = "NAVIDROME SERVER (${navidromeResults.size})",
+                                text = "Navidrome (${navidromeResults.size})",
                                 style = typo.uiMicro,
                                 color = colors.primary
                             )
@@ -1199,7 +1192,7 @@ internal fun MusicSearchResultsPane(
                             item(key = "search_nd_inline_err") {
                                 SearchPromptCard(
                                     message = navidromeError,
-                                    actionLabel = "SETTINGS",
+                                    actionLabel = "Settings",
                                     onAction = onOpenSourcesSettings
                                 )
                             }
@@ -1214,7 +1207,7 @@ internal fun MusicSearchResultsPane(
                                 val isDownloading = cacheKey != null && cacheKey in downloadingVideoIds
                                 SearchCatalogResultRow(
                                     track = track,
-                                    metaLabel = "${track.codecLabel} · NAVIDROME${if (isCached) " · OFFLINE" else ""}",
+                                    metaLabel = if (isCached) "Navidrome, Offline" else "Navidrome",
                                     isSaved = isSaved,
                                     isActive = track.id == activeTrackId,
                                     showOfflineAction = cacheKey != null,
@@ -1240,7 +1233,7 @@ internal fun MusicSearchResultsPane(
                     if (searchSourceTab == SearchCatalogSource.ALL && (filteredRadioStations.isNotEmpty() || radioBrowserResults.isNotEmpty())) {
                         item(key = "search_radio_inline_header") {
                             Text(
-                                text = "RADIO BROWSER & FLAC RADIO (${filteredRadioStations.size + radioBrowserResults.size})",
+                                text = "Radio (${filteredRadioStations.size + radioBrowserResults.size})",
                                 style = typo.uiMicro,
                                 color = colors.outline
                             )

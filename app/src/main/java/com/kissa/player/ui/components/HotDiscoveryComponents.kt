@@ -130,7 +130,6 @@ fun TasteFilterStrip(
                     .kissaTactilePress(pressedScale = 0.96f, enableHaptic = true)
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceContainerHigh)
-                    .paperGrainBackground(alpha = 0.045f)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button, onClickLabel = "Edit home interests") {
                         onEditInterests()
@@ -172,7 +171,6 @@ private fun TasteFilterChipPill(
             .kissaTactilePress(pressedScale = 0.96f, enableHaptic = true)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .paperGrainBackground(alpha = 0.045f)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -207,7 +205,7 @@ fun HotRankBadge(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "#$rank",
+            text = "$rank",
             fontFamily = SpaceMonoFamily,
             fontWeight = FontWeight.Bold,
             fontSize = fontSize,
@@ -482,7 +480,7 @@ fun HotBooksShelf(
                                         modifier = Modifier.size(10.dp)
                                     )
                                     Text(
-                                        text = "AUDIO",
+                                        text = "Audio",
                                         style = typo.monoMicro.copy(fontSize = 9.sp),
                                         color = colors.surface
                                     )
@@ -545,7 +543,7 @@ internal fun HotShelfHeader(
                     imageVector = icon,
                     contentDescription = null,
                     tint = colors.primary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = title,
@@ -637,7 +635,7 @@ fun HotSearchTracksGroup(
                         listOf(track.artist, track.album)
                             .filter { it.isNotBlank() }
                             .distinct()
-                            .joinToString(" · ")
+                            .joinToString(", ")
                     } else {
                         track.artist.ifBlank { track.album }
                     }
@@ -756,7 +754,7 @@ fun HotSearchBooksGroup(
                     val subtitle = buildString {
                         append(book.author)
                         if (book.mediaType == BookMediaType.AUDIOBOOK) {
-                            append(" · Audiobook")
+                            append(", Audiobook")
                         }
                     }
                     Row(
@@ -836,7 +834,7 @@ private fun HotCompactGroupHeader(
                     imageVector = Icons.Rounded.LocalFireDepartment,
                     contentDescription = null,
                     tint = colors.primary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = title,
@@ -954,7 +952,7 @@ fun HotSeeAllSheet(
                         imageVector = Icons.Rounded.LocalFireDepartment,
                         contentDescription = null,
                         tint = colors.primary,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Column {
                         Text(
@@ -1021,7 +1019,6 @@ fun HotSeeAllSheet(
                         .kissaTactilePress(pressedScale = 0.98f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.surfaceContainerLow)
-                        .paperGrainBackground(alpha = 0.045f)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                         .clickable(role = Role.Button) {
                             onDismiss()
@@ -1031,8 +1028,8 @@ fun HotSeeAllSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = entry.rank.toString().padStart(2, '0'),
-                        style = typo.monoBold,
+                        text = entry.rank.toString(),
+                        style = typo.monoBold.copy(fontFamily = SpaceMonoFamily),
                         color = colors.outline,
                         modifier = Modifier.width(24.dp)
                     )
@@ -1093,7 +1090,7 @@ fun TastePickerSectionList(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         TasteGroupSection(
-            heading = "MUSIC",
+            heading = "Music",
             interests = TasteInterest.byGroup(TasteGroup.MUSIC),
             selectedIds = selectedIds,
             onToggle = onToggleInterest,
@@ -1101,7 +1098,7 @@ fun TastePickerSectionList(
             microStyle = typo.uiMicro
         )
         TasteGroupSection(
-            heading = "BOOKS & AUDIOBOOKS",
+            heading = "Books and audiobooks",
             interests = TasteInterest.byGroup(TasteGroup.BOOKS),
             selectedIds = selectedIds,
             onToggle = onToggleInterest,
@@ -1109,7 +1106,7 @@ fun TastePickerSectionList(
             microStyle = typo.uiMicro
         )
         TasteGroupSection(
-            heading = "RADIO",
+            heading = "Radio",
             interests = TasteInterest.byGroup(TasteGroup.RADIO),
             selectedIds = selectedIds,
             onToggle = onToggleInterest,
@@ -1211,7 +1208,7 @@ fun TasteEditorModalSheet(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "YOUR HOME TASTES",
+                        text = "Your tastes",
                         style = typo.uiMicro,
                         color = colors.primary
                     )
@@ -1221,7 +1218,7 @@ fun TasteEditorModalSheet(
                         color = colors.onSurface
                     )
                     Text(
-                        text = "Hot shelves and quick chips adapt locally. Nothing leaves your phone.",
+                        text = "Stays on this phone.",
                         style = typo.body.copy(fontSize = 13.sp),
                         color = colors.onSurfaceVariant
                     )
@@ -1726,15 +1723,14 @@ internal fun RankedHotTrackRow(
             .kissaTactilePress(pressedScale = 0.98f)
             .clip(RoundedCornerShape(10.dp))
             .background(if (isPlayingHere) colors.surfaceContainerHigh else colors.surfaceContainerLow)
-            .paperGrainBackground(alpha = 0.045f)
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = rank.toString().padStart(2, '0'),
-            style = typo.monoBold,
+            text = rank.toString(),
+            style = typo.monoBold.copy(fontFamily = SpaceMonoFamily),
             color = if (rank <= 3) colors.primary else colors.outline,
             modifier = Modifier.width(24.dp)
         )

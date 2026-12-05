@@ -286,7 +286,7 @@ fun UnifiedSearchScreen(
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "OPDS Feeds",
+                                text = "OPDS",
                                 style = typo.uiLabel.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                                 color = colors.primary
                             )
@@ -300,9 +300,9 @@ fun UnifiedSearchScreen(
                 ) { booksActive ->
                     Text(
                         text = if (booksActive) {
-                            "Gutendex, LibriVox, Archive, OPDS & Open Library"
+                            "Free e-books, audiobooks and Open Library"
                         } else {
-                            "Search YT Music, Hi-Res FLAC, radio & playlists"
+                            "YouTube Music, hi-res, radio and playlists"
                         },
                         style = typo.body,
                         color = colors.onSurfaceVariant,
@@ -370,14 +370,14 @@ fun UnifiedSearchScreen(
                         if (activeQuery.isEmpty()) {
                             Text(
                                 text = if (isBooks) {
-                                    "Search titles, authors, LibriVox or Open Library..."
+                                    "Search books, authors, LibriVox or Open Library…"
                                 } else {
                                     when (searchSourceTab) {
-                                        SearchCatalogSource.RADIO -> "Search Radio Browser or live FLAC radio..."
-                                        SearchCatalogSource.ARCHIVE_ORG -> "Search Hi-Res 24-bit / 16-bit FLAC albums..."
-                                        SearchCatalogSource.YTM -> "Search YouTube Music catalog..."
-                                        SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search your Navidrome server..." else "Configure Navidrome in Settings -> Sources"
-                                        SearchCatalogSource.ALL -> "Search YT Music 1st, Hi-Res FLAC, or Radio..."
+                                        SearchCatalogSource.RADIO -> "Search radio stations…"
+                                        SearchCatalogSource.ARCHIVE_ORG -> "Search hi-res albums…"
+                                        SearchCatalogSource.YTM -> "Search YouTube Music…"
+                                        SearchCatalogSource.NAVIDROME -> if (navidromeConfigured) "Search Navidrome…" else "Add your Navidrome server in Settings."
+                                        SearchCatalogSource.ALL -> "Search YouTube Music, hi-res or radio…"
                                     }
                                 },
                                 style = typo.body,
@@ -418,7 +418,7 @@ fun UnifiedSearchScreen(
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "FIND",
+                                text = "Find",
                                 style = typo.uiMicro,
                                 color = colors.onPrimary
                             )

@@ -523,4 +523,45 @@ class AppUpdateManagerTest {
             )
         )
     }
+
+    @Test
+    fun autoCheckRunsOncePerColdStartAndThrottlesOnlyWithinSession() {
+        val t0 = 1_750_000_000_000L
+        // Fresh cold start must always check GitHub even if previous session checked seconds earlier.
+        assertFalse(
+            KissaSettingsCoordinator.shouldSkipAutoCheck(
+                forceImmediate = false,
+                hasCompletedCheckThisSession = false,
+                lastCheckMs = t0 - 30_000L,
+                nowMs = t0
+            )
+        )
+        // Once this session completed a check, hot ON_RESUME waits out the 4h interval.
+        assertTrue(
+            KissaSettingsCoordinator.shouldSkipAutoCheck(
+                forceImmediate = false,
+                hasCompletedCheckThisSession = true,
+                lastCheckMs = t0 - 30_000L,
+                nowMs = t0
+            )
+        )
+        // After 4h inside a long-lived session, ON_RESUME checks again.
+        assertFalse(
+            KissaSettingsCoordinator.shouldSkipAutoCheck(
+                forceImmediate = false,
+                hasCompletedCheckThisSession = true,
+                lastCheckMs = t0 - KissaSettingsCoordinator.AUTO_UPDATE_CHECK_INTERVAL_MS - 1_000L,
+                nowMs = t0
+            )
+        )
+        // Explicit forceImmediate always bypasses throttling.
+        assertFalse(
+            KissaSettingsCoordinator.shouldSkipAutoCheck(
+                forceImmediate = true,
+                hasCompletedCheckThisSession = true,
+                lastCheckMs = t0 - 1_000L,
+                nowMs = t0
+            )
+        )
+    }
 }

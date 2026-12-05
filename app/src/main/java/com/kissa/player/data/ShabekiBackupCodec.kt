@@ -24,6 +24,7 @@ import com.kissa.player.data.model.Stage3DWallMaterial
 import com.kissa.player.data.model.TapeWarmthConfig
 import com.kissa.player.data.model.VoiceClarityConfig
 import com.kissa.player.data.model.WarmthMode
+import com.kissa.player.data.model.normalizeEqPresetName
 import com.kissa.player.data.source.NavidromeProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -766,7 +767,7 @@ object ShabekiBackupCodec {
 
         return CommonDspFields(
             eqEnabled = optBoolean("eqEnabled", true),
-            presetName = optString("presetName", "Kissa Warm Tube").ifBlank { "Kissa Warm Tube" },
+            presetName = normalizeEqPresetName(optString("presetName", "Warm tube").ifBlank { "Warm tube" }),
             bandLevelsMb = bandLevels,
             bassBoostStrength = optInt("bassBoostStrength", 220).coerceIn(0, 1000),
             parametricEq = parametricEq,

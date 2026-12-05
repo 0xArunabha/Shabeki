@@ -357,8 +357,8 @@ internal fun LibraryTrackRow(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val badge = when {
-        track.sourceType == SourceType.YTM && isDownloadingOffline -> "SAVING"
-        track.sourceType == SourceType.YTM && isCachedOffline -> "OFFLINE"
+        track.sourceType == SourceType.YTM && isDownloadingOffline -> "Saving"
+        track.sourceType == SourceType.YTM && isCachedOffline -> "Offline"
         else -> compactLibraryBadge(track)
     }
 
@@ -422,7 +422,7 @@ internal fun LibraryTrackRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
-                val artistAlbum = "${track.artist} · ${track.album}"
+                val artistAlbum = "${track.artist}, ${track.album}"
                 Text(
                     text = stylizeScriptText(artistAlbum),
                     style = typo.body.copy(fontSize = 12.sp).forScript(artistAlbum),
@@ -436,14 +436,15 @@ internal fun LibraryTrackRow(
 
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (track.isLiveStream) "LIVE" else formatTimecode(track.durationMs),
+                    text = if (track.isLiveStream) "Live" else formatTimecode(track.durationMs),
                     style = typo.monoMicro,
                     color = if (isActive) colors.primary else colors.onSurfaceVariant
                 )
                 Text(
                     text = badge,
-                    style = typo.monoMicro.copy(
-                        fontWeight = if (isCachedOffline || track.sourceType == SourceType.ARCHIVE_ORG) FontWeight.Bold else FontWeight.Normal
+                    style = typo.bodyMedium.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (isCachedOffline || track.sourceType == SourceType.ARCHIVE_ORG) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     color = when {
                         isCachedOffline -> colors.primary
@@ -534,23 +535,11 @@ internal fun trackMatchesLibraryQuery(track: Track, q: String): Boolean {
 }
 
 internal fun compactLibraryBadge(track: Track): String = when (track.sourceType) {
-    SourceType.YTM -> "YTM"
-    SourceType.ARCHIVE_ORG -> if (track.codecLabel.contains("24-BIT", ignoreCase = true)) "24B" else "FLAC"
-    SourceType.NAVIDROME -> "NAVI"
-    SourceType.RADIO -> "RADIO"
-    SourceType.AUDIOBOOK -> "BOOK"
-    SourceType.LOCAL -> {
-        val raw = "${track.formatShort} ${track.codecLabel}".uppercase()
-        when {
-            "FLAC" in raw -> "FLAC"
-            "ALAC" in raw -> "ALAC"
-            "WAV" in raw || "PCM" in raw -> "WAV"
-            "OPUS" in raw -> "OPUS"
-            "OGG" in raw -> "OGG"
-            "M4A" in raw || "AAC" in raw -> "M4A"
-            "MP3" in raw -> "MP3"
-            else -> "LOCAL"
-        }
-    }
+    SourceType.YTM -> "YT Music"
+    SourceType.ARCHIVE_ORG -> "Hi-res"
+    SourceType.NAVIDROME -> "Navidrome"
+    SourceType.RADIO -> "Radio"
+    SourceType.AUDIOBOOK -> "Book"
+    SourceType.LOCAL -> "On phone"
 }
 

@@ -468,7 +468,7 @@ class ArchiveOrgProvider(
                     codecLabel = bitTag,
                     formatShort = formatShort,
                     yearLabel = doc.yearLabel,
-                    linerNote = "Internet Archive · ${doc.identifier} ($bitTag, lossless public stream).",
+                    linerNote = "Internet Archive (${doc.identifier}).",
                     sampleRateHz = sampleRateHz,
                     bitDepth = bitDepth
                 )

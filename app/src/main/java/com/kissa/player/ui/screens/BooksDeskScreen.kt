@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -52,8 +51,6 @@ import com.kissa.player.data.source.ArchiveBooksProvider
 import com.kissa.player.data.source.ArchiveBooksProvider.Companion.OpenSourceBookGenre
 import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.kissaTactilePress
-import com.kissa.player.ui.components.paperGrainBackground
-import com.kissa.player.ui.components.leatherBindingBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -188,9 +185,9 @@ internal fun DostoyDeskScreen(
             item(key = "dostoy_genre_${genre.name}") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DostoyShelfHeader(
-                        eyebrow = "OPEN-SOURCE EPUBS",
+                        eyebrow = "Free e-books",
                         title = genre.title,
-                        actionLabel = "Explore",
+                        actionLabel = "See all",
                         onActionClick = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) }
                     )
                     LazyRow(
@@ -216,9 +213,9 @@ internal fun DostoyDeskScreen(
             item(key = "dostoy_audiobooks_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DostoyShelfHeader(
-                        eyebrow = "LIBRIVOX",
+                        eyebrow = "LibriVox",
                         title = "Audiobooks",
-                        actionLabel = "Explore",
+                        actionLabel = "See all",
                         onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
                     )
                     LazyRow(
@@ -244,8 +241,8 @@ internal fun DostoyDeskScreen(
             item(key = "dostoy_recent_reads") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DostoyShelfHeader(
-                        eyebrow = "ON THIS DEVICE",
-                        title = "Most Read",
+                        eyebrow = "On this phone",
+                        title = "Most read",
                         actionLabel = "See all",
                         onActionClick = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
                     )
@@ -276,7 +273,6 @@ internal fun DostoyDeskScreen(
                     .kissaTactilePress(pressedScale = 0.97f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
-                    .paperGrainBackground(alpha = 0.05f)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") {
                         onImportLocalBook()
@@ -291,7 +287,7 @@ internal fun DostoyDeskScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.FileOpen,
+                        imageVector = Icons.Rounded.FolderOpen,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(19.dp)
@@ -328,7 +324,6 @@ internal fun DostoyDeskScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainer)
-                            .paperGrainBackground(alpha = 0.045f)
                             .clickable { onOpenQuickTopic(topic.query, topic.filter) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -356,13 +351,13 @@ internal fun DostoyDeskScreen(
         item(key = "dostoy_modern_shelf") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DostoyShelfHeader(
-                    eyebrow = "CONTEMPORARY · OPEN LIBRARY",
-                    title = "Modern Essentials",
-                    actionLabel = "Explore",
+                    eyebrow = "Open Library",
+                    title = "Modern books",
+                    actionLabel = "See all",
                     onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
                 )
                 if (isLoadingFeatured && modernBooks.isEmpty()) {
-                    DostoyLoadingStrip("Gathering contemporary picks...")
+                    DostoyLoadingStrip("Loading picks…")
                 } else {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -400,20 +395,20 @@ private fun BooksHeroCard(
     val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
 
     val eyebrow = when {
-        book == null -> "READING ROOM"
-        progress?.isFinished == true -> "FINISHED ✓"
-        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "CONTINUE LISTENING · CH. ${(progress?.chapterIndex ?: 0) + 1}"
-        isResume -> if (pct > 0) "CONTINUE READING · $pct%" else "ON YOUR DESK"
-        else -> "OPEN-SOURCE CLASSIC"
+        book == null -> "Reading room"
+        progress?.isFinished == true -> "Finished"
+        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Chapter ${(progress?.chapterIndex ?: 0) + 1}"
+        isResume -> if (pct > 0) "Continue reading ($pct%)" else "Up next"
+        else -> "Free classic"
     }
-    val headline = book?.title ?: "Open a book from the catalog"
+    val headline = book?.title ?: "Open a book"
     val subline = when {
-        book == null -> "Browse open-source EPUBs, poetry & audiobooks"
-        isResume && timeLeft != null -> "${book.author} · $timeLeft"
+        book == null -> "Free e-books, poetry and audiobooks"
+        isResume && timeLeft != null -> "${book.author} ($timeLeft)"
         else -> book.author
     }
     val ctaLabel = when {
-        book == null -> "Browse Catalog"
+        book == null -> "Browse books"
         isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Resume audio"
         isResume -> "Resume"
         else -> "Open book"
@@ -426,19 +421,10 @@ private fun BooksHeroCard(
             .heightIn(min = 184.dp)
             .kissaTactilePress(pressedScale = 0.985f, enableHaptic = true)
             .clip(cardShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
-                )
-            )
-            .leatherBindingBackground(
-                cornerRadius = 16.dp,
-                stitchColor = colors.heroInk,
-                grainStrength = 1.0f
-            )
+            .background(colors.heroGradientStart)
             .border(
-                1.2.dp,
-                Color.Black.copy(alpha = 0.40f),
+                1.dp,
+                Color.Black.copy(alpha = 0.35f),
                 cardShape
             )
             .clickable(role = Role.Button, onClick = onCardClick)

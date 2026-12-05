@@ -25,8 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -305,9 +305,9 @@ fun CrateScreen(
         filteredTracks
             .groupBy { track ->
                 when (track.sourceType) {
-                    SourceType.LOCAL -> track.folderName.ifBlank { "Device Audio" }
-                    SourceType.YTM -> "YT Music Saved"
-                    SourceType.ARCHIVE_ORG -> "Hi-Res FLAC"
+                    SourceType.LOCAL -> track.folderName.ifBlank { "On this phone" }
+                    SourceType.YTM -> "Saved from YouTube Music"
+                    SourceType.ARCHIVE_ORG -> "Hi-res albums"
                     SourceType.NAVIDROME -> "Navidrome"
                     SourceType.RADIO -> "Radio"
                     SourceType.AUDIOBOOK -> "Audiobooks"
@@ -348,7 +348,7 @@ fun CrateScreen(
                     text = buildString {
                         append("${allTracks.size} ${if (allTracks.size == 1) "song" else "songs"}")
                         if (totalLibraryDurationMs > 0L) {
-                            append(" · ")
+                            append(", ")
                             append(formatCompactDuration(totalLibraryDurationMs))
                         }
                     },
@@ -377,7 +377,7 @@ fun CrateScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.FileDownload,
+                        imageVector = Icons.Rounded.FileDownload,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(15.dp)
@@ -438,7 +438,7 @@ fun CrateScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (librarySearchQuery.isEmpty()) {
                         Text(
-                            text = "Filter songs, albums, playlists...",
+                            text = "Filter songs, albums, playlists…",
                             style = typo.body,
                             color = colors.outline,
                             maxLines = 1,
@@ -483,7 +483,7 @@ fun CrateScreen(
             LibraryQuickHubTile(
                 label = "Favorites",
                 count = favoriteIds.size,
-                icon = if (favTileSelected) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                icon = if (favTileSelected) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 selected = favTileSelected,
                 onClick = {
                     if (favTileSelected) {
@@ -520,7 +520,7 @@ fun CrateScreen(
             LibraryQuickHubTile(
                 label = "Imported",
                 count = importedPlaylistsCount,
-                icon = Icons.Outlined.FileDownload,
+                icon = Icons.Rounded.FileDownload,
                 selected = importedTileSelected,
                 onClick = {
                     if (importedTileSelected) {
@@ -733,7 +733,7 @@ fun CrateScreen(
                 Text(
                     text = buildString {
                         append("$displayedPlaylistCount ${if (displayedPlaylistCount == 1) "playlist" else "playlists"}")
-                        if (quickHub == LibraryQuickHub.IMPORTED) append(" · Imported")
+                        if (quickHub == LibraryQuickHub.IMPORTED) append(", imported")
                     },
                     style = typo.monoMicro,
                     color = colors.outline,
@@ -741,7 +741,7 @@ fun CrateScreen(
                 )
             } else {
                 Text(
-                    text = "${filteredTracks.size} ${if (filteredTracks.size == 1) "song" else "songs"} · ${filteredCrates.size} ${if (filteredCrates.size == 1) "album" else "albums"}",
+                    text = "${filteredTracks.size} ${if (filteredTracks.size == 1) "song" else "songs"}, ${filteredCrates.size} ${if (filteredCrates.size == 1) "album" else "albums"}",
                     style = typo.monoMicro,
                     color = colors.outline,
                     modifier = Modifier.weight(1f)
@@ -829,7 +829,7 @@ fun CrateScreen(
                                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
                                 DropdownMenuItem(
                                     text = {
-                                        Text("Album deck view", style = typo.body, color = colors.onSurface)
+                                        Text("Cover view", style = typo.body, color = colors.onSurface)
                                     },
                                     onClick = {
                                         onSelectViewMode(CrateViewMode.DECK)
@@ -871,7 +871,7 @@ fun CrateScreen(
                         )
                         Text(
                             text = "New",
-                            style = typo.uiMicro,
+                            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.onPrimary,
                             maxLines = 1
                         )
@@ -897,7 +897,7 @@ fun CrateScreen(
                         )
                         Text(
                             text = "Shuffle",
-                            style = typo.uiMicro,
+                            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.primary,
                             maxLines = 1
                         )
@@ -927,10 +927,10 @@ fun CrateScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("FAVORITES OFFLINE", style = typo.uiMicro, color = colors.primary)
+                    Text("Offline favorites", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                     Text(
                         text = if (favSyncProgress != null) {
-                            "Saving ${favSyncProgress.first}/${favSyncProgress.second}..."
+                            "Saving ${favSyncProgress.first}/${favSyncProgress.second}…"
                         } else {
                             "$cachedFavCount/${favYtmTracks.size} saved offline"
                         },
@@ -1279,10 +1279,10 @@ private fun CrateScreenPreview() {
         title = "Preview Album",
         artist = "Preview Artist",
         year = "2026",
-        label = "LOCAL AUDIO",
-        filedIn = "Device Storage",
-        catalogTag = "LOCAL",
-        obiPrice = "1 CUT",
+        label = "Local",
+        filedIn = "On this phone",
+        catalogTag = "Local",
+        obiPrice = "1 song",
         description = "Local album preview",
         tracks = listOf(t)
     )

@@ -45,10 +45,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -393,7 +393,7 @@ fun BookReaderScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "DOWNLOADING & TYPESETTING EDITION...",
+                        text = "Loading book…",
                         style = typo.uiMicro,
                         color = inkMuted
                     )
@@ -408,7 +408,7 @@ fun BookReaderScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("UNABLE TO OPEN EDITION", style = typo.uiMicro, color = accent)
+                    Text("Could not open book", style = typo.uiMicro, color = accent)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = errorMessage,
@@ -424,7 +424,7 @@ fun BookReaderScreen(
                                 .clickable(role = Role.Button, onClickLabel = "Retry loading book", onClick = onRetryLoad)
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Text("RETRY", style = typo.uiMicro, color = onAccent)
+                            Text("Try again", style = typo.uiMicro, color = onAccent)
                         }
                         Box(
                             modifier = Modifier
@@ -433,7 +433,7 @@ fun BookReaderScreen(
                                 .clickable(role = Role.Button, onClickLabel = "Close reader", onClick = onCloseReader)
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Text("CLOSE", style = typo.uiMicro, color = inkPrimary)
+                            Text("Close", style = typo.uiMicro, color = inkPrimary)
                         }
                     }
                 }
@@ -678,7 +678,7 @@ fun BookReaderScreen(
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "SHABEKI AMBIENT · ${ambientMusicTrack.title}",
+                                text = "Playing: ${ambientMusicTrack.title}",
                                 style = typo.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                 color = inkPrimary,
                                 maxLines = 1,
@@ -763,7 +763,7 @@ fun BookReaderScreen(
                             val canGoBack = safeChapterIndex > 0
                             val canGoOn = safeChapterIndex < chapters.lastIndex
                             BarButton(
-                                if (pageBookmark != null) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                if (pageBookmark != null) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                                 if (pageBookmark != null) "Remove bookmark" else "Bookmark this page",
                                 if (pageBookmark != null) accent else inkPrimary
                             ) {
@@ -782,7 +782,7 @@ fun BookReaderScreen(
                                     if (canGoBack) inkPrimary else inkMuted.copy(alpha = 0.35f)
                                 ) { if (canGoBack) onChangePosition(ReadingPosition(safeChapterIndex - 1, 0)) }
                                 Text(
-                                    text = "Ch. ${safeChapterIndex + 1}/${chapters.size} · $pct%",
+                                    text = "Ch. ${safeChapterIndex + 1} of ${chapters.size}, $pct%",
                                     style = typo.bodyMedium.copy(fontSize = 13.sp),
                                     color = accent,
                                     modifier = Modifier
@@ -819,7 +819,7 @@ fun BookReaderScreen(
                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = if (isBookFinished) "FINISHED · TAP TO UNMARK" else "MARK BOOK FINISHED",
+                                    text = if (isBookFinished) "Finished" else "Mark finished",
                                     style = typo.uiMicro,
                                     color = if (isBookFinished) onAccent else accent
                                 )
@@ -931,7 +931,7 @@ fun BookReaderScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SelectionActionChip(
-                        icon = Icons.Outlined.EditNote,
+                        icon = Icons.Rounded.EditNote,
                         label = "Note",
                         ink = inkPrimary,
                         chipBg = chipBg
@@ -1022,7 +1022,7 @@ fun BookReaderScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    SelectionActionChip(Icons.Outlined.EditNote, if (hlBar.note.isBlank()) "Add note" else "Edit note", inkPrimary, chipBg) {
+                    SelectionActionChip(Icons.Rounded.EditNote, if (hlBar.note.isBlank()) "Add note" else "Edit note", inkPrimary, chipBg) {
                         editingHighlight = hlBar
                         inspectedHighlight = null
                     }
@@ -1035,7 +1035,7 @@ fun BookReaderScreen(
                         onLookupWord(hlBar.selectedText)
                         inspectedHighlight = null
                     }
-                    SelectionActionChip(Icons.Outlined.DeleteOutline, "Remove", inkMuted, chipBg) {
+                    SelectionActionChip(Icons.Rounded.DeleteOutline, "Remove", inkMuted, chipBg) {
                         onDeleteHighlight(hlBar.id)
                         inspectedHighlight = null
                     }
@@ -1231,7 +1231,7 @@ private fun ReadAloudBar(
                     sleepRemainingSec != null && sleepRemainingSec > 0 ->
                         "Sleep ${sleepRemainingSec / 60}:${(sleepRemainingSec % 60).toString().padStart(2, '0')}"
                     sleepTimerOption != SleepTimerOption.OFF ->
-                        "Sleep · ${sleepTimerOption.label}"
+                        "Sleep ${sleepTimerOption.label}"
                     else -> "Sleep timer"
                 }
                 Box(
@@ -1345,7 +1345,7 @@ private fun CoverTitlePage(
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Text(
-                text = "BEGIN READING",
+                text = "Start reading",
                 style = typo.uiMicro,
                 color = palette.onAccent
             )

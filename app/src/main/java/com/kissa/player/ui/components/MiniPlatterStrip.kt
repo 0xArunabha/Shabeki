@@ -109,7 +109,6 @@ fun MiniPlatterStrip(
             .fillMaxWidth()
             .graphicsLayer { translationY = animatedSwipeY }
             .background(colors.surfaceContainerLow)
-            .paperGrainBackground(alpha = 0.045f)
             .pointerInput(track.id) {
                 detectDragGestures(
                     onDragStart = {
@@ -363,7 +362,7 @@ private fun MiniTimecodeText(
     val typo = LocalKissaTypography.current
     val pos by positionMsFlow.collectAsStateWithLifecycle()
     Text(
-        text = if (isLiveStream) " · LIVE FLAC" else " · ${formatTimecode(pos)}/${formatTimecode(durationMs)}",
+        text = if (isLiveStream) ", Live" else ", ${formatTimecode(pos)}/${formatTimecode(durationMs)}",
         style = typo.monoMicro,
         color = colors.primary,
         maxLines = 1,

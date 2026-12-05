@@ -107,7 +107,7 @@ class HotChartsProviderTest {
         assertEquals("Nights", lbTracks[0].title)
         assertEquals("Frank Ocean", lbTracks[0].artist)
         assertEquals("Blonde", lbTracks[0].album)
-        assertEquals("4820 PLAYS", lbTracks[0].codecLabel)
+        assertEquals("4820 plays", lbTracks[0].codecLabel)
         assertEquals("https://coverartarchive.org/release/rel-caa-999/front-250", lbTracks[0].artworkUri)
         assertEquals("lb_mbid-002", lbTracks[1].id)
         assertEquals("https://coverartarchive.org/release/rel-plain-777/front-250", lbTracks[1].artworkUri)

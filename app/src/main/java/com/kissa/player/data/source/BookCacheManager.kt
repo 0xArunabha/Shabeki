@@ -208,7 +208,7 @@ class BookCacheManager(
             title = parsed.title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.').replace('_', ' ').trim(),
             author = parsed.author?.takeIf { it.isNotBlank() } ?: "Local Edition",
             mediaType = BookMediaType.EBOOK,
-            description = "Imported local $format file · ${parsed.chapters.size} sections.",
+            description = "${parsed.chapters.size} chapters.",
             coverUri = coverUri,
             sourceFormat = format,
             localFilePath = targetFile.absolutePath,
@@ -452,11 +452,11 @@ internal fun inferLocalBookFormat(
 }
 
 internal fun formatBatchImportSummary(importedTitles: List<String>, skippedCount: Int): String = when {
-    importedTitles.isEmpty() -> "Unsupported file — pick .epub or .txt"
-    importedTitles.size == 1 && skippedCount == 0 -> "Imported '${importedTitles.single()}'"
+    importedTitles.isEmpty() -> "Pick an EPUB or TXT file."
+    importedTitles.size == 1 && skippedCount == 0 -> "Saved '${importedTitles.single()}'"
     importedTitles.size == 1 && skippedCount > 0 ->
-        "Imported '${importedTitles.single()}' · $skippedCount unsupported skipped"
+        "Saved '${importedTitles.single()}'. $skippedCount unsupported skipped."
     skippedCount > 0 ->
-        "Imported ${importedTitles.size} books to Shelf · $skippedCount unsupported skipped"
-    else -> "Imported ${importedTitles.size} books to Shelf"
+        "Saved ${importedTitles.size} books. $skippedCount unsupported skipped."
+    else -> "Saved ${importedTitles.size} books"
 }

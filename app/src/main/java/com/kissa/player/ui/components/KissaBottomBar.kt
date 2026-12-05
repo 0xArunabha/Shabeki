@@ -25,10 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Home
@@ -118,9 +114,9 @@ fun KissaBottomBar(
                     MainDestination.entries.forEach { dest ->
                         val active = dest == selectedTab
                         val icon = when (dest) {
-                            MainDestination.LOUNGE -> if (active) Icons.Rounded.Home else Icons.Outlined.Home
+                            MainDestination.LOUNGE -> Icons.Rounded.Home
                             MainDestination.SEARCH -> Icons.Rounded.Search
-                            MainDestination.CRATE -> if (active) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+                            MainDestination.CRATE -> Icons.Rounded.LibraryMusic
                         }
                         PocketDockSlot(
                             label = dest.label,
@@ -134,9 +130,9 @@ fun KissaBottomBar(
                     DostoyDestination.entries.forEach { dest ->
                         val active = dest == selectedDostoyTab
                         val icon = when (dest) {
-                            DostoyDestination.DESK -> if (active) Icons.Rounded.AutoStories else Icons.Outlined.AutoStories
+                            DostoyDestination.DESK -> Icons.Rounded.AutoStories
                             DostoyDestination.CATALOG -> Icons.Rounded.Search
-                            DostoyDestination.SHELF -> if (active) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks
+                            DostoyDestination.SHELF -> Icons.Rounded.Bookmarks
                         }
                         PocketDockSlot(
                             label = dest.label,
@@ -193,17 +189,25 @@ private fun PocketDockSlot(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
+        Box(
             modifier = Modifier
-                .size(22.dp)
-                .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                }
-        )
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (active) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                .padding(horizontal = 12.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier
+                    .size(21.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+            )
+        }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,

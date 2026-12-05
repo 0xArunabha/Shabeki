@@ -763,7 +763,7 @@ private fun NeighbourPage(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(label.uppercase(), style = RUNNING_STYLE, color = palette.inkMuted)
+        Text(label, style = RUNNING_STYLE, color = palette.inkMuted)
         Spacer(Modifier.height(12.dp))
         Text(title, style = runningStyleFor(title).copy(fontSize = 20.sp), color = palette.inkPrimary, textAlign = TextAlign.Center)
     }

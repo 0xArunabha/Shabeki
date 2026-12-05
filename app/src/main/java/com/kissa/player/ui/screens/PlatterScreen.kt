@@ -38,12 +38,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Lyrics
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -88,7 +88,6 @@ import com.kissa.player.ui.components.RulerSeekbar
 import com.kissa.player.ui.components.TurntableDeck
 import com.kissa.player.ui.components.kissaBufferingAura
 import com.kissa.player.ui.components.kissaTactilePress
-import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -185,7 +184,6 @@ fun PlatterScreen(
             .graphicsLayer { translationY = animatedPullY }
             .background(colors.surface)
             .background(backdropBrush)
-            .paperGrainBackground(alpha = 0.055f)
             .clickable(
                 enabled = false,
                 onClick = {}
@@ -250,7 +248,6 @@ fun PlatterScreen(
                             .kissaTactilePress(pressedScale = 0.90f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.surfaceContainer)
-                            .paperGrainBackground(alpha = 0.045f)
                             .border(
                                 1.dp,
                                 colors.outlineVariant.copy(alpha = 0.50f),
@@ -310,13 +307,12 @@ fun PlatterScreen(
                     )
                 }
 
-                val toggleLabel = if (deckMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
+                val toggleLabel = if (deckMode == PlatterDeckMode.SLEEVE) "Turntable" else "Cover"
                 Row(
                     modifier = Modifier
                         .kissaTactilePress(pressedScale = 0.94f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceContainerHigh)
-                        .paperGrainBackground(alpha = 0.045f)
                         .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                         .clickable(
                             role = Role.Button,
@@ -338,13 +334,13 @@ fun PlatterScreen(
                         },
                         label = "deckToggleChip"
                     ) { currentMode ->
-                        val chipLabel = if (currentMode == PlatterDeckMode.SLEEVE) "Turntable" else "Sleeve"
+                        val chipLabel = if (currentMode == PlatterDeckMode.SLEEVE) "Turntable" else "Cover"
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = if (currentMode == PlatterDeckMode.SLEEVE) Icons.Outlined.Album else Icons.Outlined.PhotoLibrary,
+                                imageVector = if (currentMode == PlatterDeckMode.SLEEVE) Icons.Rounded.Album else Icons.Rounded.PhotoLibrary,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(14.dp)
@@ -390,7 +386,7 @@ fun PlatterScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    imageVector = Icons.Rounded.Close,
                     contentDescription = "Dismiss",
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier
@@ -468,7 +464,7 @@ fun PlatterScreen(
                     label = "platterMetadataTransition"
                 ) { renderedTrack ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val trackTitle = renderedTrack?.title ?: "No Track Loaded"
+                        val trackTitle = renderedTrack?.title ?: "Nothing playing"
                         Text(
                             text = stylizeScriptText(trackTitle, useSerif = true),
                             style = typo.trackHeadline.forScript(trackTitle, useSerif = true),
@@ -480,11 +476,11 @@ fun PlatterScreen(
                             listOf(renderedTrack.artist, renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist })
                                 .filterNotNull()
                                 .filter { it.isNotBlank() }
-                                .joinToString(" · ")
+                                .joinToString(", ")
                         } else {
-                            "Shabeki Quartet"
+                            "Shabeki"
                         }
-                        val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) " · Buffering" else ""
+                        val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) ", buffering" else ""
                         Text(
                             text = stylizeScriptText(fullArtistLine),
                             style = typo.body.forScript(fullArtistLine),
@@ -553,27 +549,24 @@ fun PlatterScreen(
             if (track != null) {
                 val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
                 val trackNumberText = if (playback.queue.size > 1 && queueIdx >= 0) {
-                    "NO. ${(queueIdx + 1).toString().padStart(2, '0')}/${playback.queue.size.toString().padStart(2, '0')}"
+                    "${queueIdx + 1} of ${playback.queue.size}"
                 } else {
                     null
                 }
-                val streamCodec = track.codecLabel
-                    .takeIf { it.isNotBlank() }
-                    ?: track.sideCode.takeIf { it.isNotBlank() }
                 val formatTag = if (track.isLiveStream) {
-                    if (streamCodec != null && !streamCodec.equals("AUDIO", ignoreCase = true)) {
-                        "LIVE ${streamCodec.uppercase()}"
-                    } else {
-                        "LIVE RADIO"
-                    }
+                    "Live"
                 } else {
-                    track.codecLabel.ifBlank { track.formatShort.ifBlank { "AUDIO" } }
+                    track.sourceType.badge
                 }
                 val sideText = track.sideCode
-                    .takeIf {
-                        it.isNotBlank() && (!track.isLiveStream || !formatTag.endsWith(it, ignoreCase = true))
+                    .takeIf { it.isNotBlank() }
+                    ?.let { code ->
+                        when (code.uppercase()) {
+                            "A", "SIDE A" -> "First half"
+                            "B", "SIDE B" -> "Second half"
+                            else -> code
+                        }
                     }
-                    ?.let { "SIDE $it" }
                 PlatterSpecLedger(
                     trackNumberText = trackNumberText,
                     formatTag = formatTag,
@@ -797,7 +790,6 @@ fun PlatterScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surfaceContainerLow)
-                .paperGrainBackground(alpha = 0.05f)
                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -823,15 +815,15 @@ fun PlatterScreen(
                     "${String.format(java.util.Locale.US, "%.2g", speedMultiplier)}×"
                 } else "Speed"
                 PlatterMoreButton(
-                    label = "EQ",
-                    icon = Icons.Outlined.GraphicEq,
+                    label = "Sound",
+                    icon = Icons.Rounded.GraphicEq,
                     active = false,
                     onClick = onOpenAcoustics,
                     modifier = Modifier.weight(1f)
                 )
                 PlatterMoreButton(
                     label = sleepLabel,
-                    icon = Icons.Outlined.Timer,
+                    icon = Icons.Rounded.Timer,
                     active = sleepTimerOption != SleepTimerOption.OFF,
                     onClick = { showSleepSheet = true },
                     modifier = Modifier.weight(1f)
@@ -845,7 +837,7 @@ fun PlatterScreen(
                 )
                 PlatterMoreButton(
                     label = "Lyrics",
-                    icon = Icons.Outlined.Lyrics,
+                    icon = Icons.Rounded.Lyrics,
                     active = false,
                     onClick = onOpenLyrics,
                     modifier = Modifier.weight(1f)
@@ -923,7 +915,7 @@ private fun PlatterSpecLedger(
             }
             Text(
                 text = formatTag,
-                style = typo.monoLabel,
+                style = typo.body.copy(fontSize = 12.sp),
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false
@@ -933,7 +925,7 @@ private fun PlatterSpecLedger(
             PlatterSpecDivider()
             Text(
                 text = sideText,
-                style = typo.monoLabel,
+                style = typo.body.copy(fontSize = 12.sp),
                 color = colors.outline,
                 maxLines = 1,
                 softWrap = false,

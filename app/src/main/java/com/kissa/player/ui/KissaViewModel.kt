@@ -596,9 +596,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 LastSessionMode.NONE -> Unit
             }
-            // Quietly check GitHub Releases for a newer edition once the session settles.
+        }
+
+        // Quietly check GitHub Releases on every cold launch even if onboarding or external intents bypass resume.
+        settingsCoordinator.markColdStartUpdateScheduled()
+        viewModelScope.launch {
             delay(2_200L)
-            settingsCoordinator.maybeAutoCheckAppUpdate()
+            settingsCoordinator.maybeAutoCheckAppUpdate(fromColdStart = true)
         }
 
         // Load Dostoy featured audiobooks + ebooks concurrently
@@ -923,7 +927,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun shareMonthlyLedgerCard(context: Context, summary: MonthlyLedgerSummary) {
         viewModelScope.launch {
             ShareCardRenderer.renderMonthlyLedgerCard(context, summary)
-                .onSuccess { uri -> launchImageShare(context, uri, "Shabeki ${summary.monthTitle} Ledger") }
+                .onSuccess { uri -> launchImageShare(context, uri, "Shabeki monthly summary, ${summary.monthTitle}") }
                 .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
         }
     }
@@ -931,7 +935,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun shareTrackCard(context: Context, track: Track) {
         viewModelScope.launch {
             ShareCardRenderer.renderTrackShareCard(context, track)
-                .onSuccess { uri -> launchImageShare(context, uri, "${track.title} — ${track.artist}") }
+                .onSuccess { uri -> launchImageShare(context, uri, "${track.title}, ${track.artist}") }
                 .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
         }
     }
@@ -939,7 +943,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun shareBookCard(context: Context, book: BookItem, progress: BookProgress?) {
         viewModelScope.launch {
             ShareCardRenderer.renderBookShareCard(context, book, progress)
-                .onSuccess { uri -> launchImageShare(context, uri, "${book.title} — ${book.author}") }
+                .onSuccess { uri -> launchImageShare(context, uri, "${book.title}, ${book.author}") }
                 .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
         }
     }
@@ -948,7 +952,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "$title · Shared from Shabeki")
+            putExtra(Intent.EXTRA_TEXT, "$title, shared from Shabeki")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, "Share card").apply {
@@ -1092,9 +1096,9 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                     tracks = imported.playlist.tracks
                 )
                 val msg = buildString {
-                    append("Imported playlist '${imported.playlist.name}' (${imported.playlist.tracks.size} tracks)")
+                    append("Imported playlist '${imported.playlist.name}' (${imported.playlist.tracks.size} songs)")
                     if (imported.metadataOnlyLocalTracks > 0) {
-                        append(" · ${imported.metadataOnlyLocalTracks} local refs need matching files")
+                        append(", ${imported.metadataOnlyLocalTracks} local files missing")
                     }
                 }
                 _uiState.update { it.copy(statusBanner = msg) }

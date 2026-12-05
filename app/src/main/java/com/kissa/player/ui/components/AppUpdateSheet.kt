@@ -44,7 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -147,7 +146,6 @@ fun AppUpdateOverlay(
                     .widthIn(max = 520.dp)
                     .clip(sheetShape)
                     .background(colors.surfaceContainerLowest)
-                    .paperGrainBackground(alpha = 0.055f)
                     .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), sheetShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -264,7 +262,7 @@ fun AppUpdateOverlay(
                             )
                             if (sizeLabel.isNotBlank()) {
                                 Text(
-                                    text = "· $sizeLabel",
+                                    text = " ($sizeLabel)",
                                     style = typo.monoMicro,
                                     color = colors.onSurfaceVariant
                                 )
@@ -283,13 +281,12 @@ fun AppUpdateOverlay(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(colors.surfaceContainerLow)
-                                .paperGrainBackground(alpha = 0.045f)
                                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "WHAT'S NEW",
+                                text = "What's new",
                                 style = typo.uiMicro,
                                 color = colors.outline
                             )
@@ -336,7 +333,7 @@ fun AppUpdateOverlay(
                                             color = colors.primary
                                         )
                                         Text(
-                                            text = "Checking quietly…",
+                                            text = "Checking…",
                                             style = typo.body,
                                             color = colors.onSurfaceVariant
                                         )
@@ -351,7 +348,7 @@ fun AppUpdateOverlay(
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Text(
-                                        text = "Everything here is already on the latest pressing.",
+                                        text = "You have the latest version.",
                                         style = typo.body,
                                         color = colors.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -434,7 +431,7 @@ fun AppUpdateOverlay(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     PrimaryUpdateButton(
-                                        label = "Install Now",
+                                        label = "Install now",
                                         onClick = onInstallNow
                                     )
                                     QuietSecondaryAction(
@@ -451,13 +448,13 @@ fun AppUpdateOverlay(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "Turn on \"Allow from this source\" once on the next screen, then press Back to install.",
+                                        text = "Turn on \"Allow from this source\", then press Back.",
                                         style = typo.body.copy(fontSize = 13.sp, lineHeight = 19.sp),
                                         color = colors.onSurfaceVariant,
                                         textAlign = TextAlign.Center
                                     )
                                     PrimaryUpdateButton(
-                                        label = "Allow & Install",
+                                        label = "Allow and install",
                                         onClick = onInstallNow
                                     )
                                     QuietSecondaryAction(
@@ -475,17 +472,17 @@ fun AppUpdateOverlay(
                                 ) {
                                     Text(
                                         text = state.errorMessage
-                                            ?: "Couldn't finish right now. Please try again in a moment.",
+                                            ?: "Could not finish right now. Try again in a moment.",
                                         style = typo.body.copy(fontSize = 13.sp, lineHeight = 19.sp),
                                         color = colors.onSurfaceVariant,
                                         textAlign = TextAlign.Center
                                     )
                                     PrimaryUpdateButton(
-                                        label = "Try Again",
+                                        label = "Try again",
                                         onClick = onRetry
                                     )
                                     QuietSecondaryAction(
-                                        label = "Download in Browser",
+                                        label = "Download in browser",
                                         onClick = onOpenInBrowser
                                     )
                                     QuietSecondaryAction(
@@ -650,26 +647,10 @@ private fun EditionSealEmblem(
                     )
                 }
 
-                // Vinyl pressing disc body
+                // Disc body
                 drawCircle(
                     color = vinylBody,
                     radius = platterRadius,
-                    center = center
-                )
-
-                // Satin conical vinyl sheen
-                drawCircle(
-                    brush = Brush.sweepGradient(
-                        0.00f to Color.Transparent,
-                        0.12f to Color.White.copy(alpha = 0.14f),
-                        0.24f to Color.Transparent,
-                        0.50f to Color.Transparent,
-                        0.62f to Color.White.copy(alpha = 0.12f),
-                        0.74f to Color.Transparent,
-                        1.00f to Color.Transparent,
-                        center = center
-                    ),
-                    radius = platterRadius * 0.96f,
                     center = center
                 )
 
@@ -817,7 +798,7 @@ private fun EditionSealEmblem(
                     AppUpdatePhase.UP_TO_DATE -> Icons.Rounded.Check
                     AppUpdatePhase.DOWNLOADING -> Icons.Rounded.ArrowDownward
                     AppUpdatePhase.ERROR -> Icons.Rounded.Refresh
-                    else -> Icons.Outlined.Album
+                    else -> Icons.Rounded.Album
                 }
                 Icon(
                     imageVector = icon,
@@ -894,11 +875,7 @@ private fun VintageDownloadBar(
                 if (width > 0f) {
                     val corner = CornerRadius(size.height / 2f, size.height / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(fillHighlight, fillPrimary),
-                            startX = 0f,
-                            endX = width
-                        ),
+                        color = fillPrimary,
                         topLeft = Offset.Zero,
                         size = Size(width, size.height),
                         cornerRadius = corner
@@ -911,15 +888,7 @@ private fun VintageDownloadBar(
                         val sheenEnd = (sheenStart + sheenSpan).coerceAtMost(width)
                         if (sheenEnd > sheenStart) {
                             drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.34f),
-                                        Color.Transparent
-                                    ),
-                                    startX = sheenStart,
-                                    endX = sheenEnd
-                                ),
+                                color = fillHighlight.copy(alpha = 0.45f),
                                 topLeft = Offset(sheenStart, 0f),
                                 size = Size(sheenEnd - sheenStart, size.height),
                                 cornerRadius = corner
@@ -942,11 +911,7 @@ private fun VintageDownloadBar(
                 val clippedWidth = ((left + segWidth).coerceAtMost(size.width) - clippedLeft).coerceAtLeast(0f)
                 if (clippedWidth > 0f) {
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(fillHighlight, fillPrimary),
-                            startX = clippedLeft,
-                            endX = clippedLeft + clippedWidth
-                        ),
+                        color = fillPrimary,
                         topLeft = Offset(clippedLeft, 0f),
                         size = Size(clippedWidth, size.height),
                         cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
@@ -1006,23 +971,23 @@ private fun QuietSecondaryAction(
 }
 
 private fun phaseEyebrow(phase: AppUpdatePhase): String = when (phase) {
-    AppUpdatePhase.IDLE -> "EDITION"
+    AppUpdatePhase.IDLE -> "UPDATE"
     AppUpdatePhase.CHECKING -> "CHECKING"
     AppUpdatePhase.UP_TO_DATE -> "UP TO DATE"
-    AppUpdatePhase.AVAILABLE -> "NEW EDITION"
-    AppUpdatePhase.DOWNLOADING -> "GETTING UPDATE"
-    AppUpdatePhase.READY_TO_INSTALL -> "READY TO INSTALL"
-    AppUpdatePhase.PERMISSION_REQUIRED -> "ONE QUICK STEP"
+    AppUpdatePhase.AVAILABLE -> "UPDATE READY"
+    AppUpdatePhase.DOWNLOADING -> "DOWNLOADING"
+    AppUpdatePhase.READY_TO_INSTALL -> "READY"
+    AppUpdatePhase.PERMISSION_REQUIRED -> "PERMISSION"
     AppUpdatePhase.ERROR -> "TRY AGAIN"
 }
 
 private fun phaseHeadline(phase: AppUpdatePhase): String = when (phase) {
     AppUpdatePhase.IDLE -> "Shabeki"
-    AppUpdatePhase.CHECKING -> "Checking for a newer edition"
-    AppUpdatePhase.UP_TO_DATE -> "You’re on the latest edition"
-    AppUpdatePhase.AVAILABLE -> "A fresh pressing of Shabeki"
-    AppUpdatePhase.DOWNLOADING -> "Bringing in the new edition"
+    AppUpdatePhase.CHECKING -> "Checking for updates"
+    AppUpdatePhase.UP_TO_DATE -> "You have the latest version"
+    AppUpdatePhase.AVAILABLE -> "A new version of Shabeki is ready"
+    AppUpdatePhase.DOWNLOADING -> "Downloading the update"
     AppUpdatePhase.READY_TO_INSTALL -> "Ready to install"
     AppUpdatePhase.PERMISSION_REQUIRED -> "Allow installs from Shabeki"
-    AppUpdatePhase.ERROR -> "Couldn’t finish right now"
+    AppUpdatePhase.ERROR -> "Could not finish right now"
 }

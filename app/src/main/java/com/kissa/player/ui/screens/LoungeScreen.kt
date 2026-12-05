@@ -62,8 +62,6 @@ import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
 import com.kissa.player.ui.components.kissaBufferingAura
 import com.kissa.player.ui.components.kissaTactilePress
-import com.kissa.player.ui.components.paperGrainBackground
-import com.kissa.player.ui.components.leatherBindingBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
@@ -367,9 +365,9 @@ fun LoungeScreen(
             item(key = "lounge_recent_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "RECENT CUTS",
-                        title = "Jump Back In",
-                        actionLabel = "Logbook",
+                        eyebrow = "",
+                        title = "Recently played",
+                        actionLabel = "History",
                         onActionClick = onOpenLogbook
                     )
                     LazyRow(
@@ -396,8 +394,8 @@ fun LoungeScreen(
             item(key = "lounge_local_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "FROM THIS DEVICE",
-                        title = "Local Pressings",
+                        eyebrow = "",
+                        title = "On this phone",
                         actionLabel = "All (${localCrates.size})",
                         onActionClick = { onOpenCrateSection(CrateFilter.LOCAL, CrateViewMode.ALBUMS) }
                     )
@@ -423,8 +421,8 @@ fun LoungeScreen(
             item(key = "lounge_radio_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "DIRECT HTTPS FLAC · LIVE",
-                        title = "Lossless FLAC Radio",
+                        eyebrow = "Live FLAC streams",
+                        title = "Lossless radio",
                         actionLabel = "Stations",
                         onActionClick = { onOpenMoodSearch("", SearchCatalogSource.RADIO) }
                     )
@@ -453,9 +451,9 @@ fun LoungeScreen(
             item(key = "lounge_hires_featured_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "INTERNET ARCHIVE · 24-BIT & 16-BIT FLAC",
-                        title = "Open Hi-Res Pressings",
-                        actionLabel = "Explore",
+                        eyebrow = "Internet Archive",
+                        title = "Hi-res concerts",
+                        actionLabel = "See all",
                         onActionClick = { onOpenMoodSearch("24bit concert", SearchCatalogSource.ARCHIVE_ORG) }
                     )
                     LazyRow(
@@ -465,7 +463,7 @@ fun LoungeScreen(
                         items(featuredHiResReleases.take(12), key = { "fhr_${it.first.id}" }) { (leadTrack, releaseTracks) ->
                             SquareTrackCard(
                                 track = leadTrack.copy(title = leadTrack.album),
-                                badgeOverride = if (releaseTracks.size > 1) "${releaseTracks.size} CUTS" else leadTrack.codecLabel,
+                                badgeOverride = if (releaseTracks.size > 1) "${releaseTracks.size} songs" else leadTrack.codecLabel,
                                 isActive = releaseTracks.any { it.id == playback.currentTrack?.id },
                                 isPlaying = playback.isPlaying,
                                 resolveCoverResId = resolveCoverResId,
@@ -478,15 +476,14 @@ fun LoungeScreen(
             }
         }
 
-        // 8. Shelf: SAVED HI-RES ARCHIVE (when user bookmarked/played Archive.org FLACs)
         if (hiResCrates.isNotEmpty()) {
             val savedHiResTracks = hiResCrates.flatMap { it.tracks }
             item(key = "lounge_hires_saved_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "HI-RES CRATE",
-                        title = "Saved Hi-Res FLAC",
-                        actionLabel = "Open crate",
+                        eyebrow = "",
+                        title = "Saved hi-res",
+                        actionLabel = "See all",
                         onActionClick = { onOpenCrateSection(CrateFilter.HI_RES, CrateViewMode.SONGS) }
                     )
                     LazyRow(
@@ -508,15 +505,14 @@ fun LoungeScreen(
             }
         }
 
-        // 9. Shelf: SAVED YT MUSIC (when user bookmarked/played YTM tracks)
         if (ytmCrates.isNotEmpty()) {
             val savedYtmTracks = ytmCrates.flatMap { it.tracks }
             item(key = "lounge_ytm_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LoungeShelfHeader(
-                        eyebrow = "STREAM ARCHIVE",
-                        title = "Saved YT Music",
-                        actionLabel = "Open crate",
+                        eyebrow = "",
+                        title = "Saved from YouTube Music",
+                        actionLabel = "See all",
                         onActionClick = { onOpenCrateSection(CrateFilter.YTM, CrateViewMode.SONGS) }
                     )
                     LazyRow(
@@ -558,18 +554,16 @@ private fun LoungeHeroCard(
     val cardShape = RoundedCornerShape(16.dp)
 
     val eyebrow = when {
-        track != null && isBuffering -> "TUNING IN"
-        track != null && isPlaying -> "PLAYING NOW"
-        track != null && !isStarter -> "RESUME LISTENING"
-        track != null -> "READY ON PLATTER"
-        else -> "LISTENING ROOM"
+        track != null && isBuffering -> "Loading"
+        track != null && isPlaying -> "Now playing"
+        track != null && !isStarter -> "Resume"
+        track != null -> "Now playing"
+        else -> "Listening room"
     }
-    val headline = track?.title ?: "Start with something warm"
+    val headline = track?.title ?: "Nothing playing"
     val subline = when {
-        track != null -> listOf(track.artist, track.formatShort.ifBlank { track.codecLabel })
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
-        else -> "Spin picks, live FLAC radio, or local folders."
+        track != null -> track.artist
+        else -> "Try a station, your own files, or a mix made for you."
     }
     val ctaText = when {
         track != null && isBuffering -> "Loading"
@@ -590,11 +584,6 @@ private fun LoungeHeroCard(
                 Brush.linearGradient(
                     colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
                 )
-            )
-            .leatherBindingBackground(
-                cornerRadius = 18.dp,
-                stitchColor = colors.heroInk,
-                grainStrength = 1.05f
             )
             .border(
                 1.2.dp,
@@ -748,7 +737,7 @@ private fun HeroTimecodeLabel(
     val typo = LocalKissaTypography.current
     val pos by positionMsFlow.collectAsStateWithLifecycle()
     Text(
-        text = if (isLiveStream) "LIVE STREAM" else "${formatTimecode(pos)} / ${formatTimecode(durationMs)}",
+        text = if (isLiveStream) "Live" else "${formatTimecode(pos)} / ${formatTimecode(durationMs)}",
         style = typo.monoMicro,
         color = colors.lagoonBright,
         maxLines = 1
@@ -767,7 +756,7 @@ private fun RadioStationSleeveCard(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val shortTitle = station.title.substringAfter("·", station.title).trim()
-    val networkLabel = station.title.substringBefore("·", "").trim().uppercase().ifBlank { "RADIO" }
+    val networkLabel = station.title.substringBefore("·", "").trim().ifBlank { "Radio" }
 
     Column(
         modifier = modifier
@@ -826,10 +815,7 @@ private fun RadioStationSleeveCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
-                val streamTag = station.codecLabel.ifBlank { station.sideCode }
-                    .takeIf { it.isNotBlank() && !it.equals("AUDIO", ignoreCase = true) }
-                    ?.let { "LIVE ${it.uppercase()}" }
-                    ?: "LIVE RADIO"
+                val streamTag = "Live"
                 Text(
                     text = streamTag,
                     style = typo.monoMicro,
@@ -857,7 +843,7 @@ private fun RadioStationSleeveCard(
 
 @Composable
 private fun LoungeShelfHeader(
-    @Suppress("UNUSED_PARAMETER") eyebrow: String,
+    eyebrow: String,
     title: String,
     actionLabel: String,
     onActionClick: () -> Unit
@@ -865,42 +851,56 @@ private fun LoungeShelfHeader(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
-            text = stylizeScriptText(title, useSerif = true),
-            style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily, fontSize = 21.sp, lineHeight = 26.sp)
-                .forScript(title, useSerif = true),
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)
-        )
         Row(
-            modifier = Modifier
-                .kissaTactilePress(pressedScale = 0.94f)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onActionClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = actionLabel,
-                style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.primary
+                text = stylizeScriptText(title, useSerif = true),
+                style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily, fontSize = 21.sp, lineHeight = 26.sp)
+                    .forScript(title, useSerif = true),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(16.dp)
+            Row(
+                modifier = Modifier
+                    .kissaTactilePress(pressedScale = 0.94f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.primary
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        if (eyebrow.isNotBlank()) {
+            Text(
+                text = eyebrow,
+                style = typo.body.copy(fontSize = 12.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -970,12 +970,11 @@ private fun SquareTrackCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        val liveBadgeText = track.codecLabel.ifBlank { track.sideCode }
-            .takeIf { it.isNotBlank() && !it.equals("AUDIO", ignoreCase = true) }
-            ?.let { "LIVE ${it.uppercase()}" }
-            ?: "LIVE RADIO"
-        val badgeText = badgeOverride ?: if (track.isLiveStream) liveBadgeText else formatTimecode(track.durationMs)
-        val metaSub = "${track.artist} · $badgeText"
+        val metaSub = when {
+            badgeOverride != null -> "${track.artist}, $badgeOverride"
+            track.isLiveStream -> "${track.artist}, Live"
+            else -> track.artist
+        }
         Text(
             text = stylizeScriptText(metaSub),
             style = typo.body.copy(fontSize = 12.sp).forScript(metaSub),
@@ -1025,7 +1024,7 @@ private fun SquareCrateCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        val crateSub = "${crate.artist} · ${crate.tracks.size} trk"
+        val crateSub = "${crate.artist} · ${crate.tracks.size} tracks"
         Text(
             text = stylizeScriptText(crateSub),
             style = typo.body.copy(fontSize = 12.sp).forScript(crateSub),

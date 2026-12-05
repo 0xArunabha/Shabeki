@@ -174,10 +174,10 @@ internal class KissaDiscoveryCoordinator(
                 forgottenTracks.toRankedShelf(
                     key = "rec_forgotten",
                     title = "Forgotten favorites",
-                    sourceLine = "Loved >30 days ago · On this phone"
+                    sourceLine = "Loved on this phone"
                 )
             } else {
-                HotShelf(key = "rec_forgotten", title = "Forgotten favorites", sourceLine = "Loved >30 days ago")
+                HotShelf(key = "rec_forgotten", title = "Forgotten favorites", sourceLine = "Loved on this phone")
             }
 
             if (uiState.value.hotCatalog.musicQuickPicks.items.isEmpty()) {
@@ -260,7 +260,7 @@ internal class KissaDiscoveryCoordinator(
                         dynamicShelves += filtered.toRankedShelf(
                             key = "rec_because_${idx}_${seed.id.hashCode()}",
                             title = "Because you like ${seed.title}",
-                            sourceLine = "Related picks · ${seed.artist}"
+                            sourceLine = "Related to ${seed.artist}"
                         )
                     }
                 }
@@ -279,7 +279,7 @@ internal class KissaDiscoveryCoordinator(
                         dynamicShelves += filtered.toRankedShelf(
                             key = "rec_more_like_${idx}_${seedArtist.normalizedName.hashCode()}",
                             title = "More like ${seedArtist.name}",
-                            sourceLine = "Weighted by recent listens · Discovery mix"
+                            sourceLine = "From your recent plays"
                         )
                     }
                 }
@@ -291,7 +291,7 @@ internal class KissaDiscoveryCoordinator(
                     dynamicShelves += filteredNewReleases.toRankedShelf(
                         key = "rec_new_from_artists",
                         title = "New from your artists",
-                        sourceLine = "$currentYear releases & latest cuts"
+                        sourceLine = "$currentYear releases"
                     )
                 }
 
@@ -313,7 +313,7 @@ internal class KissaDiscoveryCoordinator(
                             filtered.toRankedShelf(
                                 key = "rec_genre_${idx}_${btn.label.lowercase().hashCode()}",
                                 title = btn.label,
-                                sourceLine = "Genre & mood mix · YouTube Music"
+                                sourceLine = "YouTube Music"
                             )
                         } else null
                     }
@@ -336,7 +336,7 @@ internal class KissaDiscoveryCoordinator(
                                 filtered.toRankedShelf(
                                     key = "rec_taste_${idx}_${interest.id}",
                                     title = "${interest.label} mixes",
-                                    sourceLine = "Based on your tastes · YouTube Music"
+                                    sourceLine = "YouTube Music"
                                 )
                             } else null
                         }
@@ -358,7 +358,7 @@ internal class KissaDiscoveryCoordinator(
                             dynamicShelves += filtered.toRankedShelf(
                                 key = "rec_ytm_home_${idx}_${shelf.title.lowercase().hashCode()}",
                                 title = shelf.title,
-                                sourceLine = "YouTube Music · Curated home"
+                                sourceLine = "YouTube Music"
                             )
                         }
                     }
@@ -371,11 +371,11 @@ internal class KissaDiscoveryCoordinator(
             )
             val quickPicksShelf = mixedQuickPicks.toRankedShelf(
                 key = "rec_quick_picks",
-                title = "Quick picks",
+                title = if (profile.recentSeedSongs.isNotEmpty()) "Made for you" else "Quick picks",
                 sourceLine = if (profile.recentSeedSongs.isNotEmpty()) {
-                    "Tailored mix · Based on your plays & related tracks"
+                    "Based on what you play"
                 } else {
-                    "Starter mix · Picked from your music tastes"
+                    "From your tastes"
                 }
             )
 

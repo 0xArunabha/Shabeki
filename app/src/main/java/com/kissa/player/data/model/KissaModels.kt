@@ -3,12 +3,12 @@ package com.kissa.player.data.model
 import androidx.compose.runtime.Immutable
 
 enum class SourceType(val badge: String) {
-    LOCAL("LOCAL"),
-    YTM("YT MUSIC"),
-    ARCHIVE_ORG("HI-RES"),
-    RADIO("RADIO"),
-    AUDIOBOOK("AUDIOBOOK"),
-    NAVIDROME("NAVIDROME")
+    LOCAL("Local"),
+    YTM("YT Music"),
+    ARCHIVE_ORG("Hi-res"),
+    RADIO("Radio"),
+    AUDIOBOOK("Audiobook"),
+    NAVIDROME("Navidrome")
 }
 
 enum class SurfaceMode(val label: String) {
@@ -49,19 +49,19 @@ enum class MainDestination(val label: String) {
 
 enum class SettingsSection(val title: String) {
     OVERVIEW("Settings"),
-    ACOUSTICS("Acoustics & Equaliser"),
-    READER("Reader Defaults & Log"),
-    SOURCES("Sources & Servers"),
-    DOWNLOADS("Downloads & Storage"),
-    BACKUP("Backup & Restore"),
-    LOGBOOK("Listening Logbook"),
-    MONTHLY_LEDGER("Monthly Ledger"),
+    ACOUSTICS("Sound"),
+    READER("Reader"),
+    SOURCES("Sources"),
+    DOWNLOADS("Downloads and storage"),
+    BACKUP("Backup"),
+    LOGBOOK("History"),
+    MONTHLY_LEDGER("Monthly summary"),
     ABOUT("About Shabeki")
 }
 
 enum class PlatterDeckMode(val label: String) {
-    TURNTABLE("TURNTABLE"),
-    SLEEVE("SLEEVE")
+    TURNTABLE("Turntable"),
+    SLEEVE("Cover")
 }
 
 enum class CrateViewMode(val label: String) {
@@ -70,7 +70,7 @@ enum class CrateViewMode(val label: String) {
     ARTISTS("Artists"),
     FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
-    DECK("Crate")
+    DECK("Saved")
 }
 
 enum class SleepTimerOption(val label: String, val minutes: Int?) {
@@ -244,13 +244,13 @@ data class ListeningLogEntry(
 enum class ListenerPassTheme(val label: String) {
     ESPRESSO("Espresso"),
     OXBLOOD("Oxblood"),
-    SLATE("Kiln Slate"),
+    SLATE("Slate"),
     MOSS("Moss")
 }
 
 @Immutable
 data class ListenerProfile(
-    val displayName: String = "Studio Member",
+    val displayName: String = "Listener",
     val handle: String = "",
     val tagline: String = "",
     val signatureGear: String = "",
@@ -310,11 +310,11 @@ enum class Stage3DPreset(
     val defaultWallMaterial: Stage3DWallMaterial
 ) {
     OFF("Off", 0f, 0f, 0f, 0f, 0f, 0f, Stage3DWallMaterial.WOOD),
-    INTIMATE_CLUB("Intimate Club", 0f, 5f, 0.55f, 0.40f, 0.35f, 0.32f, Stage3DWallMaterial.SOFT),
+    INTIMATE_CLUB("Intimate club", 0f, 5f, 0.55f, 0.40f, 0.35f, 0.32f, Stage3DWallMaterial.SOFT),
     STUDIO("Studio", 0f, 0f, 0.65f, 0.45f, 0.42f, 0.22f, Stage3DWallMaterial.WOOD),
-    CONCERT_HALL("Concert Hall", 0f, 12f, 0.90f, 0.85f, 0.88f, 0.52f, Stage3DWallMaterial.CONCRETE),
-    FRONT_ROW("Front Row", 0f, 4f, 0.78f, 0.28f, 0.52f, 0.26f, Stage3DWallMaterial.WOOD),
-    AROUND_STAGE("Around Stage", 0f, 8f, 1.00f, 0.70f, 0.68f, 0.40f, Stage3DWallMaterial.SOFT)
+    CONCERT_HALL("Concert hall", 0f, 12f, 0.90f, 0.85f, 0.88f, 0.52f, Stage3DWallMaterial.CONCRETE),
+    FRONT_ROW("Front row", 0f, 4f, 0.78f, 0.28f, 0.52f, 0.26f, Stage3DWallMaterial.WOOD),
+    AROUND_STAGE("Around stage", 0f, 8f, 1.00f, 0.70f, 0.68f, 0.40f, Stage3DWallMaterial.SOFT)
 }
 
 enum class Stage3DWallMaterial(val label: String) {
@@ -382,6 +382,14 @@ data class EightDRotationConfig(
     val depth: Float = 0.75f
 )
 
+fun normalizeEqPresetName(raw: String): String = when (raw.trim()) {
+    "Kissa Warm Tube" -> "Warm tube"
+    "Flat Studio" -> "Flat studio"
+    "Late Night" -> "Late night"
+    "Vinyl Presence" -> "Vinyl crackle"
+    else -> raw.ifBlank { "Warm tube" }
+}
+
 @Immutable
 data class AudioGearProfile(
     val id: String,
@@ -389,7 +397,7 @@ data class AudioGearProfile(
     val outputDeviceType: String? = null,
     val autoApplyOnConnect: Boolean = false,
     val eqEnabled: Boolean = true,
-    val presetName: String = "Kissa Warm Tube",
+    val presetName: String = "Warm tube",
     val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
     val bassBoostStrength: Int = 220,
     val parametricEq: ParametricEqConfig = ParametricEqConfig(),
@@ -408,7 +416,7 @@ data class AudioGearProfile(
 ) {
     fun applyToState(current: AcousticsState): AcousticsState = current.copy(
         eqEnabled = eqEnabled,
-        presetName = presetName,
+        presetName = normalizeEqPresetName(presetName),
         bandLevelsMb = bandLevelsMb,
         bassBoostStrength = bassBoostStrength,
         parametricEq = parametricEq,
@@ -430,7 +438,7 @@ data class AudioGearProfile(
 @Immutable
 data class AcousticsBackupSnapshot(
     val eqEnabled: Boolean = true,
-    val presetName: String = "Kissa Warm Tube",
+    val presetName: String = "Warm tube",
     val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
     val bassBoostStrength: Int = 220,
     val speedMultiplier: Float = 1.0f,
@@ -452,7 +460,7 @@ data class AcousticsBackupSnapshot(
 ) {
     fun applyToState(current: AcousticsState): AcousticsState = current.copy(
         eqEnabled = eqEnabled,
-        presetName = presetName,
+        presetName = normalizeEqPresetName(presetName),
         bandLevelsMb = bandLevelsMb,
         bassBoostStrength = bassBoostStrength,
         speedMultiplier = speedMultiplier.coerceIn(0.75f, 1.45f),
@@ -478,7 +486,7 @@ data class AcousticsBackupSnapshot(
 data class AcousticsState(
     val eqEnabled: Boolean = true,
     val eqAvailable: Boolean = true,
-    val presetName: String = "Kissa Warm Tube",
+    val presetName: String = "Warm tube",
     val bandFrequenciesHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
     val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
     val minBandLevelMb: Int = -1500,
@@ -486,15 +494,15 @@ data class AcousticsState(
     val speedMultiplier: Float = 1.0f,
     val pitchMultiplier: Float = 1.0f,
     val bassBoostStrength: Int = 220,
-    val outputDeviceName: String = "Built-in Speaker",
+    val outputDeviceName: String = "Built-in speaker",
     val outputDeviceType: String = "INTERNAL",
-    val sampleRateLabel: String = "STANDBY · —",
-    val sinkCapabilitiesLabel: String = "PCM 16-BIT · 48 KHZ",
+    val sampleRateLabel: String = "Ready",
+    val sinkCapabilitiesLabel: String = "16-bit PCM, 48 kHz",
     val hasUsbDac: Boolean = false,
     val usbBitPerfectSupported: Boolean = false,
     val usbBitPerfectRequested: Boolean = false,
     val usbBitPerfectActive: Boolean = false,
-    val mixerBehaviorLabel: String = "SYSTEM MIXER",
+    val mixerBehaviorLabel: String = "System mixer",
     val audioSessionId: Int = 0,
     val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
     val replayGainAppliedDb: Float? = null,
@@ -594,8 +602,8 @@ enum class DostoyDestination(val label: String) {
 }
 
 enum class BookMediaType(val badge: String) {
-    EBOOK("E-BOOK"),
-    AUDIOBOOK("AUDIOBOOK")
+    EBOOK("E-book"),
+    AUDIOBOOK("Audiobook")
 }
 
 enum class ReaderSurfaceTheme(val label: String) {
@@ -943,7 +951,7 @@ enum class TasteInterest(
     MUSIC_POP("m_pop", TasteGroup.MUSIC, "Pop", false, musicQuerySeed = "pop hits essential charts"),
     MUSIC_JAZZ("m_jazz", TasteGroup.MUSIC, "Jazz", false, musicQuerySeed = "bill evans modal jazz trio"),
     MUSIC_INDIE("m_indie", TasteGroup.MUSIC, "Indie", false, musicQuerySeed = "indie acoustic live sessions"),
-    MUSIC_ROCK("m_rock", TasteGroup.MUSIC, "Rock", false, musicQuerySeed = "classic rock album cuts"),
+    MUSIC_ROCK("m_rock", TasteGroup.MUSIC, "Rock", false, musicQuerySeed = "classic rock album tracks"),
     MUSIC_HIPHOP("m_hiphop", TasteGroup.MUSIC, "Hip-Hop", false, musicQuerySeed = "hip hop rap essentials"),
     MUSIC_ELECTRONIC("m_electronic", TasteGroup.MUSIC, "Electronic", false, musicQuerySeed = "electronic dance house synth"),
     MUSIC_SOUL("m_soul", TasteGroup.MUSIC, "Soul / R&B", false, musicQuerySeed = "neo soul r&b sessions"),
@@ -1039,43 +1047,43 @@ data class HotCatalogState(
     ),
     val musicRadio: HotShelf<Track> = HotShelf(
         key = "hot_radio",
-        title = "Hot on radio",
-        sourceLine = "Most clicked today · via Radio Browser"
+        title = "Lossless radio",
+        sourceLine = "Radio Browser"
     ),
     val musicHiRes: HotShelf<Track> = HotShelf(
         key = "hot_hires",
-        title = "Hot Hi-Res & concerts",
-        sourceLine = "Most downloaded this week · Internet Archive"
+        title = "Hi-res concerts",
+        sourceLine = "Internet Archive"
     ),
     val musicPersonal: HotShelf<Track> = HotShelf(
         key = "hot_own_music",
-        title = "Your own hot",
-        sourceLine = "Your most played this month · On this phone"
+        title = "Hot for you",
+        sourceLine = "On this phone"
     ),
     val booksEbooks: HotShelf<BookItem> = HotShelf(
         key = "hot_ebooks",
-        title = "Open-Source Classics",
-        sourceLine = "Standard eBooks & Project Gutenberg editions"
+        title = "Free classics",
+        sourceLine = "Standard Ebooks and Project Gutenberg"
     ),
     val booksAudiobooks: HotShelf<BookItem> = HotShelf(
         key = "hot_audiobooks",
-        title = "Spoken Word Audiobooks",
-        sourceLine = "LibriVox recordings · Internet Archive"
+        title = "Audiobooks",
+        sourceLine = "LibriVox"
     ),
     val booksPersonal: HotShelf<BookItem> = HotShelf(
         key = "hot_own_books",
-        title = "Most Read on Phone",
-        sourceLine = "Your books this month · On this device"
+        title = "Most read",
+        sourceLine = "On this phone"
     ),
     val musicQuickPicks: HotShelf<Track> = HotShelf(
         key = "rec_quick_picks",
-        title = "Quick picks",
-        sourceLine = "Tailored mix · Based on your plays & related tracks"
+        title = "Made for you",
+        sourceLine = "Based on what you play"
     ),
     val musicForgotten: HotShelf<Track> = HotShelf(
         key = "rec_forgotten",
         title = "Forgotten favorites",
-        sourceLine = "Loved earlier, quiet lately · On this phone"
+        sourceLine = "Loved on this phone"
     ),
     val musicRecommendationShelves: List<HotShelf<Track>> = emptyList()
 ) {

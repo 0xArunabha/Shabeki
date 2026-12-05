@@ -25,11 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FileOpen
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -66,9 +65,9 @@ import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.data.model.BookProgress
+import com.kissa.player.ui.components.CalmInitialCoverTile
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
-import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -113,57 +112,10 @@ private fun BookSpineFallback(
     book: BookItem,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalKissaColors.current
-    val typo = LocalKissaTypography.current
-    Row(
+    CalmInitialCoverTile(
+        title = book.title,
         modifier = modifier
-            .background(colors.surfaceContainerHigh)
-            .paperGrainBackground(alpha = 0.06f)
-    ) {
-        Box(
-            modifier = Modifier
-                .width(8.dp)
-                .fillMaxHeight()
-                .background(colors.primary.copy(alpha = 0.85f))
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = book.mediaType.badge,
-                style = typo.monoMicro,
-                color = colors.primary,
-                maxLines = 1
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = book.title,
-                    style = typo.ledgerTitle.copy(
-                        fontFamily = if (com.kissa.player.ui.reader.containsBengaliScript(book.title)) {
-                            com.kissa.player.ui.theme.NotoSerifBengaliFamily
-                        } else {
-                            com.kissa.player.ui.theme.NewsreaderFamily
-                        },
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp
-                    ),
-                    color = colors.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = book.author,
-                    style = typo.body.copy(fontSize = 12.sp),
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+    )
 }
 
 fun estimateBookTimeLeftLabel(
@@ -171,12 +123,12 @@ fun estimateBookTimeLeftLabel(
     progress: BookProgress?,
     measuredWpm: Int = 220
 ): String? {
-    if (progress?.isFinished == true) return "FINISHED"
+    if (progress?.isFinished == true) return "Finished"
     if (book.mediaType == BookMediaType.AUDIOBOOK) {
         val totalMs = book.totalDurationMs.takeIf { it > 0L } ?: return null
         val frac = (progress?.progressFraction ?: 0f).coerceIn(0f, 1f)
         val remMs = (totalMs * (1f - frac)).toLong()
-        if (remMs < 60_000L && frac > 0.98f) return "FINISHED"
+        if (remMs < 60_000L && frac > 0.98f) return "Finished"
         return "${formatHoursMinutes(remMs)} left"
     }
     val words = progress?.totalWords ?: 0
@@ -271,8 +223,8 @@ fun DostoyBookCard(
         val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
         val statusLine = when {
             isFinished -> "Finished"
-            pct > 0 && timeLeftLabel != null -> "$pct% · $timeLeftLabel"
-            timeLeftLabel != null -> "$timeLeftLabel · $badgeLabel"
+            pct > 0 && timeLeftLabel != null -> "$pct% ($timeLeftLabel)"
+            timeLeftLabel != null -> timeLeftLabel
             else -> badgeLabel
         }
         Text(
@@ -342,29 +294,22 @@ fun DostoyBookLedgerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val metaText = buildString {
-                    append(book.mediaType.badge)
-                    if (book.mediaType == BookMediaType.AUDIOBOOK) {
-                        if (book.chapterCount > 0) append(" · ${book.chapterCount} CH")
-                        if (book.totalDurationMs > 0L) append(" · ${formatHoursMinutes(book.totalDurationMs)}")
-                    } else {
-                        if (book.sourceFormat.isNotBlank()) append(" · ${book.sourceFormat}")
-                        if (book.editions.any { it.mediaType == BookMediaType.AUDIOBOOK }) append(" · AUDIOBOOK")
-                        if (book.editions.size > 1) append(" · +${book.editions.size - 1} ED")
-                        else if (book.sourceName.isNotBlank()) append(" · ${book.sourceName}")
-                        if (book.yearLabel.isNotBlank() && book.yearLabel != "ARCHIVE") append(" · ${book.yearLabel}")
-                    }
+                val metaText = listOfNotNull(
+                    book.mediaType.badge,
+                    if (book.mediaType == BookMediaType.AUDIOBOOK && book.chapterCount > 0) "${book.chapterCount} ch" else null,
+                    if (book.mediaType == BookMediaType.AUDIOBOOK && book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else null,
+                    if (book.mediaType != BookMediaType.AUDIOBOOK) book.sourceFormat.takeIf { it.isNotBlank() } else null,
+                    if (book.mediaType != BookMediaType.AUDIOBOOK && book.sourceName.isNotBlank() && book.editions.size <= 1) book.sourceName else null,
                     when {
-                        isFinished -> append(" · FINISHED ✓")
+                        isFinished -> "Finished"
                         progress != null && progress.progressFraction > 0.01f -> {
                             val pct = (progress.progressFraction * 100f).roundToInt().coerceIn(1, 100)
-                            append(" · $pct%")
-                            if (timeLeftLabel != null) append(" · $timeLeftLabel")
+                            if (timeLeftLabel != null) "$pct% ($timeLeftLabel)" else "$pct%"
                         }
-                        timeLeftLabel != null -> append(" · $timeLeftLabel")
-                    }
-                    if (isOffline) append(" · OFFLINE")
-                }
+                        else -> timeLeftLabel
+                    },
+                    if (isOffline) "Offline" else null
+                ).joinToString(", ")
                 Text(
                     text = metaText,
                     style = typo.monoMicro.copy(fontSize = 12.sp),
@@ -391,7 +336,7 @@ fun DostoyBookLedgerRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                    imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                     contentDescription = if (isSaved) "Remove from shelf" else "Save to shelf",
                     tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -465,8 +410,7 @@ fun BookEditionSheet(
                         Text(
                             text = buildString {
                                 append(book.mediaType.badge)
-                                if (book.sourceFormat.isNotBlank()) append(" · ${book.sourceFormat}")
-                                if (book.yearLabel.isNotBlank()) append(" · ${book.yearLabel}")
+                                if (book.yearLabel.isNotBlank()) append(", ${book.yearLabel}")
                             },
                             style = typo.monoMicro,
                             color = colors.primary
@@ -497,7 +441,7 @@ fun BookEditionSheet(
                         }
                         if (book.mediaType == BookMediaType.AUDIOBOOK && book.totalDurationMs > 0L) {
                             Text(
-                                text = "${book.chapters.size.coerceAtLeast(book.chapterCount)} chapters · ${formatHoursMinutes(book.totalDurationMs)}",
+                                text = "${book.chapters.size.coerceAtLeast(book.chapterCount)} chapters, ${formatHoursMinutes(book.totalDurationMs)}",
                                 style = typo.monoMicro.copy(fontSize = 12.sp),
                                 color = colors.outline
                             )
@@ -509,8 +453,8 @@ fun BookEditionSheet(
                             val wpmNote = if (book.mediaType == BookMediaType.EBOOK) " ($measuredWpm wpm)" else ""
                             Text(
                                 text = when {
-                                    isDone -> "Completed ✓"
-                                    pct > 0 -> "$pct% read · $detailTimeLeft$wpmNote"
+                                    isDone -> "Finished"
+                                    pct > 0 -> "$pct% read, $detailTimeLeft$wpmNote"
                                     else -> "${detailTimeLeft.orEmpty()}$wpmNote"
                                 },
                                 style = typo.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
@@ -535,14 +479,14 @@ fun BookEditionSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Info,
+                                imageVector = Icons.Rounded.Info,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = book.availabilityNote.ifBlank {
-                                    "Under copyright — full edition isn't bundled free. Preview online or attach your EPUB/audio."
+                                    "This book is under copyright. Open the free preview online or add your own file."
                                 },
                                 style = typo.body.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                 color = colors.onSurfaceVariant,
@@ -576,7 +520,7 @@ fun BookEditionSheet(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "READ SAMPLE / BORROW",
+                                    text = "Open preview",
                                     style = typo.uiMicro,
                                     color = if (hasSampleUrl) colors.onPrimary else colors.onSurfaceVariant
                                 )
@@ -591,8 +535,8 @@ fun BookEditionSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                                    contentDescription = if (isSaved) "Remove from shelf" else "Save to shelf",
+                                    imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                                    contentDescription = if (isSaved) "Remove from saved" else "Save",
                                     tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -616,14 +560,14 @@ fun BookEditionSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.FileOpen,
+                                    imageVector = Icons.Rounded.FolderOpen,
                                     contentDescription = null,
                                     tint = colors.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "ATTACH EPUB/TXT",
+                                    text = "Add EPUB or TXT",
                                     style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
                                     color = colors.onSurface,
                                     maxLines = 1
@@ -650,7 +594,7 @@ fun BookEditionSheet(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "ATTACH AUDIO",
+                                    text = "Add audio",
                                     style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
                                     color = colors.onSurface,
                                     maxLines = 1
@@ -693,7 +637,7 @@ fun BookEditionSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("LOADING EDITION...", style = typo.uiMicro, color = colors.onPrimary)
+                                Text("Loading…", style = typo.uiMicro, color = colors.onPrimary)
                             } else {
                                 Icon(
                                     imageVector = if (book.mediaType == BookMediaType.EBOOK) {
@@ -708,10 +652,10 @@ fun BookEditionSheet(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = when {
-                                        book.mediaType == BookMediaType.EBOOK && hasProgress -> "CONTINUE READING"
-                                        book.mediaType == BookMediaType.EBOOK -> "OPEN READER"
-                                        hasProgress -> "RESUME CH. ${(progress?.chapterIndex ?: 0) + 1}"
-                                        else -> "LISTEN CHAPTER 1"
+                                        book.mediaType == BookMediaType.EBOOK && hasProgress -> "Continue reading"
+                                        book.mediaType == BookMediaType.EBOOK -> "Read"
+                                        hasProgress -> "Resume chapter ${(progress?.chapterIndex ?: 0) + 1}"
+                                        else -> "Play chapter 1"
                                     },
                                     style = typo.uiMicro,
                                     color = colors.onPrimary
@@ -728,7 +672,7 @@ fun BookEditionSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isSaved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                                 contentDescription = if (isSaved) "Remove from shelf" else "Save to shelf",
                                 tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
@@ -781,7 +725,7 @@ fun BookEditionSheet(
             if (book.description.isNotBlank()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("EDITION NOTES", style = typo.uiMicro, color = colors.outline)
+                        Text("About this book", style = typo.uiMicro, color = colors.outline)
                         Text(
                             text = stylizeScriptText(book.description),
                             style = typo.body.forScript(book.description),
@@ -798,7 +742,7 @@ fun BookEditionSheet(
                     KissaLedgerDivider()
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "CHAPTERS (${book.chapters.size})",
+                        text = "Chapters (${book.chapters.size})",
                         style = typo.uiMicro,
                         color = colors.primary
                     )

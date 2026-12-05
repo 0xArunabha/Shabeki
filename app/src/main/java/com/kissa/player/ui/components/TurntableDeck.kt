@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -351,14 +352,14 @@ fun TurntableDeck(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = "SHABEKI",
-                                    style = typo.monoMicro.copy(letterSpacing = 0.6.sp),
+                                    text = "Shabeki",
+                                    style = typo.bodyMedium.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                                     color = Color(0xFFFEF9F0).copy(alpha = 0.92f),
                                     maxLines = 1
                                 )
                                 Spacer(modifier = Modifier.weight(1f))
                                 Text(
-                                    text = renderedTrack?.sideCode?.let { "$it · 33⅓" } ?: "33⅓",
+                                    text = renderedTrack?.sideCode?.takeIf { it.isNotBlank() } ?: "",
                                     style = typo.monoMicro.copy(letterSpacing = 0.4.sp),
                                     color = Color(0xFFFEF9F0).copy(alpha = 0.85f),
                                     maxLines = 1,

@@ -1,6 +1,5 @@
 package com.kissa.player.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,22 +40,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -67,9 +56,6 @@ import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.NewsreaderFamily
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * Horizontal shelf displaying World, India, Pop, USA, UK, and Japan Top 50 chart playlists.
@@ -91,8 +77,8 @@ fun Top50ChartsShelf(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HotShelfHeader(
-            title = "Top 50 Charts",
-            sourceLine = "World, India & global chart playlists · Tap to open all 50 songs",
+            title = "Top 50",
+            sourceLine = "Tap a playlist to play",
             canSeeAll = false,
             onSeeAll = {},
             icon = Icons.AutoMirrored.Rounded.QueueMusic
@@ -153,7 +139,6 @@ private fun Top50ShelfPlaceholderRow() {
                             .fillMaxSize()
                             .clip(RoundedCornerShape(14.dp))
                             .background(colors.surfaceContainerHigh)
-                            .paperGrainBackground(alpha = 0.05f)
                             .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                     )
                 }
@@ -193,7 +178,6 @@ fun Top50PlaylistCard(
     val isPlaylistPlaying = remember(playlist.id, playlist.tracks, activeTrackId) {
         activeTrackId != null && playlist.tracks.any { it.id == activeTrackId }
     }
-    val secondaryColor = remember(playlist.secondaryHex) { Color(playlist.secondaryHex) }
     val previewArtists = remember(playlist.tracks) {
         playlist.tracks.asSequence()
             .map { it.artist.trim() }
@@ -227,7 +211,7 @@ fun Top50PlaylistCard(
                     .fillMaxWidth()
                     .height(18.dp)
                     .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp))
-                    .background(secondaryColor.copy(alpha = 0.45f))
+                    .background(colors.surfaceContainerLow)
                     .border(
                         width = 1.dp,
                         color = colors.outlineVariant.copy(alpha = 0.45f),
@@ -241,10 +225,10 @@ fun Top50PlaylistCard(
                     .fillMaxWidth()
                     .height(18.dp)
                     .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                    .background(secondaryColor.copy(alpha = 0.72f))
+                    .background(colors.surfaceContainer)
                     .border(
                         width = 1.dp,
-                        color = Color(0xFFF6EFE6).copy(alpha = 0.22f),
+                        color = colors.outlineVariant.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
                     )
             )
@@ -256,7 +240,7 @@ fun Top50PlaylistCard(
                     .clip(RoundedCornerShape(14.dp))
                     .border(
                         width = if (isPlaylistPlaying) 2.dp else 1.dp,
-                        color = if (isPlaylistPlaying) colors.primary else Color(0xFFF6EFE6).copy(alpha = 0.24f),
+                        color = if (isPlaylistPlaying) colors.primary else colors.outlineVariant.copy(alpha = 0.65f),
                         shape = RoundedCornerShape(14.dp)
                     )
             ) {
@@ -333,7 +317,7 @@ fun Top50PlaylistCard(
             }
             Text(
                 text = if (previewArtists.isNotBlank()) {
-                    "${playlist.tracks.size} songs · $previewArtists"
+                    "${playlist.tracks.size} songs, $previewArtists"
                 } else {
                     playlist.subtitle
                 },
@@ -358,51 +342,11 @@ fun Top50PlaylistCover(
     showTrackStack: Boolean = true,
     compactHeader: Boolean = false
 ) {
-    val primary = remember(playlist.accentHex) { Color(playlist.accentHex) }
-    val secondary = remember(playlist.secondaryHex) { Color(playlist.secondaryHex) }
-    val cream = Color(0xFFF6EFE6)
-    val warmGold = Color(0xFFE7C28D)
+    val colors = LocalKissaColors.current
 
     Box(
-        modifier = modifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(primary, secondary),
-                    start = Offset(0f, 0f),
-                    end = Offset(480f, 520f)
-                )
-            )
-            .paperGrainBackground(alpha = 0.085f)
+        modifier = modifier.background(colors.surfaceContainerHigh)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle warm radial glow in top-right quadrant
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(cream.copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(size.width * 0.85f, size.height * 0.16f),
-                    radius = size.minDimension * 0.72f
-                ),
-                center = Offset(size.width * 0.85f, size.height * 0.16f),
-                radius = size.minDimension * 0.72f
-            )
-
-            drawRegionArtwork(
-                regionCode = playlist.regionCode.uppercase(),
-                inkColor = cream,
-                accentColor = warmGold
-            )
-
-            // Collectible inner hairline sleeve frame
-            val inset = 6.dp.toPx()
-            drawRoundRect(
-                color = cream.copy(alpha = 0.22f),
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                style = Stroke(width = 1.dp.toPx())
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -416,39 +360,37 @@ fun Top50PlaylistCover(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (compactHeader) "CHART" else "PLAYLIST",
-                    color = warmGold,
-                    fontSize = if (compactHeader) 8.sp else 8.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
+                    text = if (compactHeader) "Chart" else "Playlist",
+                    color = colors.primary,
+                    fontSize = if (compactHeader) 9.sp else 10.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.28f))
-                        .border(0.75.dp, cream.copy(alpha = 0.24f), RoundedCornerShape(4.dp))
+                        .background(colors.surfaceContainerLow)
+                        .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "${playlist.tracks.size.coerceAtLeast(50)} SONGS",
-                        color = cream.copy(alpha = 0.92f),
-                        fontSize = 8.sp,
+                        text = "${playlist.tracks.size.coerceAtLeast(50)} songs",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
                         maxLines = 1
                     )
                 }
             }
 
-            // Center graphic typography: Region title + oversized serif italic "50"
-            Column(verticalArrangement = Arrangement.spacedBy((-6).dp)) {
+            // Center graphic typography: Region title + serif "50"
+            Column(verticalArrangement = Arrangement.spacedBy((-4).dp)) {
                 Text(
                     text = playlist.regionCode.uppercase(),
-                    color = warmGold,
+                    color = colors.primary,
                     fontSize = if (compactHeader) 10.sp else 11.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp,
                     maxLines = 1
                 )
                 Row(
@@ -456,18 +398,16 @@ fun Top50PlaylistCover(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
-                        text = "TOP",
-                        color = cream.copy(alpha = 0.88f),
+                        text = "Top",
+                        color = colors.onSurfaceVariant,
                         fontSize = if (compactHeader) 12.sp else 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(bottom = if (compactHeader) 6.dp else 8.dp)
                     )
                     Text(
                         text = "50",
-                        color = cream,
+                        color = colors.onSurface,
                         fontFamily = NewsreaderFamily,
-                        fontStyle = FontStyle.Italic,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (compactHeader) 36.sp else 44.sp,
                         lineHeight = if (compactHeader) 36.sp else 44.sp
@@ -487,8 +427,8 @@ fun Top50PlaylistCover(
                                 .size(22.dp)
                                 .zIndex((3 - idx).toFloat())
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(primary)
-                                .border(1.dp, cream.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                .background(colors.surfaceContainerLowest)
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
                         ) {
                             TrackCoverImage(
                                 track = track,
@@ -502,172 +442,6 @@ fun Top50PlaylistCover(
             } else {
                 Spacer(modifier = Modifier.height(6.dp))
             }
-        }
-    }
-}
-
-private fun DrawScope.drawRegionArtwork(
-    regionCode: String,
-    inkColor: Color,
-    accentColor: Color
-) {
-    val cx = size.width * 0.74f
-    val cy = size.height * 0.46f
-    val r = size.minDimension * 0.34f
-    val strokeThin = 1.1.dp.toPx()
-    val strokeMed = 1.6.dp.toPx()
-
-    when (regionCode) {
-        "WORLD" -> {
-            drawCircle(
-                color = inkColor.copy(alpha = 0.16f),
-                radius = r,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeMed)
-            )
-            drawOval(
-                color = inkColor.copy(alpha = 0.14f),
-                topLeft = Offset(cx - r * 0.48f, cy - r),
-                size = Size(r * 0.96f, r * 2f),
-                style = Stroke(width = strokeThin)
-            )
-            drawLine(
-                color = accentColor.copy(alpha = 0.24f),
-                start = Offset(cx - r, cy),
-                end = Offset(cx + r, cy),
-                strokeWidth = strokeThin
-            )
-            drawLine(
-                color = inkColor.copy(alpha = 0.12f),
-                start = Offset(cx - r * 0.86f, cy - r * 0.46f),
-                end = Offset(cx + r * 0.86f, cy - r * 0.46f),
-                strokeWidth = strokeThin
-            )
-            drawLine(
-                color = inkColor.copy(alpha = 0.12f),
-                start = Offset(cx - r * 0.86f, cy + r * 0.46f),
-                end = Offset(cx + r * 0.86f, cy + r * 0.46f),
-                strokeWidth = strokeThin
-            )
-        }
-        "INDIA" -> {
-            // Concentric chakra/mandala rings with 12 spokes
-            drawCircle(
-                color = accentColor.copy(alpha = 0.22f),
-                radius = r,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeMed)
-            )
-            drawCircle(
-                color = inkColor.copy(alpha = 0.16f),
-                radius = r * 0.56f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeThin)
-            )
-            for (i in 0 until 12) {
-                val angle = (i * 30.0) * PI / 180.0
-                val x1 = cx + cos(angle).toFloat() * (r * 0.24f)
-                val y1 = cy + sin(angle).toFloat() * (r * 0.24f)
-                val x2 = cx + cos(angle).toFloat() * r
-                val y2 = cy + sin(angle).toFloat() * r
-                drawLine(
-                    color = inkColor.copy(alpha = 0.15f),
-                    start = Offset(x1, y1),
-                    end = Offset(x2, y2),
-                    strokeWidth = strokeThin
-                )
-            }
-        }
-        "POP" -> {
-            // Four-point pop starburst & concentric soundwave rings
-            drawCircle(
-                color = inkColor.copy(alpha = 0.15f),
-                radius = r * 0.92f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeThin)
-            )
-            drawCircle(
-                color = accentColor.copy(alpha = 0.20f),
-                radius = r * 0.48f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeMed)
-            )
-            val starPath = Path().apply {
-                moveTo(cx, cy - r * 1.15f)
-                quadraticTo(cx, cy, cx + r * 1.15f, cy)
-                quadraticTo(cx, cy, cx, cy + r * 1.15f)
-                quadraticTo(cx, cy, cx - r * 1.15f, cy)
-                quadraticTo(cx, cy, cx, cy - r * 1.15f)
-                close()
-            }
-            drawPath(starPath, color = accentColor.copy(alpha = 0.18f), style = Stroke(width = strokeMed))
-        }
-        "USA" -> {
-            // Varsity stripes + geometric circle badge
-            for (i in 0..3) {
-                val offset = i * 9.dp.toPx()
-                drawLine(
-                    color = inkColor.copy(alpha = if (i % 2 == 0) 0.15f else 0.08f),
-                    start = Offset(size.width * 0.42f + offset, 0f),
-                    end = Offset(size.width, size.height * 0.62f - offset * 0.4f),
-                    strokeWidth = 3.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-            drawCircle(
-                color = accentColor.copy(alpha = 0.20f),
-                radius = r * 0.62f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeMed)
-            )
-        }
-        "UK" -> {
-            // Crisp geometric radial rosette lines
-            for (deg in listOf(0f, 45f, 90f, 135f)) {
-                val rad = deg * PI.toFloat() / 180f
-                val dx = cos(rad) * r * 1.05f
-                val dy = sin(rad) * r * 1.05f
-                drawLine(
-                    color = inkColor.copy(alpha = 0.16f),
-                    start = Offset(cx - dx, cy - dy),
-                    end = Offset(cx + dx, cy + dy),
-                    strokeWidth = strokeThin
-                )
-            }
-            drawCircle(
-                color = accentColor.copy(alpha = 0.22f),
-                radius = r * 0.85f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeMed)
-            )
-        }
-        "JAPAN" -> {
-            // Rising sun disc glow & delicate torii horizontal lintel
-            drawCircle(
-                color = accentColor.copy(alpha = 0.18f),
-                radius = r * 0.68f,
-                center = Offset(cx, cy)
-            )
-            drawCircle(
-                color = inkColor.copy(alpha = 0.14f),
-                radius = r * 0.98f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeThin)
-            )
-        }
-        else -> {
-            drawCircle(
-                color = inkColor.copy(alpha = 0.16f),
-                radius = r,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeMed)
-            )
-            drawCircle(
-                color = inkColor.copy(alpha = 0.11f),
-                radius = r * 0.62f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeThin)
-            )
         }
     }
 }
@@ -693,7 +467,6 @@ fun Top50PlaylistSheet(
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val secondaryColor = remember(playlist.secondaryHex) { Color(playlist.secondaryHex) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -728,7 +501,7 @@ fun Top50PlaylistSheet(
                                 .fillMaxWidth()
                                 .height(14.dp)
                                 .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                .background(secondaryColor.copy(alpha = 0.65f))
+                                .background(colors.surfaceContainer)
                         )
                         Top50PlaylistCover(
                             playlist = playlist,
@@ -739,7 +512,7 @@ fun Top50PlaylistSheet(
                                 .padding(top = 6.dp)
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, Color(0xFFF6EFE6).copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                         )
                     }
 
@@ -753,7 +526,7 @@ fun Top50PlaylistSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "TOP 50 PLAYLIST · ${playlist.regionCode}",
+                                text = "Top 50 playlist",
                                 style = typo.monoMicro.copy(fontSize = 10.sp, letterSpacing = 1.sp),
                                 color = colors.primary,
                                 maxLines = 1,
@@ -792,7 +565,7 @@ fun Top50PlaylistSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${playlist.tracks.size} tracks · Tap Play All or any cut",
+                            text = "${playlist.tracks.size} songs. Tap Play all or pick a song.",
                             style = typo.monoMicro.copy(fontSize = 10.sp),
                             color = colors.outline,
                             maxLines = 1,
@@ -825,7 +598,7 @@ fun Top50PlaylistSheet(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Play All",
+                            text = "Play all",
                             style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }

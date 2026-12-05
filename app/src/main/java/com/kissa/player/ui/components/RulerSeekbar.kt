@@ -54,7 +54,7 @@ fun RulerSeekbar(
     modifier: Modifier = Modifier,
     positionMsFlow: StateFlow<Long>? = null,
     isLiveStream: Boolean = false,
-    progressLabel: String = "GROOVE"
+    progressLabel: String = "Played"
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -219,7 +219,7 @@ fun RulerSeekbar(
                 }
             )
             Text(
-                text = if (isLiveStream) "CONTINUOUS STREAM" else "$progressLabel $groovePercent%",
+                text = if (isLiveStream) "Live" else "$progressLabel $groovePercent%",
                 style = typo.monoMicro,
                 color = colors.outline
             )

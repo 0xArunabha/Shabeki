@@ -148,7 +148,7 @@ fun formatBookNotesText(
         if (entry.note.isNotBlank()) {
             sb.appendLine("Note: ${entry.note.trim()}")
         }
-        sb.appendLine("($colorLabel · Ch.${entry.chapterIndex + 1})")
+        sb.appendLine("($colorLabel, Ch.${entry.chapterIndex + 1})")
         sb.appendLine()
     }
     return sb.toString().trimEnd() + "\n"
