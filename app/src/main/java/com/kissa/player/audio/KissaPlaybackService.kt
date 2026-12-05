@@ -11,13 +11,20 @@ import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
+import androidx.media3.common.audio.AudioProcessingPipeline
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
@@ -28,6 +35,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -48,19 +57,24 @@ import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.ReplayGainInfo
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.FlacHeaderProber
+import com.kissa.player.data.source.FlacStreamSpec
 import com.kissa.player.data.source.LosslessRadioProvider
 import com.kissa.player.data.source.SHABEKI_USER_AGENT
 import com.kissa.player.widget.ShabekiWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 class KissaPlaybackService : MediaLibraryService() {
@@ -73,6 +87,7 @@ class KissaPlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private var latestFavoriteIds: Set<String> = emptySet()
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var flacProbeJob: Job? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -234,18 +249,16 @@ class KissaPlaybackService : MediaLibraryService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(
-                        arrayOf(
-                            appContainer.acousticsEngine.replayGainProcessor,
-                            appContainer.acousticsEngine.vinylCrackleProcessor
-                        )
-                    )
-                    .build()
+                return KissaDspAudioSink(
+                    context = context,
+                    acousticsEngine = appContainer.acousticsEngine,
+                    enableFloatOutput = enableFloatOutput,
+                    enableAudioTrackPlaybackParams = enableAudioTrackPlaybackParams
+                )
             }
         }
+            .setEnableAudioFloatOutput(true)
+            .setEnableAudioTrackPlaybackParams(true)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
@@ -275,7 +288,7 @@ class KissaPlaybackService : MediaLibraryService() {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                reportActiveAudioFormat(tracks, appContainer.acousticsEngine)
+                reportActiveAudioFormat(tracks, appContainer.acousticsEngine, appContainer.httpClient)
             }
 
             override fun onMetadata(metadata: Metadata) {
@@ -290,6 +303,25 @@ class KissaPlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                flacProbeJob?.cancel()
+                val sourceTypeName = mediaItem?.mediaMetadata?.extras?.getString("source_type")
+                val isAudiobook = sourceTypeName == SourceType.AUDIOBOOK.name ||
+                    mediaItem?.mediaId?.startsWith("ab_") == true
+                appContainer.acousticsEngine.setAudiobookPlaybackActive(isAudiobook)
+
+                val mediaUri = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                val cachedFlacSpec = if (mediaUri.isNotBlank()) FlacHeaderProber.getCached(mediaUri) else null
+                if (cachedFlacSpec != null) {
+                    applyResolvedFlacSpec(
+                        trackId = mediaItem?.mediaId,
+                        mediaUri = mediaUri,
+                        spec = cachedFlacSpec,
+                        acousticsEngine = appContainer.acousticsEngine
+                    )
+                } else {
+                    appContainer.acousticsEngine.beginTrackTelemetry(mediaItem?.mediaId)
+                }
+
                 indexYtmMetadata()
                 resolveReplayGainForMediaItem(mediaItem, appContainer)
                 preloadNextTrackIfNeeded(appContainer)
@@ -559,7 +591,11 @@ class KissaPlaybackService : MediaLibraryService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun reportActiveAudioFormat(tracks: Tracks, acousticsEngine: AcousticsEngine) {
+    private fun reportActiveAudioFormat(
+        tracks: Tracks,
+        acousticsEngine: AcousticsEngine,
+        httpClient: OkHttpClient
+    ) {
         val selectedAudio = tracks.groups
             .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             ?: tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
@@ -569,6 +605,23 @@ class KissaPlaybackService : MediaLibraryService() {
                 ?: group.getTrackFormat(0)
         } ?: return
 
+        val currentItem = player.currentMediaItem
+        val targetMediaId = currentItem?.mediaId
+        val mediaUri = currentItem?.localConfiguration?.uri?.toString().orEmpty()
+        val sourceTypeName = currentItem?.mediaMetadata?.extras?.getString("source_type")
+        val mime = fmt.sampleMimeType.orEmpty().lowercase()
+        val isFlac = "flac" in mime || mediaUri.endsWith(".flac", ignoreCase = true)
+
+        val initSpec = if (isFlac) FlacHeaderProber.parseInitializationData(fmt.initializationData) else null
+        if (initSpec != null) {
+            if (mediaUri.startsWith("http", ignoreCase = true)) {
+                FlacHeaderProber.cacheSpec(mediaUri, initSpec)
+            }
+            val sr = fmt.sampleRate.takeIf { it > 0 } ?: initSpec.sampleRateHz
+            applyResolvedFlacSpec(targetMediaId, mediaUri, initSpec.copy(sampleRateHz = sr), acousticsEngine)
+            return
+        }
+
         val sampleRate = fmt.sampleRate.takeIf { it > 0 }
         val bits = when (fmt.pcmEncoding) {
             C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
@@ -576,7 +629,6 @@ class KissaPlaybackService : MediaLibraryService() {
             C.ENCODING_PCM_16BIT -> 16
             else -> null
         }
-        val mime = fmt.sampleMimeType.orEmpty().lowercase()
         val codec = when {
             "flac" in mime -> "FLAC"
             "alac" in mime -> "ALAC"
@@ -587,7 +639,58 @@ class KissaPlaybackService : MediaLibraryService() {
             "mpeg" in mime -> "MP3"
             else -> fmt.codecs?.uppercase()?.substringBefore(".") ?: "AUDIO"
         }
-        acousticsEngine.updateActiveAudioTelemetry(sampleRate, bits, codec)
+
+        if (isFlac && bits == null) {
+            val cached = FlacHeaderProber.getCached(mediaUri)
+            if (cached != null) {
+                val sr = sampleRate ?: cached.sampleRateHz
+                applyResolvedFlacSpec(targetMediaId, mediaUri, cached.copy(sampleRateHz = sr), acousticsEngine)
+                return
+            }
+            acousticsEngine.updateActiveAudioTelemetry(sampleRate, null, codec, trackId = targetMediaId)
+            val isLiveRadio = sourceTypeName == SourceType.RADIO.name
+            if (!isLiveRadio && mediaUri.startsWith("http", ignoreCase = true)) {
+                flacProbeJob?.cancel()
+                flacProbeJob = serviceScope.launch {
+                    val probed = FlacHeaderProber.probeUrl(mediaUri, httpClient) ?: return@launch
+                    if (player.currentMediaItem?.mediaId == targetMediaId) {
+                        val resolvedSr = sampleRate ?: probed.sampleRateHz
+                        applyResolvedFlacSpec(
+                            targetMediaId,
+                            mediaUri,
+                            probed.copy(sampleRateHz = resolvedSr),
+                            acousticsEngine
+                        )
+                    }
+                }
+            }
+        } else {
+            acousticsEngine.updateActiveAudioTelemetry(sampleRate, bits, codec, trackId = targetMediaId)
+        }
+    }
+
+    private fun applyResolvedFlacSpec(
+        trackId: String?,
+        mediaUri: String,
+        spec: FlacStreamSpec,
+        acousticsEngine: AcousticsEngine
+    ) {
+        acousticsEngine.updateActiveAudioTelemetry(
+            sampleRateHz = spec.sampleRateHz,
+            bitDepthBits = spec.bitDepth,
+            codecLabel = "FLAC",
+            trackId = trackId
+        )
+        acousticsEngine.publishResolvedTrackSpec(
+            ResolvedTrackAudioSpec(
+                trackId = trackId,
+                mediaUri = mediaUri,
+                sampleRateHz = spec.sampleRateHz,
+                bitDepth = spec.bitDepth,
+                codecLabel = spec.formatCodecLabel(),
+                formatShort = spec.formatBitAndRateBadge()
+            )
+        )
     }
 
     @OptIn(UnstableApi::class)
@@ -842,5 +945,427 @@ private class RoutingStreamDataSource(
 
     override fun close() {
         active.close()
+    }
+}
+
+/**
+ * Converts 16/24/32-bit integer PCM into 32-bit float PCM (`C.ENCODING_PCM_FLOAT`) before the DSP chain,
+ * and passes already-float streams straight through untouched (`NOT_SET`).
+ */
+@OptIn(UnstableApi::class)
+private class ToFloat32AudioProcessor : BaseAudioProcessor() {
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.channelCount < 1 || inputAudioFormat.sampleRate < 1000) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        return when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_FLOAT -> AudioProcessor.AudioFormat.NOT_SET
+            C.ENCODING_PCM_16BIT,
+            C.ENCODING_PCM_24BIT,
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> AudioProcessor.AudioFormat(
+                inputAudioFormat.sampleRate,
+                inputAudioFormat.channelCount,
+                C.ENCODING_PCM_FLOAT
+            )
+            else -> throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining <= 0) return
+
+        val sampleCount: Int
+        val out: ByteBuffer
+        when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_16BIT -> {
+                sampleCount = remaining / 2
+                if (sampleCount <= 0) return
+                out = replaceOutputBuffer(sampleCount * 4)
+                for (i in 0 until sampleCount) {
+                    out.putFloat(inputBuffer.getShort().toFloat() / 32768f)
+                }
+            }
+            C.ENCODING_PCM_24BIT -> {
+                sampleCount = remaining / 3
+                if (sampleCount <= 0) return
+                out = replaceOutputBuffer(sampleCount * 4)
+                for (i in 0 until sampleCount) {
+                    val b0 = inputBuffer.get().toInt() and 0xFF
+                    val b1 = inputBuffer.get().toInt() and 0xFF
+                    val b2 = inputBuffer.get().toInt()
+                    val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                    out.putFloat(sample24 / 8388608f)
+                }
+            }
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
+                sampleCount = remaining / 3
+                if (sampleCount <= 0) return
+                out = replaceOutputBuffer(sampleCount * 4)
+                for (i in 0 until sampleCount) {
+                    val b0 = inputBuffer.get().toInt()
+                    val b1 = inputBuffer.get().toInt() and 0xFF
+                    val b2 = inputBuffer.get().toInt() and 0xFF
+                    val sample24 = (b0 shl 16) or (b1 shl 8) or b2
+                    out.putFloat(sample24 / 8388608f)
+                }
+            }
+            C.ENCODING_PCM_32BIT -> {
+                sampleCount = remaining / 4
+                if (sampleCount <= 0) return
+                out = replaceOutputBuffer(sampleCount * 4)
+                for (i in 0 until sampleCount) {
+                    out.putFloat((inputBuffer.getInt().toDouble() / 2147483648.0).toFloat())
+                }
+            }
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> {
+                sampleCount = remaining / 4
+                if (sampleCount <= 0) return
+                out = replaceOutputBuffer(sampleCount * 4)
+                for (i in 0 until sampleCount) {
+                    val b0 = inputBuffer.get().toInt()
+                    val b1 = inputBuffer.get().toInt() and 0xFF
+                    val b2 = inputBuffer.get().toInt() and 0xFF
+                    val b3 = inputBuffer.get().toInt() and 0xFF
+                    val sample32 = (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+                    out.putFloat((sample32.toDouble() / 2147483648.0).toFloat())
+                }
+            }
+            else -> return
+        }
+        out.flip()
+    }
+
+    companion object {
+        fun supportsEncoding(encoding: Int): Boolean = when (encoding) {
+            C.ENCODING_PCM_FLOAT,
+            C.ENCODING_PCM_16BIT,
+            C.ENCODING_PCM_24BIT,
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> true
+            else -> false
+        }
+    }
+}
+
+/**
+ * Wraps Media3 [DefaultAudioSink] so that:
+ * 1) When float DSP output is active, all PCM (16/24/32-bit & float) executes through the full ordered
+ *    32-bit float AudioProcessor chain before reaching the float AudioTrack (avoiding Media3's stock
+ *    `shouldUseFloatOutput` skip of `audioProcessorChain` on 24/32-bit tracks).
+ * 2) When USB bit-perfect integer mode is negotiated, integer PCM negotiation is respected without
+ *    forcing float output, while all processors still receive `bitPerfectBypass = true`.
+ */
+@OptIn(UnstableApi::class)
+private class KissaDspAudioSink(
+    context: Context,
+    private val acousticsEngine: AcousticsEngine,
+    private val enableFloatOutput: Boolean,
+    enableAudioTrackPlaybackParams: Boolean
+) : AudioSink {
+
+    private val orderedProcessors = acousticsEngine.buildOrderedAudioProcessors()
+
+    private val intSink: DefaultAudioSink = DefaultAudioSink.Builder(context)
+        .setEnableFloatOutput(false)
+        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+        .setAudioProcessors(orderedProcessors)
+        .build()
+
+    private val floatSink: DefaultAudioSink = DefaultAudioSink.Builder(context)
+        .setEnableFloatOutput(enableFloatOutput)
+        .setEnableAudioTrackPlaybackParams(true)
+        .build()
+
+    private val toFloat32Processor = ToFloat32AudioProcessor()
+    private val floatPipeline = AudioProcessingPipeline(
+        ImmutableList.builder<AudioProcessor>()
+            .add(toFloat32Processor)
+            .add(*orderedProcessors)
+            .build()
+    )
+
+    private var useFloatPipeline: Boolean = enableFloatOutput
+    private var floatPipelineConfigured: Boolean = false
+    private var pendingPipelineOutput: ByteBuffer = AudioProcessor.EMPTY_BUFFER
+    private var pendingOutputPresentationTimeUs: Long = C.TIME_UNSET
+    private var lastPresentationTimeUs: Long = 0L
+    private var eosQueuedOnPipeline: Boolean = false
+
+    private fun activeSink(): DefaultAudioSink = if (useFloatPipeline) floatSink else intSink
+
+    override fun setListener(listener: AudioSink.Listener) {
+        intSink.setListener(listener)
+        floatSink.setListener(listener)
+    }
+
+    override fun setPlayerId(playerId: PlayerId?) {
+        intSink.setPlayerId(playerId)
+        floatSink.setPlayerId(playerId)
+    }
+
+    override fun setClock(clock: androidx.media3.common.util.Clock) {
+        intSink.setClock(clock)
+        floatSink.setClock(clock)
+    }
+
+    override fun supportsFormat(format: Format): Boolean =
+        getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
+
+    override fun getFormatSupport(format: Format): Int {
+        val preferInteger = !enableFloatOutput ||
+            acousticsEngine.shouldPreferIntegerOutputForBitPerfect(format.sampleRate)
+        if (preferInteger) {
+            return intSink.getFormatSupport(format)
+        }
+        if (format.sampleMimeType == MimeTypes.AUDIO_RAW &&
+            ToFloat32AudioProcessor.supportsEncoding(format.pcmEncoding) &&
+            format.channelCount > 0 &&
+            format.sampleRate > 0
+        ) {
+            val floatProbe = Util.getPcmFormat(C.ENCODING_PCM_FLOAT, format.channelCount, format.sampleRate)
+            return floatSink.getFormatSupport(floatProbe)
+        }
+        return floatSink.getFormatSupport(format)
+    }
+
+    override fun getFormatOffloadSupport(format: Format): AudioOffloadSupport =
+        activeSink().getFormatOffloadSupport(format)
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
+        activeSink().getCurrentPositionUs(sourceEnded)
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        val canUseFloatPipeline = enableFloatOutput &&
+            inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW &&
+            ToFloat32AudioProcessor.supportsEncoding(inputFormat.pcmEncoding) &&
+            !acousticsEngine.shouldPreferIntegerOutputForBitPerfect(inputFormat.sampleRate)
+
+        if (useFloatPipeline != canUseFloatPipeline) {
+            activeSink().reset()
+            useFloatPipeline = canUseFloatPipeline
+        }
+
+        pendingPipelineOutput = AudioProcessor.EMPTY_BUFFER
+        pendingOutputPresentationTimeUs = C.TIME_UNSET
+        lastPresentationTimeUs = 0L
+        eosQueuedOnPipeline = false
+
+        if (useFloatPipeline) {
+            val inFmt = AudioProcessor.AudioFormat(
+                inputFormat.sampleRate,
+                inputFormat.channelCount,
+                inputFormat.pcmEncoding
+            )
+            val outFmt = try {
+                floatPipeline.configure(inFmt)
+            } catch (e: AudioProcessor.UnhandledAudioFormatException) {
+                throw AudioSink.ConfigurationException(e, inputFormat)
+            }
+            floatPipeline.flush()
+            floatPipelineConfigured = true
+            val downstreamFormat = inputFormat.buildUpon()
+                .setPcmEncoding(outFmt.encoding)
+                .setChannelCount(outFmt.channelCount)
+                .setSampleRate(outFmt.sampleRate)
+                .build()
+            floatSink.configure(downstreamFormat, 0, outputChannels)
+        } else {
+            if (floatPipelineConfigured) {
+                floatPipeline.reset()
+                floatPipelineConfigured = false
+            }
+            intSink.configure(inputFormat, specifiedBufferSize, outputChannels)
+        }
+    }
+
+    override fun play() = activeSink().play()
+
+    override fun handleDiscontinuity() = activeSink().handleDiscontinuity()
+
+    override fun handleBuffer(
+        buffer: ByteBuffer,
+        presentationTimeUs: Long,
+        encodedAccessUnitCount: Int
+    ): Boolean {
+        if (!useFloatPipeline) {
+            return intSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        }
+        lastPresentationTimeUs = presentationTimeUs
+
+        if (pendingPipelineOutput.hasRemaining()) {
+            val written = floatSink.handleBuffer(pendingPipelineOutput, pendingOutputPresentationTimeUs, 1)
+            if (!written || pendingPipelineOutput.hasRemaining()) {
+                return false
+            }
+            pendingPipelineOutput = AudioProcessor.EMPTY_BUFFER
+            if (!buffer.hasRemaining()) {
+                return true
+            }
+        }
+
+        if (!buffer.hasRemaining()) {
+            return true
+        }
+
+        floatPipeline.queueInput(buffer)
+        val outBuf = floatPipeline.getOutput()
+        if (!outBuf.hasRemaining()) {
+            return !buffer.hasRemaining()
+        }
+        val written = floatSink.handleBuffer(outBuf, presentationTimeUs, 1)
+        if (!written || outBuf.hasRemaining()) {
+            pendingPipelineOutput = outBuf
+            pendingOutputPresentationTimeUs = presentationTimeUs
+            return false
+        }
+        return true
+    }
+
+    override fun playToEndOfStream() {
+        if (!useFloatPipeline) {
+            intSink.playToEndOfStream()
+            return
+        }
+        if (pendingPipelineOutput.hasRemaining()) {
+            val written = floatSink.handleBuffer(pendingPipelineOutput, pendingOutputPresentationTimeUs, 1)
+            if (!written || pendingPipelineOutput.hasRemaining()) {
+                return
+            }
+            pendingPipelineOutput = AudioProcessor.EMPTY_BUFFER
+        }
+        if (!eosQueuedOnPipeline) {
+            floatPipeline.queueEndOfStream()
+            eosQueuedOnPipeline = true
+        }
+        while (true) {
+            val tail = floatPipeline.getOutput()
+            if (!tail.hasRemaining()) break
+            val written = floatSink.handleBuffer(tail, lastPresentationTimeUs, 1)
+            if (!written || tail.hasRemaining()) {
+                pendingPipelineOutput = tail
+                pendingOutputPresentationTimeUs = lastPresentationTimeUs
+                return
+            }
+        }
+        if (floatPipeline.isEnded && !pendingPipelineOutput.hasRemaining()) {
+            floatSink.playToEndOfStream()
+        }
+    }
+
+    override fun isEnded(): Boolean = if (useFloatPipeline) {
+        !pendingPipelineOutput.hasRemaining() && floatPipeline.isEnded && floatSink.isEnded
+    } else {
+        intSink.isEnded
+    }
+
+    override fun hasPendingData(): Boolean = if (useFloatPipeline) {
+        pendingPipelineOutput.hasRemaining() || floatSink.hasPendingData()
+    } else {
+        intSink.hasPendingData()
+    }
+
+    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+        intSink.playbackParameters = playbackParameters
+        floatSink.playbackParameters = playbackParameters
+    }
+
+    override fun getPlaybackParameters(): PlaybackParameters = activeSink().playbackParameters
+
+    override fun setSkipSilenceEnabled(skipSilenceEnabled: Boolean) {
+        intSink.skipSilenceEnabled = skipSilenceEnabled
+        floatSink.skipSilenceEnabled = skipSilenceEnabled
+    }
+
+    override fun getSkipSilenceEnabled(): Boolean = activeSink().skipSilenceEnabled
+
+    override fun setAudioAttributes(audioAttributes: AudioAttributes) {
+        intSink.setAudioAttributes(audioAttributes)
+        floatSink.setAudioAttributes(audioAttributes)
+    }
+
+    override fun getAudioAttributes(): AudioAttributes? = activeSink().audioAttributes
+
+    override fun setAudioSessionId(audioSessionId: Int) {
+        intSink.setAudioSessionId(audioSessionId)
+        floatSink.setAudioSessionId(audioSessionId)
+    }
+
+    override fun setAuxEffectInfo(auxEffectInfo: androidx.media3.common.AuxEffectInfo) {
+        intSink.setAuxEffectInfo(auxEffectInfo)
+        floatSink.setAuxEffectInfo(auxEffectInfo)
+    }
+
+    override fun setPreferredDevice(audioDeviceInfo: AudioDeviceInfo?) {
+        intSink.setPreferredDevice(audioDeviceInfo)
+        floatSink.setPreferredDevice(audioDeviceInfo)
+    }
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        intSink.setOutputStreamOffsetUs(outputStreamOffsetUs)
+        floatSink.setOutputStreamOffsetUs(outputStreamOffsetUs)
+    }
+
+    override fun enableTunnelingV21() {
+        intSink.enableTunnelingV21()
+        floatSink.enableTunnelingV21()
+    }
+
+    override fun disableTunneling() {
+        intSink.disableTunneling()
+        floatSink.disableTunneling()
+    }
+
+    override fun setOffloadMode(offloadMode: Int) {
+        intSink.setOffloadMode(offloadMode)
+        floatSink.setOffloadMode(offloadMode)
+    }
+
+    override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {
+        intSink.setOffloadDelayPadding(delayInFrames, paddingInFrames)
+        floatSink.setOffloadDelayPadding(delayInFrames, paddingInFrames)
+    }
+
+    override fun setVolume(volume: Float) {
+        intSink.setVolume(volume)
+        floatSink.setVolume(volume)
+    }
+
+    override fun pause() = activeSink().pause()
+
+    override fun flush() {
+        pendingPipelineOutput = AudioProcessor.EMPTY_BUFFER
+        pendingOutputPresentationTimeUs = C.TIME_UNSET
+        eosQueuedOnPipeline = false
+        if (floatPipelineConfigured) {
+            floatPipeline.flush()
+        }
+        activeSink().flush()
+    }
+
+    override fun reset() {
+        pendingPipelineOutput = AudioProcessor.EMPTY_BUFFER
+        pendingOutputPresentationTimeUs = C.TIME_UNSET
+        eosQueuedOnPipeline = false
+        if (floatPipelineConfigured) {
+            floatPipeline.reset()
+            floatPipelineConfigured = false
+        }
+        floatSink.reset()
+        intSink.reset()
+    }
+
+    override fun release() {
+        pendingPipelineOutput = AudioProcessor.EMPTY_BUFFER
+        if (floatPipelineConfigured) {
+            floatPipeline.reset()
+            floatPipelineConfigured = false
+        }
+        floatSink.release()
+        intSink.release()
     }
 }

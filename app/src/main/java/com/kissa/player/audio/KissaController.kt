@@ -71,6 +71,20 @@ class KissaController(
     var onSleepTimerExpired: (() -> Unit)? = null
     var onPlaybackResumed: (() -> Unit)? = null
 
+    init {
+        scope.launch {
+            acousticsEngine.resolvedTrackSpecs.collect { spec ->
+                updateCurrentTrackAudioSpec(
+                    trackId = spec.trackId,
+                    sampleRateHz = spec.sampleRateHz,
+                    bitDepth = spec.bitDepth,
+                    codecLabel = spec.codecLabel,
+                    formatShort = spec.formatShort
+                )
+            }
+        }
+    }
+
     /** A play request made before the player was ready; run as soon as it connects. */
     private var pendingPlay: ((MediaController) -> Unit)? = null
 
@@ -277,6 +291,8 @@ class KissaController(
         windowStartIndex = 0
         pendingResumePositionMs = 0L
         _positionMs.value = 0L
+        acousticsEngine.setAudiobookPlaybackActive(false)
+        acousticsEngine.pollLiveTelemetry(false)
         mediaController?.apply {
             stop()
             clearMediaItems()
@@ -354,12 +370,14 @@ class KissaController(
         pendingResumePositionMs = startPositionMs.coerceAtLeast(0L)
 
         _positionMs.value = startPositionMs.coerceAtLeast(0L)
+        val isLikelyRemote = isLikelyRemoteStream(selected)
         _snapshot.update {
             it.copy(
                 currentTrack = selected,
                 queue = tracks,
                 positionMs = startPositionMs.coerceAtLeast(0L),
                 durationMs = selected.durationMs,
+                isBuffering = isLikelyRemote,
                 flipPauseMessage = null
             )
         }
@@ -386,6 +404,40 @@ class KissaController(
         }
     }
 
+    fun updateCurrentTrackAudioSpec(
+        trackId: String? = null,
+        sampleRateHz: Int? = null,
+        bitDepth: Int? = null,
+        codecLabel: String? = null,
+        formatShort: String? = null
+    ) {
+        if (trackId != null) {
+            activeQueue = activeQueue.map { t ->
+                if (t.id == trackId) {
+                    t.copy(
+                        sampleRateHz = sampleRateHz ?: t.sampleRateHz,
+                        bitDepth = bitDepth ?: t.bitDepth,
+                        codecLabel = codecLabel?.takeIf { it.isNotBlank() } ?: t.codecLabel,
+                        formatShort = formatShort?.takeIf { it.isNotBlank() } ?: t.formatShort
+                    )
+                } else t
+            }
+        }
+        _snapshot.update { snap ->
+            val curr = snap.currentTrack ?: return@update snap
+            if (trackId != null && curr.id != trackId) {
+                return@update snap.copy(queue = activeQueue)
+            }
+            val updated = curr.copy(
+                sampleRateHz = sampleRateHz ?: curr.sampleRateHz,
+                bitDepth = bitDepth ?: curr.bitDepth,
+                codecLabel = codecLabel?.takeIf { it.isNotBlank() } ?: curr.codecLabel,
+                formatShort = formatShort?.takeIf { it.isNotBlank() } ?: curr.formatShort
+            )
+            snap.copy(currentTrack = updated, queue = activeQueue)
+        }
+    }
+
     private fun applyQueueToPlayer(
         controller: MediaController,
         tracks: List<Track>,
@@ -406,7 +458,14 @@ class KissaController(
         fadeInJob?.cancel()
         controller.volume = 1f
         val items = windowedTracks.map(::trackToMediaItem)
-        _snapshot.update { it.copy(playbackError = null, queue = tracks) }
+        val startedTrack = windowedTracks.getOrNull(windowedStartIndex)
+        _snapshot.update {
+            it.copy(
+                playbackError = null,
+                queue = tracks,
+                isBuffering = startedTrack?.let(::isLikelyRemoteStream) == true
+            )
+        }
         controller.setMediaItems(items, windowedStartIndex, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
         controller.play()
@@ -414,7 +473,8 @@ class KissaController(
         val appliedSpeed = speedOverride ?: ac.speedMultiplier
         val appliedPitch = if (speedOverride != null) 1.0f else ac.pitchMultiplier
         controller.playbackParameters = PlaybackParameters(appliedSpeed, appliedPitch)
-        windowedTracks.getOrNull(windowedStartIndex)?.let { onTrackStarted?.invoke(it) }
+        acousticsEngine.setAudiobookPlaybackActive(startedTrack?.sourceType == SourceType.AUDIOBOOK)
+        startedTrack?.let { onTrackStarted?.invoke(it) }
     }
 
     fun togglePlayPause() {
@@ -432,7 +492,7 @@ class KissaController(
             playQueue(activeQueue, index, pendingResumePositionMs)
             return
         }
-        if (controller.isPlaying) {
+        if (controller.isPlaying || (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)) {
             controller.pause()
         } else {
             applySmartRewindIfNeeded(controller)
@@ -600,9 +660,12 @@ class KissaController(
             if (isPlaying) {
                 lastAudiobookPausedAtMs = 0L
                 onPlaybackResumed?.invoke()
-            } else if (_snapshot.value.currentTrack?.sourceType == SourceType.AUDIOBOOK) {
-                if (lastAudiobookPausedAtMs == 0L) {
-                    lastAudiobookPausedAtMs = System.currentTimeMillis()
+            } else {
+                acousticsEngine.pollLiveTelemetry(false)
+                if (_snapshot.value.currentTrack?.sourceType == SourceType.AUDIOBOOK) {
+                    if (lastAudiobookPausedAtMs == 0L) {
+                        lastAudiobookPausedAtMs = System.currentTimeMillis()
+                    }
                 }
             }
             mediaController?.let(::syncFromPlayer)
@@ -650,7 +713,15 @@ class KissaController(
             }
             syncFromPlayer(controller)
             val id = mediaItem?.mediaId
-            activeQueue.firstOrNull { it.id == id }?.let { onTrackStarted?.invoke(it) }
+            val active = activeQueue.firstOrNull { it.id == id }
+            acousticsEngine.setAudiobookPlaybackActive(
+                active?.sourceType == SourceType.AUDIOBOOK || id?.startsWith("ab_") == true
+            )
+            active?.let { onTrackStarted?.invoke(it) }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            mediaController?.let(::syncFromPlayer)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -738,13 +809,20 @@ class KissaController(
                 isPlaying = controller.isPlaying,
                 positionMs = pos,
                 durationMs = dur,
-                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                isBuffering = controller.playbackState == Player.STATE_BUFFERING && controller.playWhenReady,
                 shuffleEnabled = controller.shuffleModeEnabled,
                 repeatOne = controller.repeatMode == Player.REPEAT_MODE_ONE,
                 repeatMode = controller.repeatMode
             )
         }
         ShabekiWidgetProvider.updateTrackState(context, matched, controller.isPlaying)
+    }
+
+    private fun isLikelyRemoteStream(track: Track): Boolean {
+        if (track.sourceType == SourceType.LOCAL) return false
+        val uri = track.mediaUri
+        return !uri.startsWith("file://", ignoreCase = true) &&
+            !uri.startsWith("content://", ignoreCase = true)
     }
 
     private fun startTicker() {

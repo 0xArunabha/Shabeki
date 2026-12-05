@@ -201,6 +201,77 @@ class YouTubeMusicProvider(
     }
 
     /**
+     * Loads a public YouTube or YouTube Music playlist (or album) with title and continuation
+     * paging up to [maxTracks].
+     */
+    suspend fun loadPlaylistWithTitle(
+        browseIdOrListId: String,
+        maxTracks: Int = 250
+    ): Pair<String, List<Track>> = withContext(Dispatchers.IO) {
+        val raw = browseIdOrListId.trim()
+        if (raw.isEmpty()) return@withContext "" to emptyList()
+        val browseId = when {
+            raw.startsWith("VL") || raw.startsWith("MPRE") || raw.startsWith("FEmusic") -> raw
+            raw.startsWith("OLAK5") || raw.startsWith("PL") || raw.startsWith("RD") || raw.startsWith("LL") -> "VL$raw"
+            else -> "VL$raw"
+        }
+        val payload = JSONObject().apply {
+            put("context", webRemixContext())
+            put("browseId", browseId)
+        }
+        val firstRoot = postWebRemix("browse", payload) ?: return@withContext "" to emptyList()
+        var title = extractHeaderTitle(firstRoot)
+        val collected = LinkedHashMap<String, Track>()
+        parseBrowseTracks(firstRoot, maxTracks).forEach { collected[it.id] = it }
+
+        if (collected.isEmpty()) {
+            val nested = extractFirstPlaylistBrowseId(firstRoot)
+            if (!nested.isNullOrBlank() && nested != browseId) {
+                val subPayload = JSONObject().apply {
+                    put("context", webRemixContext())
+                    put("browseId", nested)
+                }
+                postWebRemix("browse", subPayload)?.let { subRoot ->
+                    if (title.isBlank()) title = extractHeaderTitle(subRoot)
+                    parseBrowseTracks(subRoot, maxTracks).forEach { collected[it.id] = it }
+                }
+            }
+        }
+
+        var contToken = extractContinuationToken(firstRoot)
+        var pages = 0
+        while (!contToken.isNullOrBlank() && collected.size < maxTracks && pages < 5) {
+            pages++
+            val contPayload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("continuation", contToken)
+            }
+            val nextRoot = postWebRemix("browse", contPayload) ?: break
+            val nextTracks = parseBrowseTracks(nextRoot, maxTracks - collected.size)
+            if (nextTracks.isEmpty()) break
+            nextTracks.forEach { collected[it.id] = it }
+            val nextToken = extractContinuationToken(nextRoot)
+            if (nextToken == contToken) break
+            contToken = nextToken
+        }
+
+        title to collected.values.toList()
+    }
+
+    private fun extractHeaderTitle(root: JSONObject): String {
+        for (key in listOf("musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer", "musicEditablePlaylistDetailHeaderRenderer")) {
+            val headers = mutableListOf<JSONObject>()
+            collectNodesByKey(root, key, headers)
+            headers.forEach { h ->
+                val txt = joinRuns(h.optJSONObject("title")?.optJSONArray("runs"))
+                    ?: joinRuns(h.optJSONObject("header")?.optJSONObject("musicDetailHeaderRenderer")?.optJSONObject("title")?.optJSONArray("runs"))
+                if (!txt.isNullOrBlank()) return txt.trim()
+            }
+        }
+        return ""
+    }
+
+    /**
      * Fetches related tracks for a seed song: first via `/youtubei/v1/next`'s Related
      * `browseId` (and radio tracks as fallback), cached by videoId.
      */

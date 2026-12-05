@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -79,7 +80,9 @@ fun ShabekiMasthead(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     isDarkSurface: Boolean = false,
-    onToggleSurface: (() -> Unit)? = null
+    onToggleSurface: (() -> Unit)? = null,
+    listenerProfile: ListenerProfile = ListenerProfile(),
+    onOpenListenerPass: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -169,6 +172,12 @@ fun ShabekiMasthead(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (onOpenListenerPass != null) {
+                    ListenerPassAvatarButton(
+                        profile = listenerProfile,
+                        onClick = onOpenListenerPass
+                    )
+                }
                 if (onToggleSurface != null) {
                     KissaHeaderIconButton(
                         icon = if (isDarkSurface) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,

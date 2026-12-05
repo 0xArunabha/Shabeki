@@ -9,8 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,12 +40,9 @@ import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,10 +72,14 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.PlaybackSnapshot
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.VoiceClarityConfig
 import com.kissa.player.ui.components.AnimatedEqualizerBars
+import com.kissa.player.ui.components.KissaHardwareChip
 import com.kissa.player.ui.components.KissaLedgerDivider
 import com.kissa.player.ui.components.KissaOfflineActionButton
+import com.kissa.player.ui.components.KissaPlayPauseIcon
 import com.kissa.player.ui.components.RulerSeekbar
+import com.kissa.player.ui.components.kissaBufferingAura
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
@@ -115,7 +114,11 @@ fun AudiobookDeckSheet(
     onJumpToBookmark: (Int, Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    positionMsFlow: StateFlow<Long>? = null
+    positionMsFlow: StateFlow<Long>? = null,
+    voiceClarityConfig: VoiceClarityConfig = VoiceClarityConfig(),
+    isVoiceClarityAutoActive: Boolean = false,
+    onToggleVoiceClarity: () -> Unit = {},
+    onOpenAcoustics: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -146,8 +149,13 @@ fun AudiobookDeckSheet(
         label = "audiobookPullDown"
     )
     val isActivelyPlaying = isThisAudiobookLoaded && playback.isPlaying
+    val isActivelyBuffering = isThisAudiobookLoaded && playback.isBuffering
     val playCorner by animateDpAsState(
-        targetValue = if (isActivelyPlaying) 20.dp else 32.dp,
+        targetValue = when {
+            isActivelyPlaying -> 20.dp
+            isActivelyBuffering -> 26.dp
+            else -> 32.dp
+        },
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "audiobookPlayCorner"
     )
@@ -407,6 +415,11 @@ fun AudiobookDeckSheet(
                         modifier = Modifier
                             .size(64.dp)
                             .kissaTactilePress(pressedScale = 0.92f)
+                            .kissaBufferingAura(
+                                isBuffering = isActivelyBuffering,
+                                color = colors.primary,
+                                cornerRadius = playCorner
+                            )
                             .shadow(4.dp, RoundedCornerShape(playCorner))
                             .clip(RoundedCornerShape(playCorner))
                             .background(colors.primary)
@@ -416,29 +429,13 @@ fun AudiobookDeckSheet(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isThisAudiobookLoaded && playback.isBuffering) {
-                            CircularProgressIndicator(
-                                color = colors.onPrimary,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        } else {
-                            AnimatedContent(
-                                targetState = isActivelyPlaying,
-                                transitionSpec = {
-                                    (scaleIn(initialScale = 0.72f, animationSpec = tween(160)) + fadeIn(tween(160))) togetherWith
-                                        (scaleOut(targetScale = 0.72f, animationSpec = tween(110)) + fadeOut(tween(110)))
-                                },
-                                label = "audiobookPlayMorph"
-                            ) { playing ->
-                                Icon(
-                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (playing) "Pause" else "Play",
-                                    tint = colors.onPrimary,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
-                        }
+                        KissaPlayPauseIcon(
+                            isPlaying = isActivelyPlaying,
+                            isBuffering = isActivelyBuffering,
+                            tint = colors.onPrimary,
+                            size = 32.dp,
+                            labelPrefix = "audiobookPlayMorph"
+                        )
                     }
 
                     // +30s button
@@ -582,6 +579,42 @@ fun AudiobookDeckSheet(
                                     text = label,
                                     style = typo.uiMicro,
                                     color = chipFg
+                                )
+                            }
+                        }
+                    }
+
+                    KissaLedgerDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("VOICE CLARITY · 2.8 KHZ", style = typo.uiMicro, color = colors.outline)
+                            Text(
+                                text = when {
+                                    isVoiceClarityAutoActive && !voiceClarityConfig.enabled -> "AUTO ACTIVE · SPEECH PRESENCE"
+                                    voiceClarityConfig.enabled -> "ENGAGED · CRISP DIALOGUE"
+                                    else -> "OFF · NATURAL TONE"
+                                },
+                                style = typo.monoMicro.copy(fontSize = 11.sp),
+                                color = if (voiceClarityConfig.enabled || isVoiceClarityAutoActive) colors.primary else colors.onSurfaceVariant
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val clarityActive = voiceClarityConfig.enabled || isVoiceClarityAutoActive
+                            KissaHardwareChip(
+                                label = if (isVoiceClarityAutoActive && !voiceClarityConfig.enabled) "AUTO ✓" else if (clarityActive) "ON ✓" else "OFF",
+                                active = clarityActive,
+                                onClick = onToggleVoiceClarity
+                            )
+                            if (onOpenAcoustics != null) {
+                                KissaHardwareChip(
+                                    label = "DESK",
+                                    active = false,
+                                    onClick = onOpenAcoustics
                                 )
                             }
                         }

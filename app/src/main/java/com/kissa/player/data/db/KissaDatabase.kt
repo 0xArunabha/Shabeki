@@ -50,7 +50,11 @@ data class PlaylistEntity(
     val name: String,
     val note: String,
     val createdAtMs: Long,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val sourcePlatform: String = "",
+    val sourceUrl: String = "",
+    val importBatchId: String = "",
+    val lastSyncedAtMs: Long = 0L
 )
 
 @Entity(
@@ -333,6 +337,18 @@ interface PlaylistDao {
 
     @Query("UPDATE playlists SET name = :name, note = :note, updatedAtMs = :updatedAtMs WHERE id = :id")
     suspend fun updatePlaylistMeta(id: String, name: String, note: String, updatedAtMs: Long)
+
+    @Query("UPDATE playlists SET lastSyncedAtMs = :lastSyncedAtMs, sourceUrl = :sourceUrl, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updatePlaylistSyncMeta(id: String, sourceUrl: String, lastSyncedAtMs: Long, updatedAtMs: Long)
+
+    @Query("SELECT * FROM playlists WHERE sourcePlatform = :platform ORDER BY updatedAtMs DESC")
+    suspend fun getPlaylistsBySourceOnce(platform: String): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE sourcePlatform != '' ORDER BY updatedAtMs DESC")
+    suspend fun getImportedPlaylistsOnce(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE importBatchId = :batchId")
+    suspend fun getPlaylistsByBatchOnce(batchId: String): List<PlaylistEntity>
 
     @Query("UPDATE playlists SET updatedAtMs = :updatedAtMs WHERE id = :id")
     suspend fun touchPlaylist(id: String, updatedAtMs: Long)
@@ -712,6 +728,15 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+private val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlists ADD COLUMN sourcePlatform TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE playlists ADD COLUMN sourceUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE playlists ADD COLUMN importBatchId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE playlists ADD COLUMN lastSyncedAtMs INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [
         ListeningLogEntity::class,
@@ -728,7 +753,7 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
         DailyReadingEntity::class,
         RelatedSongEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class KissaDatabase : RoomDatabase() {
@@ -751,7 +776,8 @@ abstract class KissaDatabase : RoomDatabase() {
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8
         )
 
         @Volatile

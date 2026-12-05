@@ -50,8 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.LibraryLayoutMode
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.TrackCoverImage
+import com.kissa.player.ui.components.kissaTactilePress
+import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
@@ -67,7 +70,8 @@ internal fun AlbumsLibraryGrid(
     onOpenCrate: (AlbumCrate) -> Unit,
     onPlayCrate: (AlbumCrate) -> Unit,
     onClearFilter: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    layoutMode: LibraryLayoutMode = LibraryLayoutMode.GRID
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -76,16 +80,90 @@ internal fun AlbumsLibraryGrid(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (layoutMode == LibraryLayoutMode.GRID) 12.dp else 8.dp)
     ) {
         if (crates.isEmpty()) {
             item(key = "lib_albums_empty") {
                 CrateEmptyCard(
-                    title = if (queryTrimmed.isNotBlank()) "No albums match \"$queryTrimmed\"" else "No albums here yet",
-                    subtitle = "Switch filters or clear the search filter.",
-                    primaryLabel = if (queryTrimmed.isNotBlank()) "CLEAR FILTER" else null,
+                    title = if (queryTrimmed.isNotBlank()) "No albums match \"$queryTrimmed\"" else "No albums",
+                    subtitle = if (queryTrimmed.isNotBlank()) "Clear the filter to see all albums." else "Scan device audio or save music to see albums here.",
+                    primaryLabel = if (queryTrimmed.isNotBlank()) "Clear filter" else null,
                     onPrimary = onClearFilter
                 )
+            }
+        } else if (layoutMode == LibraryLayoutMode.LIST) {
+            items(crates, key = { "alb_row_${it.id}" }) { crate ->
+                val isPlaying = activeTrackId != null && crate.tracks.any { it.id == activeTrackId }
+                val totalMs = remember(crate.tracks) { crate.tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
+                val durText = formatCompactDuration(totalMs)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kissaTactilePress(pressedScale = 0.98f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isPlaying) colors.surfaceContainerLow else colors.surfaceContainerLowest)
+                        .paperGrainBackground(alpha = 0.04f)
+                        .border(
+                            if (isPlaying) 1.5.dp else 1.dp,
+                            if (isPlaying) colors.primary else colors.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onOpenCrate(crate) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer)
+                    ) {
+                        TrackCoverImage(
+                            track = crate.tracks.firstOrNull(),
+                            resolveCoverResId = resolveCoverResId,
+                            contentDescription = crate.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stylizeScriptText(crate.title),
+                            style = typo.ledgerTitle.forScript(crate.title),
+                            color = if (isPlaying) colors.primary else colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val sub = buildString {
+                            append(crate.artist)
+                            append(" · ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}")
+                            if (durText.isNotEmpty()) append(" · $durText")
+                        }
+                        Text(
+                            text = stylizeScriptText(sub),
+                            style = typo.body.copy(fontSize = 12.sp).forScript(sub),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainerHigh)
+                            .clickable { onPlayCrate(crate) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play ${crate.title}",
+                            tint = colors.primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
             }
         } else {
             items(rows, key = { row -> row.joinToString("_") { it.id } }) { pair ->
@@ -99,8 +177,10 @@ internal fun AlbumsLibraryGrid(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .kissaTactilePress(pressedScale = 0.97f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.surfaceContainerLowest)
+                                .paperGrainBackground(alpha = 0.04f)
                                 .border(
                                     if (isPlaying || selected) 1.5.dp else 1.dp,
                                     if (isPlaying || selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
@@ -125,11 +205,11 @@ internal fun AlbumsLibraryGrid(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.BottomStart)
+                                        .align(Alignment.BottomEnd)
                                         .padding(6.dp)
                                         .size(28.dp)
                                         .clip(CircleShape)
-                                        .background(colors.surface.copy(alpha = 0.90f))
+                                        .background(colors.surface.copy(alpha = 0.92f))
                                         .clickable { onPlayCrate(crate) },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -149,7 +229,7 @@ internal fun AlbumsLibraryGrid(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val subtitleLine = "${crate.artist} · ${crate.tracks.size} trk"
+                            val subtitleLine = "${crate.artist} · ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}"
                             Text(
                                 text = stylizeScriptText(subtitleLine),
                                 style = typo.body.copy(fontSize = 12.sp).forScript(subtitleLine),
@@ -163,6 +243,21 @@ internal fun AlbumsLibraryGrid(
                 }
             }
         }
+    }
+}
+
+internal fun formatCompactDuration(totalMs: Long): String {
+    if (totalMs <= 0L) return ""
+    if (totalMs < 60_000L) {
+        return "${(totalMs / 1000L).coerceAtLeast(1L)}s"
+    }
+    val totalMin = (totalMs / 60_000L).toInt().coerceAtLeast(1)
+    val hrs = totalMin / 60
+    val mins = totalMin % 60
+    return when {
+        hrs > 0 && mins > 0 -> "${hrs}h ${mins}m"
+        hrs > 0 -> "${hrs}h"
+        else -> "${mins}m"
     }
 }
 
@@ -184,8 +279,8 @@ internal fun ArtistsLibraryList(
         if (groups.isEmpty()) {
             item(key = "lib_artists_empty") {
                 CrateEmptyCard(
-                    title = "No artists in this filter",
-                    subtitle = "Switch filters or grant local audio access.",
+                    title = "No artists",
+                    subtitle = "Change filter or scan local audio.",
                     primaryLabel = null,
                     onPrimary = {}
                 )
@@ -225,7 +320,7 @@ internal fun ArtistsLibraryList(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${group.albumCount} albums · ${group.tracks.size} songs",
+                            text = "${group.albumCount} ${if (group.albumCount == 1) "album" else "albums"} · ${group.tracks.size} ${if (group.tracks.size == 1) "song" else "songs"}",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant,
                             maxLines = 1
@@ -260,8 +355,8 @@ internal fun FoldersLibraryList(
         if (groups.isEmpty()) {
             item(key = "lib_folders_empty") {
                 CrateEmptyCard(
-                    title = "No folders in this filter",
-                    subtitle = "Grant local audio access to browse device folders.",
+                    title = "No folders",
+                    subtitle = "Allow audio access to browse device folders.",
                     primaryLabel = null,
                     onPrimary = {}
                 )
@@ -302,7 +397,7 @@ internal fun FoldersLibraryList(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${group.tracks.size} audio files",
+                            text = "${group.tracks.size} songs",
                             style = typo.body.copy(fontSize = 12.sp),
                             color = colors.onSurfaceVariant
                         )
@@ -344,9 +439,9 @@ internal fun PhysicalCrateDeckSection(
         if (activeCrate == null) {
             item(key = "deck_empty") {
                 CrateEmptyCard(
-                    title = if (queryTrimmed.isNotBlank()) "No crates match \"$queryTrimmed\"" else "Crate shelf is empty",
-                    subtitle = "Adjust filters or search to browse physical album sleeves.",
-                    primaryLabel = if (queryTrimmed.isNotBlank()) "CLEAR FILTER" else null,
+                    title = if (queryTrimmed.isNotBlank()) "No albums match \"$queryTrimmed\"" else "No albums",
+                    subtitle = "Adjust filters or search to browse albums.",
+                    primaryLabel = if (queryTrimmed.isNotBlank()) "Clear filter" else null,
                     onPrimary = onClearFilter
                 )
             }
@@ -373,10 +468,10 @@ internal fun PhysicalCrateDeckSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                            Text("PREV", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                            Text("Prev", style = typo.uiMicro, color = colors.onSurfaceVariant)
                         }
                         Text(
-                            text = "CRATE ${activeCrateIndex + 1} OF ${crates.size}",
+                            text = "ALBUM ${activeCrateIndex + 1} / ${crates.size}",
                             style = typo.uiMicro,
                             color = colors.onSurface
                         )
@@ -390,7 +485,7 @@ internal fun PhysicalCrateDeckSection(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("NEXT", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                            Text("Next", style = typo.uiMicro, color = colors.onSurfaceVariant)
                             Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -425,7 +520,7 @@ internal fun PhysicalCrateDeckSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("TRACKLIST · ${activeCrate.tracks.size} CUTS", style = typo.uiMicro, color = colors.outline)
+                    Text("${activeCrate.tracks.size} SONGS", style = typo.uiMicro, color = colors.outline)
                     Text(activeCrate.tracks.firstOrNull()?.codecLabel ?: "", style = typo.monoMicro, color = colors.onSurfaceVariant)
                 }
             }
@@ -618,7 +713,7 @@ internal fun PhysicalVinylCrateCard(
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("LOAD CRATE ON PLATTER", style = typo.uiLabel, color = colors.onPrimary)
+                Text("Play album", style = typo.uiLabel, color = colors.onPrimary)
             }
         }
     }

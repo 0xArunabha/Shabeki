@@ -23,13 +23,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,7 +66,9 @@ import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LibraryLayoutMode
 import com.kissa.player.data.model.LibraryOrganization
+import com.kissa.player.data.model.LibraryQuickHub
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.SurfaceMode
@@ -136,7 +146,18 @@ fun CrateScreen(
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
     onSharePlaylist: (KissaPlaylist) -> Unit = {},
-    onImportPlaylist: () -> Unit = {}
+    onImportPlaylist: () -> Unit = {},
+    layoutMode: LibraryLayoutMode = LibraryLayoutMode.LIST,
+    quickHub: LibraryQuickHub = LibraryQuickHub.NONE,
+    importBatchCount: Int = 0,
+    resyncingPlaylistId: String? = null,
+    requestedPlaylistId: String? = null,
+    onSelectLayoutMode: (LibraryLayoutMode) -> Unit = {},
+    onSelectQuickHub: (LibraryQuickHub) -> Unit = {},
+    onOpenManageImports: () -> Unit = {},
+    onResyncPlaylist: (KissaPlaylist) -> Unit = {},
+    onExportPlaylistCsv: (KissaPlaylist) -> Unit = {},
+    onConsumeRequestedPlaylistId: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -153,11 +174,20 @@ fun CrateScreen(
         }
     }
 
-    // Clear artist/folder/playlist drill-downs cleanly when switching filters or modes
-    LaunchedEffect(crateFilter, crateViewMode) {
+    LaunchedEffect(crateViewMode) {
         if (crateViewMode != CrateViewMode.ARTISTS) selectedArtistDrill = null
         if (crateViewMode != CrateViewMode.FOLDERS) selectedFolderDrill = null
         if (crateViewMode != CrateViewMode.PLAYLISTS) selectedPlaylistDrill = null
+    }
+    LaunchedEffect(crateFilter) {
+        selectedArtistDrill = null
+        selectedFolderDrill = null
+    }
+    LaunchedEffect(requestedPlaylistId, crateViewMode) {
+        if (requestedPlaylistId != null && crateViewMode == CrateViewMode.PLAYLISTS) {
+            selectedPlaylistDrill = requestedPlaylistId
+            onConsumeRequestedPlaylistId()
+        }
     }
 
     val allTrackById = remember(allTracks) { allTracks.associateBy { it.id } }
@@ -165,13 +195,30 @@ fun CrateScreen(
         logs.mapNotNull { allTrackById[it.trackId] }.distinctBy { it.id }
     }
 
+    val offlineTrackIds = remember(allTracks, cachedVideoIds) {
+        allTracks.mapNotNull { track ->
+            val offline = track.sourceType == SourceType.LOCAL ||
+                (track.sourceType == SourceType.YTM && track.ytmVideoId != null && track.ytmVideoId in cachedVideoIds)
+            if (offline) track.id else null
+        }.toHashSet()
+    }
+    val importedPlaylistsCount = remember(playlists) { playlists.count { it.isImported } }
+    val totalLibraryDurationMs = remember(allTracks) { allTracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
+
     val queryTrimmed = librarySearchQuery.trim()
     val queryLower = queryTrimmed.lowercase()
 
-    // Base tracks & filtered/sorted tracks via LibraryOrganization
-    val filteredTracks = remember(allTracks, historyTracks, favoriteIds, crateFilter, crateSort, queryLower) {
+    val baseTracksForHub = remember(allTracks, quickHub, offlineTrackIds) {
+        if (quickHub == LibraryQuickHub.OFFLINE) {
+            allTracks.filter { it.id in offlineTrackIds }
+        } else {
+            allTracks
+        }
+    }
+
+    val filteredTracks = remember(baseTracksForHub, historyTracks, favoriteIds, crateFilter, crateSort, queryLower) {
         LibraryOrganization.filterAndSortTracks(
-            allTracks = allTracks,
+            allTracks = baseTracksForHub,
             historyTracks = historyTracks,
             favoriteIds = favoriteIds,
             filter = crateFilter,
@@ -180,9 +227,9 @@ fun CrateScreen(
         )
     }
 
-    val sourceTracks = remember(allTracks, historyTracks, favoriteIds, crateFilter) {
+    val sourceTracks = remember(baseTracksForHub, historyTracks, favoriteIds, crateFilter) {
         LibraryOrganization.filterAndSortTracks(
-            allTracks = allTracks,
+            allTracks = baseTracksForHub,
             historyTracks = historyTracks,
             favoriteIds = favoriteIds,
             filter = crateFilter,
@@ -191,8 +238,8 @@ fun CrateScreen(
         )
     }
 
-    val sourceCrates = remember(crates, crateFilter, historyTracks, favoriteIds) {
-        when (crateFilter) {
+    val sourceCrates = remember(crates, crateFilter, historyTracks, favoriteIds, quickHub, offlineTrackIds) {
+        val raw = when (crateFilter) {
             CrateFilter.ALL, CrateFilter.PLAYLISTS -> crates
             CrateFilter.LOCAL -> filterCratesBySource(crates, SourceType.LOCAL)
             CrateFilter.YTM -> filterCratesBySource(crates, SourceType.YTM)
@@ -209,6 +256,12 @@ fun CrateScreen(
                 }
             }
         }
+        if (quickHub == LibraryQuickHub.OFFLINE) {
+            raw.mapNotNull { crate ->
+                val sub = crate.tracks.filter { it.id in offlineTrackIds }
+                if (sub.isNotEmpty()) crate.copy(tracks = sub) else null
+            }
+        } else raw
     }
 
     val filteredCrates = remember(sourceCrates, crateSort, queryLower) {
@@ -254,9 +307,9 @@ fun CrateScreen(
                 when (track.sourceType) {
                     SourceType.LOCAL -> track.folderName.ifBlank { "Device Audio" }
                     SourceType.YTM -> "YT Music Saved"
-                    SourceType.ARCHIVE_ORG -> "Hi-Res Archive FLAC"
-                    SourceType.NAVIDROME -> "Navidrome Server"
-                    SourceType.RADIO -> "Lossless FLAC Radio"
+                    SourceType.ARCHIVE_ORG -> "Hi-Res FLAC"
+                    SourceType.NAVIDROME -> "Navidrome"
+                    SourceType.RADIO -> "Radio"
                     SourceType.AUDIOBOOK -> "Audiobooks"
                 }
             }
@@ -275,7 +328,7 @@ fun CrateScreen(
     ) {
         var showSortMenu by remember { mutableStateOf(false) }
 
-        // 1. Clean Title Header with plain subtitle + single library filter toggle
+        // 1. Clean Header + Compact Stats + Search / Import / Manage Imports
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -292,27 +345,74 @@ fun CrateScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Saved songs, albums & playlists",
-                    style = typo.body,
+                    text = buildString {
+                        append("${allTracks.size} ${if (allTracks.size == 1) "song" else "songs"}")
+                        if (totalLibraryDurationMs > 0L) {
+                            append(" · ")
+                            append(formatCompactDuration(totalLibraryDurationMs))
+                        }
+                    },
+                    style = typo.monoMicro,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            KissaHeaderIconButton(
-                icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = if (showLibrarySearch) "Close library filter" else "Filter within library",
-                tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
-                onClick = {
-                    if (showLibrarySearch) {
-                        onUpdateLibraryQuery("")
-                        showLibrarySearch = false
-                    } else {
-                        showLibrarySearch = true
-                    }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .kissaTactilePress(pressedScale = 0.95f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Import playlist") {
+                            onImportPlaylist()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FileDownload,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Import",
+                        style = typo.uiMicro,
+                        color = colors.primary,
+                        maxLines = 1
+                    )
                 }
-            )
+
+                if (importBatchCount > 0 || importedPlaylistsCount > 0) {
+                    KissaHeaderIconButton(
+                        icon = Icons.Rounded.Tune,
+                        contentDescription = "Manage imports",
+                        tint = colors.primary,
+                        onClick = onOpenManageImports
+                    )
+                }
+
+                KissaHeaderIconButton(
+                    icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (showLibrarySearch) "Close library filter" else "Filter library",
+                    tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
+                    onClick = {
+                        if (showLibrarySearch) {
+                            onUpdateLibraryQuery("")
+                            showLibrarySearch = false
+                        } else {
+                            showLibrarySearch = true
+                        }
+                    }
+                )
+            }
         }
 
         // Expandable Library Search Bar
@@ -320,7 +420,7 @@ fun CrateScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .padding(horizontal = 18.dp, vertical = 4.dp)
                     .heightIn(min = 42.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceContainerLowest)
@@ -338,7 +438,7 @@ fun CrateScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (librarySearchQuery.isEmpty()) {
                         Text(
-                            text = "Filter songs, artists, albums, folders...",
+                            text = "Filter songs, albums, playlists...",
                             style = typo.body,
                             color = colors.outline,
                             maxLines = 1,
@@ -369,197 +469,153 @@ fun CrateScreen(
             }
         }
 
-        // 2. Simplified 4 Filter Pills (All · Local · Favorites · Playlists) + Sort & View Menu
+        // 2. Three Quick-Tiles (Favorites / Offline / Imported)
+        val favTileSelected = quickHub == LibraryQuickHub.FAVORITES ||
+            (quickHub == LibraryQuickHub.NONE && crateFilter == CrateFilter.FAVORITES)
+        val offlineTileSelected = quickHub == LibraryQuickHub.OFFLINE
+        val importedTileSelected = quickHub == LibraryQuickHub.IMPORTED
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LibraryQuickHubTile(
+                label = "Favorites",
+                count = favoriteIds.size,
+                icon = if (favTileSelected) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                selected = favTileSelected,
+                onClick = {
+                    if (favTileSelected) {
+                        onSelectQuickHub(LibraryQuickHub.NONE)
+                        if (crateFilter == CrateFilter.FAVORITES) onSelectFilter(CrateFilter.ALL)
+                    } else {
+                        onSelectQuickHub(LibraryQuickHub.FAVORITES)
+                        onSelectFilter(CrateFilter.FAVORITES)
+                        if (crateViewMode == CrateViewMode.PLAYLISTS) onSelectViewMode(CrateViewMode.SONGS)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+            LibraryQuickHubTile(
+                label = "Offline",
+                count = offlineTrackIds.size,
+                icon = Icons.Rounded.DownloadDone,
+                selected = offlineTileSelected,
+                onClick = {
+                    if (offlineTileSelected) {
+                        onSelectQuickHub(LibraryQuickHub.NONE)
+                    } else {
+                        onSelectQuickHub(LibraryQuickHub.OFFLINE)
+                        if (crateFilter == CrateFilter.PLAYLISTS || crateFilter == CrateFilter.HISTORY) {
+                            onSelectFilter(CrateFilter.ALL)
+                        }
+                        if (crateViewMode == CrateViewMode.PLAYLISTS || crateViewMode == CrateViewMode.DECK) {
+                            onSelectViewMode(CrateViewMode.SONGS)
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+            LibraryQuickHubTile(
+                label = "Imported",
+                count = importedPlaylistsCount,
+                icon = Icons.Outlined.FileDownload,
+                selected = importedTileSelected,
+                onClick = {
+                    if (importedTileSelected) {
+                        onSelectQuickHub(LibraryQuickHub.NONE)
+                    } else {
+                        onSelectQuickHub(LibraryQuickHub.IMPORTED)
+                        onSelectViewMode(CrateViewMode.PLAYLISTS)
+                        selectedPlaylistDrill = null
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // 3. Direct View Strip (Songs · Albums · Artists · Playlists · Folders)
+        val viewTabs = remember {
+            listOf(
+                CrateViewMode.SONGS to "Songs",
+                CrateViewMode.ALBUMS to "Albums",
+                CrateViewMode.ARTISTS to "Artists",
+                CrateViewMode.PLAYLISTS to "Playlists",
+                CrateViewMode.FOLDERS to "Folders"
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            viewTabs.forEach { (mode, label) ->
+                val isSelected = crateViewMode == mode ||
+                    (mode == CrateViewMode.ALBUMS && crateViewMode == CrateViewMode.DECK)
+                LibraryChip(
+                    label = label,
+                    selected = isSelected,
+                    accent = true,
+                    onClick = {
+                        if (mode == CrateViewMode.PLAYLISTS) {
+                            onSelectViewMode(CrateViewMode.PLAYLISTS)
+                            selectedPlaylistDrill = null
+                        } else {
+                            if (quickHub == LibraryQuickHub.IMPORTED) {
+                                onSelectQuickHub(LibraryQuickHub.NONE)
+                            }
+                            if (crateFilter == CrateFilter.PLAYLISTS) {
+                                onSelectFilter(CrateFilter.ALL)
+                            }
+                            onSelectViewMode(mode)
+                        }
+                    }
+                )
+            }
+        }
+
+        // Source Filter Strip when browsing Songs / Albums / Artists / Folders
+        if (crateViewMode != CrateViewMode.PLAYLISTS) {
+            val sourceFilters = remember {
+                listOf(
+                    CrateFilter.ALL to "All",
+                    CrateFilter.LOCAL to "Local",
+                    CrateFilter.YTM to "YT Music",
+                    CrateFilter.HI_RES to "Hi-Res",
+                    CrateFilter.HISTORY to "History"
+                )
+            }
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LibraryOrganization.cratePrimaryPills.forEach { filter ->
-                    val selected = if (filter == CrateFilter.PLAYLISTS) {
-                        crateViewMode == CrateViewMode.PLAYLISTS || crateFilter == CrateFilter.PLAYLISTS
-                    } else {
-                        crateFilter == filter && crateViewMode != CrateViewMode.PLAYLISTS
-                    }
+                sourceFilters.forEach { (filter, label) ->
+                    val selected = crateFilter == filter
                     LibraryChip(
-                        label = filter.label,
+                        label = label,
                         selected = selected,
-                        accent = true,
+                        accent = false,
                         onClick = {
-                            if (filter == CrateFilter.PLAYLISTS) {
-                                onSelectFilter(CrateFilter.PLAYLISTS)
-                                onSelectViewMode(CrateViewMode.PLAYLISTS)
-                            } else {
-                                onSelectFilter(filter)
-                                if (crateViewMode == CrateViewMode.PLAYLISTS) {
-                                    onSelectViewMode(CrateViewMode.SONGS)
-                                }
+                            if (quickHub == LibraryQuickHub.FAVORITES || quickHub == LibraryQuickHub.IMPORTED) {
+                                onSelectQuickHub(LibraryQuickHub.NONE)
                             }
+                            onSelectFilter(filter)
                         }
                     )
-                }
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            Box {
-                val activeSecondarySource = crateFilter.takeUnless { it.isPrimaryPill }
-                val sortBadgeText = when {
-                    activeSecondarySource != null -> "${activeSecondarySource.label} ▾"
-                    crateViewMode != CrateViewMode.SONGS && crateViewMode != CrateViewMode.PLAYLISTS -> "${crateViewMode.label} ▾"
-                    else -> "Sort ▾"
-                }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (activeSecondarySource != null) colors.primary
-                            else colors.surfaceContainerHigh
-                        )
-                        .clickable(role = Role.Button, onClickLabel = "Open Sort, View, and Source menu") {
-                            showSortMenu = true
-                        }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = sortBadgeText,
-                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (activeSecondarySource != null) colors.onPrimary else colors.onSurface,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = showSortMenu,
-                    onDismissRequest = { showSortMenu = false },
-                    containerColor = colors.surfaceContainerLow
-                ) {
-                    Text(
-                        text = "SORT ORDER",
-                        style = typo.monoBold.copy(fontSize = 12.sp),
-                        color = colors.outline,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                    )
-                    CrateSort.entries.forEach { sortOpt ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = sortOpt.label,
-                                    style = typo.body,
-                                    color = if (sortOpt == crateSort) colors.primary else colors.onSurface
-                                )
-                            },
-                            trailingIcon = if (sortOpt == crateSort) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = {
-                                onSelectSort(sortOpt)
-                                showSortMenu = false
-                            }
-                        )
-                    }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-                    Text(
-                        text = "GROUP / VIEW",
-                        style = typo.monoBold.copy(fontSize = 12.sp),
-                        color = colors.outline,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                    )
-                    listOf(
-                        CrateViewMode.SONGS,
-                        CrateViewMode.ALBUMS,
-                        CrateViewMode.ARTISTS,
-                        CrateViewMode.FOLDERS,
-                        CrateViewMode.DECK
-                    ).forEach { mode ->
-                        val activeMode = mode == crateViewMode
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = mode.label,
-                                    style = typo.body,
-                                    color = if (activeMode) colors.primary else colors.onSurface
-                                )
-                            },
-                            trailingIcon = if (activeMode) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = {
-                                if (crateFilter == CrateFilter.PLAYLISTS) onSelectFilter(CrateFilter.ALL)
-                                onSelectViewMode(mode)
-                                showSortMenu = false
-                            }
-                        )
-                    }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-                    Text(
-                        text = "OTHER SOURCES",
-                        style = typo.uiMicro,
-                        color = colors.outline,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                    )
-                    LibraryOrganization.crateExtraSourceFilters.forEach { src ->
-                        val activeSrc = src == crateFilter
-                        val countLabel = when (src) {
-                            CrateFilter.YTM -> "$ytmTrackCount"
-                            CrateFilter.HI_RES -> "$hiResTrackCount"
-                            CrateFilter.HISTORY -> "${historyTracks.size}"
-                            else -> ""
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "${src.label} ($countLabel)",
-                                    style = typo.body.copy(fontSize = 13.sp),
-                                    color = if (activeSrc) colors.primary else colors.onSurface
-                                )
-                            },
-                            trailingIcon = if (activeSrc) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = {
-                                onSelectFilter(src)
-                                if (crateViewMode == CrateViewMode.PLAYLISTS) onSelectViewMode(CrateViewMode.SONGS)
-                                showSortMenu = false
-                            }
-                        )
-                    }
-                    if (hasAudioPermission) {
-                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Rescan device audio",
-                                    style = typo.body,
-                                    color = colors.primary
-                                )
-                            },
-                            onClick = {
-                                onRescanLocal()
-                                showSortMenu = false
-                            }
-                        )
-                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(6.dp))
-
         // Permission callout if Local audio isn't connected yet
-        if (!hasAudioPermission && (crateFilter == CrateFilter.ALL || crateFilter == CrateFilter.LOCAL)) {
+        if (!hasAudioPermission && (crateFilter == CrateFilter.ALL || crateFilter == CrateFilter.LOCAL) && crateViewMode != CrateViewMode.PLAYLISTS) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -582,7 +638,7 @@ fun CrateScreen(
                     Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Grant audio access to browse local files",
+                        text = "Allow audio access for local files",
                         style = typo.body.copy(fontSize = 12.sp),
                         color = colors.onSurface
                     )
@@ -596,16 +652,16 @@ fun CrateScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "ALLOW",
-                        style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                        text = "Allow",
+                        style = typo.uiMicro,
                         color = colors.onPrimary
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
         }
 
-        // Utility Summary + Shuffle row (in list/grid views)
+        // 4. Compact Control Row (Drill Back or Summary + Sort + Grid/List Toggle + Shuffle / + New)
         val activePlaylistDrill = playlists.firstOrNull { it.id == selectedPlaylistDrill }
         val visibleTracksForSummary = when {
             crateViewMode == CrateViewMode.ARTISTS && selectedArtistDrill != null -> {
@@ -619,121 +675,215 @@ fun CrateScreen(
             }
             else -> filteredTracks
         }
+        val displayedPlaylistCount = remember(playlists, queryLower, quickHub) {
+            val onlyImp = quickHub == LibraryQuickHub.IMPORTED
+            playlists.count { pl ->
+                (!onlyImp || pl.isImported) &&
+                    (queryLower.isBlank() || pl.name.lowercase().contains(queryLower) || pl.note.lowercase().contains(queryLower))
+            }
+        }
 
-        if (crateViewMode != CrateViewMode.DECK) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val activeDrill = when {
-                    crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill != null -> activePlaylistDrill.name
-                    else -> selectedArtistDrill ?: selectedFolderDrill
-                }
-                if (activeDrill != null) {
-                    Row(
-                        modifier = Modifier
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Exit $activeDrill"
-                            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val activeDrill = when {
+                crateViewMode == CrateViewMode.DECK -> "Albums"
+                crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill != null -> activePlaylistDrill.name
+                else -> selectedArtistDrill ?: selectedFolderDrill
+            }
+            if (activeDrill != null) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Back from $activeDrill"
+                        ) {
+                            if (crateViewMode == CrateViewMode.DECK) {
+                                onSelectViewMode(CrateViewMode.ALBUMS)
+                            } else {
                                 selectedArtistDrill = null
                                 selectedFolderDrill = null
                                 selectedPlaylistDrill = null
                             }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Back",
-                            tint = colors.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = stylizeScriptText(activeDrill),
-                            style = typo.uiMicro.forScript(activeDrill),
-                            color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else if (crateViewMode == CrateViewMode.PLAYLISTS) {
-                    Text(
-                        text = "${playlists.size} CUSTOM PLAYLISTS",
-                        style = typo.uiMicro,
-                        color = colors.outline
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp)
                     )
-                } else {
                     Text(
-                        text = "${filteredTracks.size} SONGS · ${filteredCrates.size} ALBUMS",
-                        style = typo.uiMicro,
-                        color = colors.outline
+                        text = stylizeScriptText(activeDrill),
+                        style = typo.uiMicro.forScript(activeDrill),
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            } else if (crateViewMode == CrateViewMode.PLAYLISTS) {
+                Text(
+                    text = buildString {
+                        append("$displayedPlaylistCount ${if (displayedPlaylistCount == 1) "playlist" else "playlists"}")
+                        if (quickHub == LibraryQuickHub.IMPORTED) append(" · Imported")
+                    },
+                    style = typo.monoMicro,
+                    color = colors.outline,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Text(
+                    text = "${filteredTracks.size} ${if (filteredTracks.size == 1) "song" else "songs"} · ${filteredCrates.size} ${if (filteredCrates.size == 1) "album" else "albums"}",
+                    style = typo.monoMicro,
+                    color = colors.outline,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-                if (crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill == null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if ((crateViewMode == CrateViewMode.ALBUMS ||
+                        (crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill == null))
+                ) {
+                    val isGrid = layoutMode == LibraryLayoutMode.GRID
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainerHigh)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = if (isGrid) "Switch to list layout" else "Switch to grid layout"
+                            ) {
+                                onSelectLayoutMode(if (isGrid) LibraryLayoutMode.LIST else LibraryLayoutMode.GRID)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
+                        Icon(
+                            imageVector = if (isGrid) {
+                                Icons.AutoMirrored.Rounded.FormatListBulleted
+                            } else {
+                                Icons.Rounded.GridView
+                            },
+                            contentDescription = if (isGrid) "List layout" else "Grid layout",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (crateViewMode == CrateViewMode.SONGS || crateViewMode == CrateViewMode.ALBUMS) {
+                    Box {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(colors.surfaceContainerHigh)
-                                .clickable(role = Role.Button, onClickLabel = "Import shared playlist file") {
-                                    onImportPlaylist()
+                                .clickable(role = Role.Button, onClickLabel = "Sort options") {
+                                    showSortMenu = true
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FileDownload,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(13.dp)
-                            )
                             Text(
-                                text = "IMPORT",
-                                style = typo.uiMicro,
-                                color = colors.primary,
-                                maxLines = 1
+                                text = "${crateSort.label} ▾",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.primary)
-                                .clickable { showCreatePlaylistDialog = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                            containerColor = colors.surfaceContainerLow
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "New playlist",
-                                tint = colors.onPrimary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "NEW PLAYLIST",
-                                style = typo.uiMicro,
-                                color = colors.onPrimary,
-                                maxLines = 1
-                            )
+                            CrateSort.entries.forEach { sortOpt ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = sortOpt.label,
+                                            style = typo.body,
+                                            color = if (sortOpt == crateSort) colors.primary else colors.onSurface
+                                        )
+                                    },
+                                    trailingIcon = if (sortOpt == crateSort) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = {
+                                        onSelectSort(sortOpt)
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                            if (crateViewMode == CrateViewMode.ALBUMS) {
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("Album deck view", style = typo.body, color = colors.onSurface)
+                                    },
+                                    onClick = {
+                                        onSelectViewMode(CrateViewMode.DECK)
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                            if (hasAudioPermission) {
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("Rescan device audio", style = typo.body, color = colors.primary)
+                                    },
+                                    onClick = {
+                                        onRescanLocal()
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
-                } else if (visibleTracksForSummary.isNotEmpty()) {
+                }
+
+                if (crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill == null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.primary)
+                            .clickable { showCreatePlaylistDialog = true }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New playlist",
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "New",
+                            style = typo.uiMicro,
+                            color = colors.onPrimary,
+                            maxLines = 1
+                        )
+                    }
+                } else if (visibleTracksForSummary.isNotEmpty() && crateViewMode != CrateViewMode.DECK) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainerHigh)
                             .clickable {
-                                onPlayTrack(visibleTracksForSummary.random(), visibleTracksForSummary)
+                                val shuffled = visibleTracksForSummary.shuffled()
+                                onPlayTrack(shuffled.first(), shuffled)
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -743,10 +893,10 @@ fun CrateScreen(
                             imageVector = Icons.Rounded.Shuffle,
                             contentDescription = "Shuffle",
                             tint = colors.primary,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "SHUFFLE",
+                            text = "Shuffle",
                             style = typo.uiMicro,
                             color = colors.primary,
                             maxLines = 1
@@ -756,7 +906,7 @@ fun CrateScreen(
             }
         }
 
-        // Favorites One-Tap Offline Sync Bar when viewing Favorites
+        // Favorites Offline Bar when viewing Favorites
         val favYtmTracks = remember(sourceTracks, crateFilter) {
             if (crateFilter == CrateFilter.FAVORITES) {
                 sourceTracks.filter { it.sourceType == SourceType.YTM && !it.ytmVideoId.isNullOrBlank() }
@@ -777,12 +927,12 @@ fun CrateScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("FAVORITES OFFLINE SYNC", style = typo.uiMicro, color = colors.primary)
+                    Text("FAVORITES OFFLINE", style = typo.uiMicro, color = colors.primary)
                     Text(
                         text = if (favSyncProgress != null) {
-                            "Caching ${favSyncProgress.first}/${favSyncProgress.second} YT Music cuts..."
+                            "Saving ${favSyncProgress.first}/${favSyncProgress.second}..."
                         } else {
-                            "$cachedFavCount/${favYtmTracks.size} YT Music favorites cached offline"
+                            "$cachedFavCount/${favYtmTracks.size} saved offline"
                         },
                         style = typo.body.copy(fontSize = 12.sp),
                         color = colors.onSurfaceVariant,
@@ -801,7 +951,7 @@ fun CrateScreen(
             }
         }
 
-        // 4. Active Content Surface
+        // 5. Active Content Surface
         when (crateViewMode) {
             CrateViewMode.SONGS -> {
                 SongsLibraryList(
@@ -844,6 +994,7 @@ fun CrateScreen(
                     },
                     onPlayCrate = onLoadCrateOnPlatter,
                     onClearFilter = { onUpdateLibraryQuery("") },
+                    layoutMode = layoutMode,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -954,6 +1105,12 @@ fun CrateScreen(
                     onAddToQueue = onAddToQueue,
                     onShareTrackCard = onShareTrackCard,
                     onSharePlaylist = onSharePlaylist,
+                    layoutMode = layoutMode,
+                    resyncingPlaylistId = resyncingPlaylistId,
+                    showOnlyImported = quickHub == LibraryQuickHub.IMPORTED,
+                    onResyncPlaylist = onResyncPlaylist,
+                    onExportPlaylistCsv = onExportPlaylistCsv,
+                    onImportPlaylist = onImportPlaylist,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -977,10 +1134,10 @@ fun CrateScreen(
 
     if (showCreatePlaylistDialog) {
         PlaylistEditDialog(
-            title = "Create Custom Playlist",
+            title = "New Playlist",
             initialName = "",
             initialNote = "",
-            confirmLabel = "CREATE",
+            confirmLabel = "Create",
             onDismiss = { showCreatePlaylistDialog = false },
             onConfirm = { name, note ->
                 showCreatePlaylistDialog = false
@@ -994,13 +1151,67 @@ fun CrateScreen(
             title = "Rename Playlist",
             initialName = target.name,
             initialNote = target.note,
-            confirmLabel = "SAVE",
+            confirmLabel = "Save",
             playlistId = target.id,
             onDismiss = { renamePlaylistTarget = null },
             onConfirm = { name, note ->
                 renamePlaylistTarget = null
                 onRenamePlaylist(target.id, name, note)
             }
+        )
+    }
+}
+
+@Composable
+private fun LibraryQuickHubTile(
+    label: String,
+    count: Int,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+
+    Column(
+        modifier = modifier
+            .kissaTactilePress(pressedScale = 0.95f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.primary else colors.surfaceContainerLow)
+            .border(
+                1.dp,
+                if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
+                RoundedCornerShape(10.dp)
+            )
+            .clickable(role = Role.Button, onClickLabel = "$label ($count)") { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) colors.onPrimary else colors.primary,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = count.toString(),
+                style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) colors.onPrimary else colors.onSurface,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = label,
+            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            color = if (selected) colors.onPrimary else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,15 +31,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -61,9 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LibraryLayoutMode
+import com.kissa.player.data.model.MigrationSource
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
-import com.kissa.player.ui.components.KissaHeaderIconButton
 import com.kissa.player.ui.components.PlaylistCoverStyleStore
 import com.kissa.player.ui.components.VintageCoverStyle
 import com.kissa.player.ui.components.VintagePlaylistCover
@@ -72,6 +81,25 @@ import com.kissa.player.ui.theme.LocalKissaColors
 import com.kissa.player.ui.theme.LocalKissaTypography
 import com.kissa.player.ui.theme.forScript
 import com.kissa.player.ui.theme.stylizeScriptText
+
+private fun coverStyleDisplayLabel(style: VintageCoverStyle): String =
+    if (style == VintageCoverStyle.AUTO) "Auto" else style.label
+
+private fun songCountLabel(count: Int): String =
+    "$count ${if (count == 1) "song" else "songs"}"
+
+private fun playlistMetaSummary(playlist: KissaPlaylist): String = buildString {
+    append(songCountLabel(playlist.tracks.size))
+    if (playlist.totalDurationMs > 0L) {
+        append(" · ")
+        append(formatCompactDuration(playlist.totalDurationMs))
+    }
+}
+
+private fun sourceBadgeLabel(sourcePlatform: String?): String? {
+    val clean = sourcePlatform?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return MigrationSource.labelFor(clean)
+}
 
 @Composable
 internal fun PlaylistsLibrarySection(
@@ -99,7 +127,13 @@ internal fun PlaylistsLibrarySection(
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
-    onSharePlaylist: (KissaPlaylist) -> Unit = {}
+    onSharePlaylist: (KissaPlaylist) -> Unit = {},
+    layoutMode: LibraryLayoutMode = LibraryLayoutMode.LIST,
+    resyncingPlaylistId: String? = null,
+    showOnlyImported: Boolean = false,
+    onResyncPlaylist: (KissaPlaylist) -> Unit = {},
+    onExportPlaylistCsv: (KissaPlaylist) -> Unit = {},
+    onImportPlaylist: () -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -114,10 +148,13 @@ internal fun PlaylistsLibrarySection(
         }
         val activeCoverChoice = coverStyles[activePlaylist.id] ?: VintageCoverStyle.AUTO
         val resolvedCoverLabel = if (activeCoverChoice == VintageCoverStyle.AUTO) {
-            "${VintageCoverStyle.defaultFor(activePlaylist.id, activePlaylist.name).label} (Auto)"
+            coverStyleDisplayLabel(VintageCoverStyle.defaultFor(activePlaylist.id, activePlaylist.name))
         } else {
-            activeCoverChoice.label
+            coverStyleDisplayLabel(activeCoverChoice)
         }
+        val originLabel = sourceBadgeLabel(activePlaylist.sourcePlatform)
+        val isResyncing = resyncingPlaylistId == activePlaylist.id
+        var menuOpen by remember(activePlaylist.id) { mutableStateOf(false) }
 
         LazyColumn(
             modifier = modifier.fillMaxWidth(),
@@ -136,31 +173,46 @@ internal fun PlaylistsLibrarySection(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
-                        VintagePlaylistCover(
-                            playlist = activePlaylist,
-                            resolveCoverResId = resolveCoverResId,
-                            cornerRadius = 8.dp,
-                            modifier = Modifier
-                                .size(76.dp)
-                                .shadow(4.dp, RoundedCornerShape(8.dp))
-                                .kissaTactilePress(pressedScale = 0.93f)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = "Cycle vintage sleeve artwork"
-                                ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    PlaylistCoverStyleStore.cycleStyle(context, activePlaylist)
-                                }
-                        )
+                        Box(modifier = Modifier.padding(top = 4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(horizontal = 5.dp)
+                                    .offset(y = (-4).dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceContainerHigh)
+                                    .border(
+                                        0.8.dp,
+                                        colors.outlineVariant.copy(alpha = 0.45f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                            )
+                            VintagePlaylistCover(
+                                playlist = activePlaylist,
+                                resolveCoverResId = resolveCoverResId,
+                                cornerRadius = 8.dp,
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .shadow(4.dp, RoundedCornerShape(8.dp))
+                                    .kissaTactilePress(pressedScale = 0.93f)
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "Change playlist cover"
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        PlaylistCoverStyleStore.cycleStyle(context, activePlaylist)
+                                    }
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = "CUSTOM TAPE",
+                                    text = (originLabel ?: "Playlist").uppercase(),
                                     style = typo.monoMicro,
                                     color = colors.primary,
                                     modifier = Modifier.alignByBaseline()
@@ -189,8 +241,16 @@ internal fun PlaylistsLibrarySection(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = stylizeScriptText(activePlaylist.name, useSerif = true),
-                                style = typo.editorialSubhead.copy(fontSize = 19.sp).forScript(activePlaylist.name, useSerif = true),
+                                style = typo.editorialSubhead.copy(fontSize = 20.sp).forScript(activePlaylist.name, useSerif = true),
                                 color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = playlistMetaSummary(activePlaylist),
+                                style = typo.monoMicro,
+                                color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -198,99 +258,147 @@ internal fun PlaylistsLibrarySection(
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = stylizeScriptText(activePlaylist.note),
-                                    style = typo.body.forScript(activePlaylist.note),
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 2,
+                                    style = typo.body.copy(fontSize = 12.sp).forScript(activePlaylist.note),
+                                    color = colors.outline,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                            } else {
-                                Text(
-                                    text = "Tap sleeve to switch vintage cover style",
-                                    style = typo.body.copy(fontSize = 12.sp),
-                                    color = colors.outline,
-                                    maxLines = 1
-                                )
                             }
                         }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            KissaHeaderIconButton(
-                                icon = Icons.Outlined.Share,
-                                contentDescription = "Share playlist file",
-                                onClick = { onSharePlaylist(activePlaylist) }
-                            )
-                            KissaHeaderIconButton(
-                                icon = Icons.Outlined.Edit,
-                                contentDescription = "Rename playlist",
-                                onClick = { onRequestRename(activePlaylist) }
-                            )
-                            KissaHeaderIconButton(
-                                icon = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Delete playlist",
-                                onClick = { onDeletePlaylist(activePlaylist) }
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainer)
+                                    .clickable(role = Role.Button, onClickLabel = "Playlist options") {
+                                        menuOpen = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More options",
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            PlaylistActionsDropdown(
+                                expanded = menuOpen,
+                                playlist = activePlaylist,
+                                isResyncing = isResyncing,
+                                onDismiss = { menuOpen = false },
+                                onResync = { onResyncPlaylist(activePlaylist) },
+                                onExportCsv = { onExportPlaylistCsv(activePlaylist) },
+                                onShareJson = { onSharePlaylist(activePlaylist) },
+                                onPlaySides = if (activePlaylist.tracks.size >= 2) {
+                                    { onPlayWithSides(activePlaylist.tracks) }
+                                } else null,
+                                onRename = { onRequestRename(activePlaylist) },
+                                onDelete = { onDeletePlaylist(activePlaylist) }
                             )
                         }
                     }
-                    if (activePlaylist.tracks.isNotEmpty()) {
-                        val hasYtm = activePlaylist.tracks.any { it.sourceType == SourceType.YTM && !it.ytmVideoId.isNullOrBlank() }
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+
+                    val hasYtm = activePlaylist.tracks.any { it.sourceType == SourceType.YTM && !it.ytmVideoId.isNullOrBlank() }
+                    if (activePlaylist.tracks.isNotEmpty() || activePlaylist.canResync || hasYtm) {
+                        Spacer(Modifier.height(12.dp))
+                        if (activePlaylist.tracks.isNotEmpty()) {
                             Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .kissaTactilePress(pressedScale = 0.96f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colors.primary)
-                                    .clickable { onPlayTrack(activePlaylist.tracks.first(), activePlaylist.tracks) }
-                                    .padding(vertical = 9.dp),
-                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "SPIN TAPE (${activePlaylist.tracks.size})",
-                                    style = typo.uiMicro,
-                                    color = colors.onPrimary
-                                )
-                            }
-                            if (activePlaylist.tracks.size >= 2) {
                                 Row(
                                     modifier = Modifier
-                                        .kissaTactilePress(pressedScale = 0.95f)
+                                        .weight(1f)
+                                        .kissaTactilePress(pressedScale = 0.96f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(colors.surfaceContainerHigh)
-                                        .clickable(role = Role.Button, onClickLabel = "Play as Side A and Side B") {
-                                            onPlayWithSides(activePlaylist.tracks)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        .background(colors.primary)
+                                        .clickable { onPlayTrack(activePlaylist.tracks.first(), activePlaylist.tracks) }
+                                        .padding(vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = "SIDE A·B",
+                                        text = "Play",
                                         style = typo.uiMicro,
-                                        color = colors.primary
+                                        color = colors.onPrimary
                                     )
                                 }
+                                if (activePlaylist.tracks.size >= 2) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .kissaTactilePress(pressedScale = 0.96f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.surfaceContainerHigh)
+                                            .clickable(role = Role.Button, onClickLabel = "Shuffle playlist") {
+                                                val shuffled = activePlaylist.tracks.shuffled()
+                                                onPlayTrack(shuffled.first(), shuffled)
+                                            }
+                                            .padding(vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "Shuffle",
+                                            style = typo.uiMicro,
+                                            color = colors.onSurface
+                                        )
+                                    }
+                                }
                             }
-                            if (hasYtm) {
-                                OfflineCollectionSyncButton(
-                                    tracks = activePlaylist.tracks,
-                                    cachedVideoIds = cachedVideoIds,
-                                    syncProgress = playlistSyncProgress[activePlaylist.id],
-                                    compactIconOnly = false,
-                                    onClick = { onTogglePlaylistOffline(activePlaylist) }
-                                )
+                        }
+                        if (activePlaylist.canResync || hasYtm) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (activePlaylist.canResync) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .kissaTactilePress(pressedScale = 0.96f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.surfaceContainer)
+                                            .clickable(enabled = !isResyncing) {
+                                                onResyncPlaylist(activePlaylist)
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isResyncing) {
+                                            CircularProgressIndicator(
+                                                color = colors.primary,
+                                                strokeWidth = 1.8.dp,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Syncing", style = typo.uiMicro, color = colors.primary)
+                                        } else {
+                                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("Re-sync", style = typo.uiMicro, color = colors.primary)
+                                        }
+                                    }
+                                }
+                                if (hasYtm) {
+                                    OfflineCollectionSyncButton(
+                                        tracks = activePlaylist.tracks,
+                                        cachedVideoIds = cachedVideoIds,
+                                        syncProgress = playlistSyncProgress[activePlaylist.id],
+                                        compactIconOnly = false,
+                                        onClick = { onTogglePlaylistOffline(activePlaylist) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -300,8 +408,8 @@ internal fun PlaylistsLibrarySection(
             if (displayedTracks.isEmpty()) {
                 item(key = "pl_empty_tracks") {
                     CrateEmptyCard(
-                        title = "This playlist tape is empty",
-                        subtitle = "Tap the + Playlist icon on any song in Songs or Search to dub it onto this tape.",
+                        title = "No songs in this playlist",
+                        subtitle = "Add songs from Library or Search to build this playlist.",
                         primaryLabel = null,
                         onPrimary = {}
                     )
@@ -356,7 +464,7 @@ internal fun PlaylistsLibrarySection(
                                     ) {
                                         Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
-                                        Text("UP", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                                        Text("Up", style = typo.uiMicro, color = colors.onSurfaceVariant)
                                     }
                                     Spacer(Modifier.width(6.dp))
                                 }
@@ -374,7 +482,7 @@ internal fun PlaylistsLibrarySection(
                                     ) {
                                         Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
-                                        Text("DOWN", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                                        Text("Down", style = typo.uiMicro, color = colors.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -386,140 +494,494 @@ internal fun PlaylistsLibrarySection(
         return
     }
 
-    val filteredPlaylists = remember(playlists, queryLower) {
-        if (queryLower.isBlank()) playlists
-        else playlists.filter {
-            it.name.lowercase().contains(queryLower) || it.note.lowercase().contains(queryLower)
+    val filteredPlaylists = remember(playlists, queryLower, showOnlyImported) {
+        playlists.filter { pl ->
+            (!showOnlyImported || pl.isImported) &&
+                (queryLower.isBlank() ||
+                    pl.name.lowercase().contains(queryLower) ||
+                    pl.note.lowercase().contains(queryLower) ||
+                    (pl.sourcePlatform?.lowercase()?.contains(queryLower) == true))
         }
     }
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(if (layoutMode == LibraryLayoutMode.GRID) 14.dp else 10.dp)
     ) {
         if (filteredPlaylists.isEmpty()) {
             item(key = "pl_empty") {
                 CrateEmptyCard(
-                    title = if (queryLower.isNotBlank()) "No playlists match your filter" else "No custom playlists yet",
-                    subtitle = "Save custom mixed-source vinyl & tape playlists locally in Room — combine local FLAC/MP3 cuts with YT Music saves.",
-                    primaryLabel = "CREATE PLAYLIST",
-                    onPrimary = onCreatePlaylist
+                    title = when {
+                        queryLower.isNotBlank() -> "No matching playlists"
+                        showOnlyImported -> "No imported playlists"
+                        else -> "No playlists yet"
+                    },
+                    subtitle = when {
+                        queryLower.isNotBlank() -> "Try another search term."
+                        showOnlyImported -> "Import playlists from Spotify, Apple Music, YouTube, CSV, or text."
+                        else -> "Create a playlist or import one from Spotify, Apple Music, YouTube, CSV, or text."
+                    },
+                    primaryLabel = when {
+                        queryLower.isNotBlank() -> null
+                        showOnlyImported -> "Import playlist"
+                        else -> "New playlist"
+                    },
+                    onPrimary = if (showOnlyImported) onImportPlaylist else onCreatePlaylist
                 )
+            }
+        } else if (layoutMode == LibraryLayoutMode.GRID) {
+            items(
+                items = filteredPlaylists.chunked(2),
+                key = { pair -> "pl_grid_${pair.joinToString("_") { it.id }}" }
+            ) { rowPlaylists ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowPlaylists.forEach { playlist ->
+                        PlaylistStackedGridCard(
+                            playlist = playlist,
+                            containsActiveTrack = activeTrackId != null && playlist.tracks.any { it.id == activeTrackId },
+                            isResyncing = resyncingPlaylistId == playlist.id,
+                            resolveCoverResId = resolveCoverResId,
+                            onSelect = { onSelectPlaylist(playlist) },
+                            onPlay = {
+                                if (playlist.tracks.isNotEmpty()) {
+                                    onPlayTrack(playlist.tracks.first(), playlist.tracks)
+                                }
+                            },
+                            onResync = { onResyncPlaylist(playlist) },
+                            onExportCsv = { onExportPlaylistCsv(playlist) },
+                            onShareJson = { onSharePlaylist(playlist) },
+                            onRename = { onRequestRename(playlist) },
+                            onDelete = { onDeletePlaylist(playlist) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowPlaylists.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         } else {
             items(
                 items = filteredPlaylists,
                 key = { "pl_card_${it.id}" }
             ) { playlist ->
-                val containsActiveTrack = activeTrackId != null && playlist.tracks.any { it.id == activeTrackId }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem()
-                        .kissaTactilePress(pressedScale = 0.98f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (containsActiveTrack) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-                        .border(
-                            1.dp,
-                            colors.outlineVariant.copy(alpha = 0.5f),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { onSelectPlaylist(playlist) }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    VintagePlaylistCover(
-                        playlist = playlist,
-                        resolveCoverResId = resolveCoverResId,
-                        cornerRadius = 8.dp,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .shadow(2.dp, RoundedCornerShape(8.dp))
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stylizeScriptText(playlist.name, useSerif = true),
-                            style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(playlist.name, useSerif = true),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        val ytmIds = playlist.tracks.mapNotNull { t ->
-                            t.ytmVideoId?.takeIf { t.sourceType == SourceType.YTM }
-                        }.distinct()
-                        val cachedCount = ytmIds.count { it in cachedVideoIds }
-                        val progress = playlistSyncProgress[playlist.id]
-                        Text(
-                            text = buildString {
-                                append("${playlist.tracks.size} CUTS")
-                                if (progress != null) {
-                                    append(" · SYNCING ${progress.first}/${progress.second}")
-                                } else if (ytmIds.isNotEmpty()) {
-                                    append(" · $cachedCount/${ytmIds.size} OFFLINE")
-                                }
-                                if (playlist.note.isNotBlank()) {
-                                    append(" · ${playlist.note}")
-                                }
-                            },
-                            style = typo.monoMicro,
-                            color = if (progress != null || (ytmIds.isNotEmpty() && cachedCount == ytmIds.size)) colors.primary else colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    if (playlist.tracks.any { it.sourceType == SourceType.YTM && !it.ytmVideoId.isNullOrBlank() }) {
-                        OfflineCollectionSyncButton(
-                            tracks = playlist.tracks,
-                            cachedVideoIds = cachedVideoIds,
-                            syncProgress = playlistSyncProgress[playlist.id],
-                            compactIconOnly = true,
-                            onClick = { onTogglePlaylistOffline(playlist) }
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    if (playlist.tracks.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary)
-                                .clickable { onPlayTrack(playlist.tracks.first(), playlist.tracks) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play playlist", tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+                PlaylistPaperRow(
+                    playlist = playlist,
+                    containsActiveTrack = activeTrackId != null && playlist.tracks.any { it.id == activeTrackId },
+                    isResyncing = resyncingPlaylistId == playlist.id,
+                    cachedVideoIds = cachedVideoIds,
+                    syncProgress = playlistSyncProgress[playlist.id],
+                    resolveCoverResId = resolveCoverResId,
+                    onSelect = { onSelectPlaylist(playlist) },
+                    onPlay = {
+                        if (playlist.tracks.isNotEmpty()) {
+                            onPlayTrack(playlist.tracks.first(), playlist.tracks)
                         }
-                        Spacer(Modifier.width(6.dp))
-                    }
+                    },
+                    onToggleOffline = { onTogglePlaylistOffline(playlist) },
+                    onResync = { onResyncPlaylist(playlist) },
+                    onExportCsv = { onExportPlaylistCsv(playlist) },
+                    onShareJson = { onSharePlaylist(playlist) },
+                    onRename = { onRequestRename(playlist) },
+                    onDelete = { onDeletePlaylist(playlist) },
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistStackedGridCard(
+    playlist: KissaPlaylist,
+    containsActiveTrack: Boolean,
+    isResyncing: Boolean,
+    resolveCoverResId: (String?) -> Int,
+    onSelect: () -> Unit,
+    onPlay: () -> Unit,
+    onResync: () -> Unit,
+    onExportCsv: () -> Unit,
+    onShareJson: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val badge = sourceBadgeLabel(playlist.sourcePlatform)
+    var menuOpen by remember(playlist.id) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .kissaTactilePress(pressedScale = 0.96f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (containsActiveTrack) colors.surfaceContainerLow else colors.surfaceContainerLowest)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClickLabel = "Open ${playlist.name}") { onSelect() }
+            .padding(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .padding(horizontal = 7.dp)
+                    .offset(y = (-5).dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .shadow(3.dp, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            ) {
+                VintagePlaylistCover(
+                    playlist = playlist,
+                    resolveCoverResId = resolveCoverResId,
+                    cornerRadius = 8.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable(role = Role.Button, onClickLabel = "Share playlist ${playlist.name}") {
-                                onSharePlaylist(playlist)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(colors.inverseSurface.copy(alpha = 0.78f))
+                            .clickable(role = Role.Button, onClickLabel = "Playlist options") {
+                                menuOpen = true
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.Share, contentDescription = "Share playlist", tint = colors.primary, modifier = Modifier.size(15.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Options",
+                            tint = colors.surfaceContainerLowest,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable { onRequestRename(playlist) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Rename", tint = colors.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                    }
+                    PlaylistActionsDropdown(
+                        expanded = menuOpen,
+                        playlist = playlist,
+                        isResyncing = isResyncing,
+                        onDismiss = { menuOpen = false },
+                        onResync = onResync,
+                        onExportCsv = onExportCsv,
+                        onShareJson = onShareJson,
+                        onPlaySides = null,
+                        onRename = onRename,
+                        onDelete = onDelete
+                    )
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stylizeScriptText(playlist.name, useSerif = true),
+                    style = typo.editorialSubhead.copy(fontSize = 15.sp).forScript(playlist.name, useSerif = true),
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = playlistMetaSummary(playlist),
+                    style = typo.monoMicro,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (playlist.tracks.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary)
+                        .clickable(role = Role.Button, onClickLabel = "Play ${playlist.name}") { onPlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play",
+                        tint = colors.onPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+        if (badge != null) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = badge,
+                style = typo.monoMicro.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                color = colors.primary,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.primary.copy(alpha = 0.10f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistPaperRow(
+    playlist: KissaPlaylist,
+    containsActiveTrack: Boolean,
+    isResyncing: Boolean,
+    cachedVideoIds: Set<String>,
+    syncProgress: Pair<Int, Int>?,
+    resolveCoverResId: (String?) -> Int,
+    onSelect: () -> Unit,
+    onPlay: () -> Unit,
+    onToggleOffline: () -> Unit,
+    onResync: () -> Unit,
+    onExportCsv: () -> Unit,
+    onShareJson: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKissaColors.current
+    val typo = LocalKissaTypography.current
+    val badge = sourceBadgeLabel(playlist.sourcePlatform)
+    var menuOpen by remember(playlist.id) { mutableStateOf(false) }
+
+    val ytmIds = playlist.tracks.mapNotNull { t ->
+        t.ytmVideoId?.takeIf { t.sourceType == SourceType.YTM }
+    }.distinct()
+    val cachedCount = ytmIds.count { it in cachedVideoIds }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .kissaTactilePress(pressedScale = 0.98f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (containsActiveTrack) colors.surfaceContainerLow else colors.surfaceContainerLowest)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .clickable { onSelect() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.padding(top = 3.dp)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 4.dp)
+                    .offset(y = (-3).dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+            )
+            VintagePlaylistCover(
+                playlist = playlist,
+                resolveCoverResId = resolveCoverResId,
+                cornerRadius = 8.dp,
+                modifier = Modifier
+                    .size(56.dp)
+                    .shadow(2.dp, RoundedCornerShape(8.dp))
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stylizeScriptText(playlist.name, useSerif = true),
+                    style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(playlist.name, useSerif = true),
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (badge != null) {
+                    Text(
+                        text = badge,
+                        style = typo.monoMicro.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.primary,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.primary.copy(alpha = 0.10f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = buildString {
+                    append(playlistMetaSummary(playlist))
+                    when {
+                        isResyncing -> append(" · Syncing")
+                        syncProgress != null -> append(" · Offline ${syncProgress.first}/${syncProgress.second}")
+                        ytmIds.isNotEmpty() && cachedCount > 0 -> append(" · $cachedCount/${ytmIds.size} offline")
+                    }
+                    if (playlist.note.isNotBlank()) {
+                        append(" · ${playlist.note}")
+                    }
+                },
+                style = typo.monoMicro,
+                color = if (isResyncing || syncProgress != null || (ytmIds.isNotEmpty() && cachedCount == ytmIds.size)) {
+                    colors.primary
+                } else {
+                    colors.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        if (ytmIds.isNotEmpty()) {
+            OfflineCollectionSyncButton(
+                tracks = playlist.tracks,
+                cachedVideoIds = cachedVideoIds,
+                syncProgress = syncProgress,
+                compactIconOnly = true,
+                onClick = onToggleOffline
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        if (playlist.tracks.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary)
+                    .clickable(role = Role.Button, onClickLabel = "Play playlist") { onPlay() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play playlist", tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceContainer)
+                    .clickable(role = Role.Button, onClickLabel = "More options") {
+                        menuOpen = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "More options", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            }
+            PlaylistActionsDropdown(
+                expanded = menuOpen,
+                playlist = playlist,
+                isResyncing = isResyncing,
+                onDismiss = { menuOpen = false },
+                onResync = onResync,
+                onExportCsv = onExportCsv,
+                onShareJson = onShareJson,
+                onPlaySides = null,
+                onRename = onRename,
+                onDelete = onDelete
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistActionsDropdown(
+    expanded: Boolean,
+    playlist: KissaPlaylist,
+    isResyncing: Boolean,
+    onDismiss: () -> Unit,
+    onResync: () -> Unit,
+    onExportCsv: () -> Unit,
+    onShareJson: () -> Unit,
+    onPlaySides: (() -> Unit)?,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = LocalKissaColors.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLowest
+    ) {
+        if (playlist.canResync) {
+            DropdownMenuItem(
+                text = { Text(if (isResyncing) "Syncing..." else "Re-sync") },
+                leadingIcon = { Icon(Icons.Rounded.Sync, contentDescription = null) },
+                enabled = !isResyncing,
+                onClick = {
+                    onDismiss()
+                    onResync()
+                }
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("Export CSV") },
+            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onExportCsv()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Share JSON") },
+            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onShareJson()
+            }
+        )
+        if (onPlaySides != null) {
+            DropdownMenuItem(
+                text = { Text("Play Side A & B") },
+                leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onPlaySides()
+                }
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("Rename") },
+            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onRename()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Delete", color = colors.error) },
+            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error) },
+            onClick = {
+                onDismiss()
+                onDelete()
+            }
+        )
     }
 }
 
@@ -558,7 +1020,7 @@ internal fun OfflineCollectionSyncButton(
             } else {
                 Icon(
                     imageVector = if (allCached) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
-                    contentDescription = if (allCached) "Remove offline playlist cache" else "Download playlist offline",
+                    contentDescription = if (allCached) "Remove offline cache" else "Save offline",
                     tint = if (allCached) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
@@ -589,13 +1051,13 @@ internal fun OfflineCollectionSyncButton(
             } else {
                 Icon(
                     imageVector = if (allCached) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
-                    contentDescription = if (allCached) "Remove offline copies" else "Download offline",
+                    contentDescription = if (allCached) "Remove offline copies" else "Save offline",
                     tint = if (allCached) colors.surfaceContainerLowest else colors.onSurface,
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = if (allCached) "OFFLINE ✓" else "OFFLINE ($cachedCount/${ytmIds.size})",
-                    style = typo.monoMicro.copy(fontWeight = FontWeight.Bold),
+                    text = if (allCached) "Offline ✓" else "Offline ($cachedCount/${ytmIds.size})",
+                    style = typo.uiMicro,
                     color = if (allCached) colors.surfaceContainerLowest else colors.onSurface,
                     maxLines = 1
                 )
@@ -639,7 +1101,7 @@ internal fun PlaylistEditDialog(
                     val previewPlaylist = remember(playlistId, name, note) {
                         KissaPlaylist(
                             id = playlistId,
-                            name = name.ifBlank { initialName.ifBlank { "Tape" } },
+                            name = name.ifBlank { initialName.ifBlank { "Playlist" } },
                             note = note
                         )
                     }
@@ -656,9 +1118,9 @@ internal fun PlaylistEditDialog(
                             modifier = Modifier.size(64.dp)
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("SLEEVE PRESSING", style = typo.uiMicro, color = colors.primary)
+                            Text("COVER STYLE", style = typo.uiMicro, color = colors.primary)
                             Text(
-                                text = selectedStyle.label,
+                                text = coverStyleDisplayLabel(selectedStyle),
                                 style = typo.bodyMedium.copy(fontSize = 13.sp),
                                 color = colors.onSurface
                             )
@@ -684,7 +1146,7 @@ internal fun PlaylistEditDialog(
                                     .padding(horizontal = 9.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = style.label.uppercase(),
+                                    text = coverStyleDisplayLabel(style),
                                     style = typo.uiMicro,
                                     color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                                     maxLines = 1,
@@ -697,14 +1159,14 @@ internal fun PlaylistEditDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Playlist Name") },
+                    label = { Text("Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("Sleeve Note (optional)") },
+                    label = { Text("Description (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -727,7 +1189,7 @@ internal fun PlaylistEditDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCEL", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Cancel", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
     )

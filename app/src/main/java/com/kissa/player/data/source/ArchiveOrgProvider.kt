@@ -136,7 +136,7 @@ class ArchiveOrgProvider(
             yearLabel = "ARCHIVE"
         )
         val cached = metadataCache[identifier]
-        if (!cached.isNullOrEmpty()) return@withContext Result.success(cached)
+        if (!cached.isNullOrEmpty()) return@withContext Result.success(attachCachedSpecs(cached))
         executePoliteHttpGet(
             httpClient = httpClient,
             url = "https://archive.org/metadata/$identifier",
@@ -144,10 +144,36 @@ class ArchiveOrgProvider(
             callTimeoutSec = 5L
         )
             .mapCatching { body ->
-                val tracks = parseArchiveMetadataJson(doc, JSONObject(body))
+                val tracks = attachCachedSpecs(parseArchiveMetadataJson(doc, JSONObject(body)))
                 if (tracks.isNotEmpty()) metadataCache[identifier] = tracks
                 tracks
             }
+    }
+
+    /**
+     * Attaches any cached [FlacStreamSpec] telemetry to [track] without performing network I/O.
+     */
+    fun attachCachedSpec(track: Track): Track = attachCachedFlacSpec(track)
+
+    /**
+     * Attaches cached [FlacStreamSpec] telemetry across a list of tracks without network I/O.
+     */
+    fun attachCachedSpecs(tracks: List<Track>): List<Track> = attachCachedFlacSpecs(tracks)
+
+    /**
+     * Lazily probes the FLAC header over HTTP Range (`bytes=0-41`) if not cached yet and returns
+     * an enriched copy of [track] when STREAMINFO is decoded.
+     */
+    suspend fun probeAndAttachFlacSpec(track: Track): Track {
+        if (track.sourceType != SourceType.ARCHIVE_ORG &&
+            !track.mediaUri.endsWith(".flac", ignoreCase = true)
+        ) {
+            return track
+        }
+        val cached = FlacHeaderProber.getCached(track.mediaUri)
+        if (cached != null) return applyFlacSpec(track, cached)
+        val probed = FlacHeaderProber.probeUrl(track.mediaUri, metadataHttpClient) ?: return track
+        return applyFlacSpec(track, probed)
     }
 
     private suspend fun executeArchiveSearch(
@@ -184,7 +210,7 @@ class ArchiveOrgProvider(
     }
 
     private fun fetchTracksForItem(doc: ArchiveSearchDoc): List<Track> {
-        metadataCache[doc.identifier]?.let { return it }
+        metadataCache[doc.identifier]?.let { return attachCachedSpecs(it) }
         val loaded = runCatching {
             val req = Request.Builder()
                 .url("https://archive.org/metadata/${doc.identifier}")
@@ -193,7 +219,7 @@ class ArchiveOrgProvider(
             metadataHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList<Track>()
                 val body = resp.body?.string() ?: return@runCatching emptyList<Track>()
-                parseArchiveMetadataJson(doc, JSONObject(body))
+                attachCachedSpecs(parseArchiveMetadataJson(doc, JSONObject(body)))
             }
         }.getOrDefault(emptyList())
         if (loaded.isNotEmpty()) {
@@ -263,6 +289,35 @@ class ArchiveOrgProvider(
             """\b(chapter\s+\d+|ch\.?\s*\d+|preface|foreword|epilogue|prologue|audiobook|librivox|narrated\s+by|read\s+by|spoken\s+word|stage\s+banter|crowd\s+banter|tuning\s*/?\s*banter)\b""",
             RegexOption.IGNORE_CASE
         )
+
+        private val EXPLICIT_24BIT_REGEX = Regex(
+            """(?:^|[^0-9])24\s*[-_]?\s*bit(?:$|[^a-z0-9])|(?:^|[^0-9])24\s*[-_/]\s*(?:(?:44(?:\.1)?|48|88(?:\.2)?|96|176(?:\.4)?|192)\s*k(?:hz)?|(?:88\.2|96|176\.4|192))(?:$|[^a-z0-9])""",
+            RegexOption.IGNORE_CASE
+        )
+
+        internal fun isDeclared24BitFlac(formatStr: String, fileName: String): Boolean {
+            if (formatStr.equals("24bit Flac", ignoreCase = true) ||
+                EXPLICIT_24BIT_REGEX.containsMatchIn(formatStr)
+            ) {
+                return true
+            }
+            return EXPLICIT_24BIT_REGEX.containsMatchIn(fileName)
+        }
+
+        fun applyFlacSpec(track: Track, spec: FlacStreamSpec): Track = track.copy(
+            sampleRateHz = spec.sampleRateHz,
+            bitDepth = spec.bitDepth,
+            codecLabel = spec.formatCodecLabel(),
+            formatShort = spec.formatBitAndRateBadge()
+        )
+
+        fun attachCachedFlacSpec(track: Track): Track {
+            val spec = FlacHeaderProber.getCached(track.mediaUri) ?: return track
+            return applyFlacSpec(track, spec)
+        }
+
+        fun attachCachedFlacSpecs(tracks: List<Track>): List<Track> =
+            if (tracks.isEmpty()) tracks else tracks.map(::attachCachedFlacSpec)
 
         private fun extractStringList(raw: Any?): List<String> = when (raw) {
             is org.json.JSONArray -> buildList {
@@ -360,13 +415,11 @@ class ArchiveOrgProvider(
                 }
             }
             val has24Bit = allFlac.any {
-                it.optString("format").equals("24bit Flac", ignoreCase = true) ||
-                    it.optString("name").contains("24", ignoreCase = true)
+                isDeclared24BitFlac(it.optString("format"), it.optString("name"))
             }
             val selectedFiles = if (has24Bit) {
                 val hi24 = allFlac.filter {
-                    it.optString("format").equals("24bit Flac", ignoreCase = true) ||
-                        it.optString("name").contains("24", ignoreCase = true)
+                    isDeclared24BitFlac(it.optString("format"), it.optString("name"))
                 }
                 hi24.ifEmpty { allFlac }
             } else {
@@ -380,8 +433,16 @@ class ArchiveOrgProvider(
                 }
                 val streamUrl = "https://$server$dir/$encodedPath"
                 val fmtStr = f.optString("format")
-                val is24 = fmtStr.contains("24", ignoreCase = true) || fileName.contains("24", ignoreCase = true)
-                val bitTag = if (is24) "24-BIT FLAC" else "16-BIT FLAC"
+                val cachedSpec = FlacHeaderProber.getCached(streamUrl)
+                val isDeclared24 = isDeclared24BitFlac(fmtStr, fileName)
+                val bitTag = when {
+                    cachedSpec != null -> cachedSpec.formatCodecLabel()
+                    isDeclared24 -> "24-BIT FLAC"
+                    else -> "FLAC"
+                }
+                val formatShort = cachedSpec?.formatBitAndRateBadge() ?: bitTag
+                val bitDepth = cachedSpec?.bitDepth ?: if (isDeclared24) 24 else null
+                val sampleRateHz = cachedSpec?.sampleRateHz
                 val durationMs = parseLengthMs(f.optString("length")) ?: 240_000L
                 val trackNumStr = f.optString("track").ifBlank { (idx + 1).toString() }
                 val rawTitle = f.optString("title").takeIf { it.isNotBlank() }
@@ -405,9 +466,11 @@ class ArchiveOrgProvider(
                     artworkUri = artworkUrl,
                     folderName = doc.identifier,
                     codecLabel = bitTag,
-                    formatShort = bitTag,
+                    formatShort = formatShort,
                     yearLabel = doc.yearLabel,
-                    linerNote = "Internet Archive · ${doc.identifier} ($bitTag, lossless public stream)."
+                    linerNote = "Internet Archive · ${doc.identifier} ($bitTag, lossless public stream).",
+                    sampleRateHz = sampleRateHz,
+                    bitDepth = bitDepth
                 )
             }
         }

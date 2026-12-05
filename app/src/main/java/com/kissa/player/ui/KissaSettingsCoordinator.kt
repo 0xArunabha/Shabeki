@@ -1,17 +1,24 @@
 package com.kissa.player.ui
 
 import android.content.Context
+import android.net.Uri
 import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
 import com.kissa.player.data.KissaRepository
 import com.kissa.player.data.model.AcousticsState
+import com.kissa.player.data.model.AudioGearProfile
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
+import com.kissa.player.data.model.CrossfeedConfig
 import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.data.model.EightDRotationConfig
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.MonoBassConfig
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
+import com.kissa.player.data.model.ParametricEqConfig
 import com.kissa.player.data.model.PlatterDeckMode
 import com.kissa.player.data.model.ReaderPrefs
 import com.kissa.player.data.model.ReaderSurfaceTheme
@@ -20,7 +27,12 @@ import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.Stage3DConfig
+import com.kissa.player.data.model.Stage3DPreset
+import com.kissa.player.data.model.Stage3DWallMaterial
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.model.TapeWarmthConfig
+import com.kissa.player.data.model.VoiceClarityConfig
 import com.kissa.player.data.source.AppUpdateCheckOutcome
 import com.kissa.player.data.source.AppUpdateManager
 import com.kissa.player.data.source.AppUpdatePhase
@@ -33,15 +45,20 @@ import com.kissa.player.data.source.OpdsBooksProvider
 import com.kissa.player.data.source.ScrobbleClient
 import com.kissa.player.data.source.hasZipMagicHeader
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 internal class KissaSettingsCoordinator(
+    private val appContext: Context,
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<KissaUiState>,
     private val repository: KissaRepository,
@@ -56,6 +73,7 @@ internal class KissaSettingsCoordinator(
 ) {
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var acousticsSaveJob: Job? = null
     @Volatile
     private var pendingAutoPromptVersion: String? = null
     @Volatile
@@ -202,18 +220,333 @@ internal class KissaSettingsCoordinator(
         if (enabled && acoustics.value.usbBitPerfectRequested) {
             scope.launch { repository.setUsbBitPerfect(false) }
         }
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun setBandLevel(index: Int, mb: Int) {
+        acousticsEngine.setBandLevel(index, mb)
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun applyEqPreset(name: String) {
+        acousticsEngine.applyPreset(name)
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun setBassBoost(strength: Int) {
+        acousticsEngine.setBassBoost(strength)
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun setSpeedAndPitch(speed: Float, pitch: Float) {
+        controller.setPlaybackSpeedAndPitch(speed, pitch)
+        persistAcousticsSnapshot(immediate = false)
     }
 
     fun setReplayGainMode(mode: ReplayGainMode) {
         acousticsEngine.setReplayGainMode(mode)
-        scope.launch { repository.setReplayGainMode(mode) }
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun setLoudnessBoostDb(db: Float) {
+        acousticsEngine.setLoudnessBoostDb(db)
+        persistAcousticsSnapshot(immediate = false)
     }
 
     fun setVinylCrackle(enabled: Boolean, volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
         acousticsEngine.setVinylCrackle(enabled, clamped)
         uiState.update { it.copy(vinylCrackleEnabled = enabled, vinylCrackleVolume = clamped) }
-        scope.launch { repository.setVinylCrackle(enabled, clamped) }
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun setCrossfeed(config: CrossfeedConfig) {
+        acousticsEngine.setCrossfeed(config)
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun setVoiceClarity(config: VoiceClarityConfig) {
+        acousticsEngine.setVoiceClarity(config)
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun setStage3DConfig(config: Stage3DConfig, immediate: Boolean = false) {
+        acousticsEngine.setStage3DConfig(config)
+        persistAcousticsSnapshot(immediate = immediate)
+    }
+
+    fun setStage3DEnabled(enabled: Boolean) {
+        acousticsEngine.setStage3DEnabled(enabled)
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun selectStage3DPreset(preset: Stage3DPreset) {
+        acousticsEngine.selectStage3DPreset(preset)
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun setStage3DWallMaterial(material: Stage3DWallMaterial) {
+        acousticsEngine.setStage3DWallMaterial(material)
+        persistAcousticsSnapshot(immediate = true)
+    }
+
+    fun updateStage3DParams(
+        azimuthDeg: Float? = null,
+        elevationDeg: Float? = null,
+        width: Float? = null,
+        depth: Float? = null,
+        roomSize: Float? = null,
+        roomAmount: Float? = null,
+        wallMaterial: Stage3DWallMaterial? = null,
+        speakerSafe: Boolean? = null
+    ) {
+        acousticsEngine.updateStage3DParams(
+            azimuthDeg = azimuthDeg,
+            elevationDeg = elevationDeg,
+            width = width,
+            depth = depth,
+            roomSize = roomSize,
+            roomAmount = roomAmount,
+            wallMaterial = wallMaterial,
+            speakerSafe = speakerSafe
+        )
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun setMonoBass(config: MonoBassConfig) {
+        acousticsEngine.setMonoBass(config)
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun setTapeWarmth(config: TapeWarmthConfig) {
+        acousticsEngine.setTapeWarmth(config)
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun setEightD(config: EightDRotationConfig) {
+        acousticsEngine.setEightD(config)
+        persistAcousticsSnapshot(immediate = false)
+    }
+
+    fun importAutoEqText(rawText: String, fileName: String? = null) {
+        val res = acousticsEngine.importAutoEqText(rawText, fileName)
+        res.onSuccess { cfg ->
+            val label = acoustics.value.autoEqName ?: "AutoEQ"
+            persistAcousticsSnapshot(immediate = true)
+            uiState.update {
+                it.copy(statusBanner = "Imported AutoEQ '$label' (${cfg.bands.size} bands)")
+            }
+        }.onFailure { err ->
+            uiState.update {
+                it.copy(statusBanner = "AutoEQ import failed: ${err.message ?: "Invalid ParametricEQ.txt"}")
+            }
+        }
+    }
+
+    fun clearAutoEq() {
+        acousticsEngine.clearAutoEq()
+        persistAcousticsSnapshot(immediate = true)
+        uiState.update { it.copy(statusBanner = "Cleared AutoEQ profile") }
+    }
+
+    fun saveAudioGearProfile(
+        name: String,
+        outputDeviceType: String? = acoustics.value.outputDeviceType,
+        autoApplyOnConnect: Boolean = true,
+        existingId: String? = null
+    ) {
+        val cleanName = name.trim().ifBlank {
+            outputDeviceType?.takeIf { it.isNotBlank() } ?: "Custom Gear"
+        }
+        val cleanDevType = outputDeviceType?.trim()?.takeIf { it.isNotBlank() }
+        val profileId = existingId?.trim()?.takeIf { it.isNotBlank() }
+            ?: "gear_${UUID.randomUUID().toString().take(8)}"
+        val nowMs = System.currentTimeMillis()
+        val newProfile = acousticsEngine.state.value.toGearProfile(
+            id = profileId,
+            name = cleanName,
+            outputDeviceType = cleanDevType,
+            autoApplyOnConnect = autoApplyOnConnect,
+            nowMs = nowMs
+        )
+        scope.launch {
+            if (autoApplyOnConnect && cleanDevType != null) {
+                val existing = repository.audioGearProfilesFlow.first()
+                val updatedList = existing
+                    .filterNot { it.id == profileId }
+                    .map { p ->
+                        if (p.outputDeviceType.equals(cleanDevType, ignoreCase = true) && p.autoApplyOnConnect) {
+                            p.copy(autoApplyOnConnect = false)
+                        } else p
+                    } + newProfile
+                repository.setAudioGearProfiles(updatedList)
+            } else {
+                repository.upsertAudioGearProfile(newProfile)
+            }
+            acousticsEngine.setActiveGearProfileId(profileId)
+            repository.saveAcousticsSnapshot(acousticsEngine.state.value.toSnapshot())
+            uiState.update {
+                it.copy(statusBanner = "Saved gear profile '$cleanName'")
+            }
+        }
+    }
+
+    fun applyAudioGearProfile(profile: AudioGearProfile) {
+        acousticsEngine.applyGearProfile(profile)
+        persistAcousticsSnapshot(immediate = true)
+        uiState.update { it.copy(statusBanner = "Applied gear profile '${profile.name}'") }
+    }
+
+    fun toggleAudioGearAutoApply(profileId: String, autoApply: Boolean) {
+        scope.launch {
+            val profiles = repository.audioGearProfilesFlow.first()
+            val target = profiles.firstOrNull { it.id == profileId } ?: return@launch
+            val devType = target.outputDeviceType?.takeIf { it.isNotBlank() }
+            val updated = profiles.map { p ->
+                when {
+                    p.id == profileId -> p.copy(autoApplyOnConnect = autoApply, updatedAtMs = System.currentTimeMillis())
+                    autoApply && devType != null && p.outputDeviceType.equals(devType, ignoreCase = true) && p.autoApplyOnConnect ->
+                        p.copy(autoApplyOnConnect = false)
+                    else -> p
+                }
+            }
+            repository.setAudioGearProfiles(updated)
+        }
+    }
+
+    fun deleteAudioGearProfile(profileId: String) {
+        scope.launch {
+            repository.deleteAudioGearProfile(profileId)
+            if (acoustics.value.activeGearProfileId == profileId) {
+                acousticsEngine.setActiveGearProfileId(null)
+            }
+            uiState.update { it.copy(statusBanner = "Removed gear profile") }
+        }
+    }
+
+    fun saveListenerProfile(
+        profile: ListenerProfile,
+        pickedAvatarUri: Uri? = null,
+        removeAvatar: Boolean = false
+    ) {
+        scope.launch {
+            val resolvedAvatar = when {
+                pickedAvatarUri != null -> copyAvatarUriToInternalFile(pickedAvatarUri) ?: profile.avatarUri
+                removeAvatar -> {
+                    clearInternalAvatarFiles()
+                    null
+                }
+                else -> profile.avatarUri
+            }
+            val now = System.currentTimeMillis()
+            val finalProfile = profile.copy(
+                avatarUri = resolvedAvatar,
+                updatedAtMs = now
+            )
+            repository.setListenerProfile(finalProfile)
+            uiState.update {
+                it.copy(
+                    listenerProfile = finalProfile,
+                    statusBanner = "Updated Listener Pass"
+                )
+            }
+        }
+    }
+
+    fun updateListenerAvatar(uri: Uri?) {
+        scope.launch {
+            val current = uiState.value.listenerProfile
+            if (uri == null) {
+                clearInternalAvatarFiles()
+                val updated = current.copy(avatarUri = null, updatedAtMs = System.currentTimeMillis())
+                repository.setListenerProfile(updated)
+                uiState.update { it.copy(listenerProfile = updated, statusBanner = "Removed pass portrait") }
+            } else {
+                val copied = copyAvatarUriToInternalFile(uri)
+                if (copied != null) {
+                    val updated = current.copy(avatarUri = copied, updatedAtMs = System.currentTimeMillis())
+                    repository.setListenerProfile(updated)
+                    uiState.update { it.copy(listenerProfile = updated, statusBanner = "Updated pass portrait") }
+                } else {
+                    uiState.update { it.copy(statusBanner = "Could not load selected portrait image") }
+                }
+            }
+        }
+    }
+
+    fun setGuestModePauseHistory(paused: Boolean) {
+        scope.launch {
+            repository.setGuestModePauseHistory(paused)
+            uiState.update {
+                it.copy(
+                    listenerProfile = it.listenerProfile.copy(guestModePauseHistory = paused),
+                    statusBanner = if (paused) {
+                        "Guest Mode ON · Listening history paused"
+                    } else {
+                        "Guest Mode OFF · Logging listening sessions"
+                    }
+                )
+            }
+        }
+    }
+
+    private suspend fun copyAvatarUriToInternalFile(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val avatarDir = File(appContext.filesDir, AVATAR_DIR_NAME).apply { mkdirs() }
+            val mime = appContext.contentResolver.getType(uri).orEmpty().lowercase()
+            val ext = when {
+                "png" in mime -> "png"
+                "webp" in mime -> "webp"
+                else -> "jpg"
+            }
+            val destFile = File(avatarDir, "avatar_${System.currentTimeMillis()}.$ext")
+            val opened = appContext.contentResolver.openInputStream(uri) ?: return@withContext null
+            var totalBytes = 0L
+            opened.use { inp ->
+                destFile.outputStream().use { out ->
+                    val buf = ByteArray(16_384)
+                    while (true) {
+                        val read = inp.read(buf)
+                        if (read <= 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_AVATAR_BYTES) {
+                            destFile.delete()
+                            return@withContext null
+                        }
+                        out.write(buf, 0, read)
+                    }
+                }
+            }
+            if (totalBytes <= 0L) {
+                destFile.delete()
+                return@withContext null
+            }
+            avatarDir.listFiles()?.forEach { f ->
+                if (f.absolutePath != destFile.absolutePath) {
+                    f.delete()
+                }
+            }
+            Uri.fromFile(destFile).toString()
+        }.getOrNull()
+    }
+
+    private suspend fun clearInternalAvatarFiles() = withContext(Dispatchers.IO) {
+        runCatching {
+            val avatarDir = File(appContext.filesDir, AVATAR_DIR_NAME)
+            if (avatarDir.exists()) {
+                avatarDir.listFiles()?.forEach { it.delete() }
+            }
+        }
+    }
+
+    private fun persistAcousticsSnapshot(immediate: Boolean) {
+        acousticsSaveJob?.cancel()
+        acousticsSaveJob = scope.launch {
+            if (!immediate) {
+                delay(220L)
+            }
+            repository.saveAcousticsSnapshot(acousticsEngine.state.value.toSnapshot())
+        }
     }
 
     fun saveScrobbleConfig(config: ScrobbleConfig) {
@@ -292,7 +625,7 @@ internal class KissaSettingsCoordinator(
 
     fun setUsbBitPerfectEnabled(enabled: Boolean) {
         acousticsEngine.setUsbBitPerfectEnabled(enabled)
-        scope.launch { repository.setUsbBitPerfect(enabled) }
+        persistAcousticsSnapshot(immediate = true)
         uiState.update {
             it.copy(
                 statusBanner = if (enabled) {
@@ -412,10 +745,20 @@ internal class KissaSettingsCoordinator(
         scope.launch {
             runCatching { repository.importBackupJson(rawJson) }
                 .onSuccess { summary ->
+                    if (summary.acousticsRestored) {
+                        runCatching { repository.acousticsSnapshotFlow.first() }.getOrNull()?.let { snap ->
+                            acousticsEngine.applyBackupSnapshot(snap)
+                        }
+                    }
+                    val extras = buildList {
+                        if (summary.gearProfilesRestored > 0) add("${summary.gearProfilesRestored} gear profiles")
+                        if (summary.listenerProfileRestored) add("listener pass")
+                    }
+                    val suffix = if (extras.isNotEmpty()) ", ${extras.joinToString(", ")}" else ""
                     uiState.update {
                         it.copy(
                             statusBanner = "Imported ${summary.playlistsRestored} playlists, " +
-                                "${summary.favoritesRestored} favorites, ${summary.logsRestored} new logs"
+                                "${summary.favoritesRestored} favorites, ${summary.logsRestored} new logs$suffix"
                         )
                     }
                 }
@@ -837,6 +1180,8 @@ internal class KissaSettingsCoordinator(
     }
 
     companion object {
+        private const val AVATAR_DIR_NAME = "listener_avatars"
+        private const val MAX_AVATAR_BYTES = 10L * 1024L * 1024L
         internal const val AUTO_UPDATE_CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L
         internal const val AUTO_UPDATE_SNOOZE_MS = 24L * 60L * 60L * 1000L
 

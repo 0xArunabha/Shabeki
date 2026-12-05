@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.room.withTransaction
 import androidx.compose.ui.graphics.Color
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -23,6 +24,7 @@ import com.kissa.player.data.db.BookProgressEntity
 import com.kissa.player.data.db.DailyReadingEntity
 import com.kissa.player.data.db.FavoriteTrackEntity
 import com.kissa.player.data.db.KissaDatabase
+import com.kissa.player.data.db.ListeningLogDao
 import com.kissa.player.data.db.ListeningLogEntity
 import com.kissa.player.data.db.PlaylistEntity
 import com.kissa.player.data.db.PlaylistTrackEntity
@@ -30,6 +32,9 @@ import com.kissa.player.data.db.RelatedSongEntity
 import com.kissa.player.data.db.SavedBookEntity
 import com.kissa.player.data.db.SavedHiResTrackEntity
 import com.kissa.player.data.db.SavedYtmTrackEntity
+import com.kissa.player.data.model.AcousticsBackupSnapshot
+import com.kissa.player.data.model.AudioGearProfile
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.SkipSignal
 import com.kissa.player.data.model.AlbumCrate
 import com.kissa.player.data.model.AudiobookChapter
@@ -37,8 +42,10 @@ import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookMediaType
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.DailyReadingStat
+import com.kissa.player.data.model.ImportBatchRecord
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.model.LastSessionMode
+import com.kissa.player.data.model.LibraryLayoutMode
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.model.NavidromeConfig
@@ -84,6 +91,260 @@ import java.util.UUID
 
 private val Context.kissaPrefs by preferencesDataStore(name = "kissa_prefs")
 
+internal object KissaPrefKeys {
+    val usbBitPerfectKey = booleanPreferencesKey("usb_bit_perfect")
+    val replayGainModeKey = stringPreferencesKey("replay_gain_mode")
+    val vinylCrackleEnabledKey = booleanPreferencesKey("vinyl_crackle_enabled")
+    val vinylCrackleVolumeKey = floatPreferencesKey("vinyl_crackle_volume")
+    val skipSignalsJsonKey = stringPreferencesKey("listening_signals_skips_v1")
+    val listenerProfileJsonKey = stringPreferencesKey("listener_profile_v1")
+    val guestModePauseHistoryKey = booleanPreferencesKey("guest_mode_pause_history_v1")
+    val audioGearProfilesJsonKey = stringPreferencesKey("audio_gear_profiles_v1")
+    val acousticsSnapshotJsonKey = stringPreferencesKey("acoustics_snapshot_v1")
+}
+
+/**
+ * Pure DataStore + DAO persistence layer for ListenerProfile, AudioGearProfiles,
+ * expanded Acoustics prefs, and guest-mode history gating.
+ */
+internal class ProfileAndAcousticsStore(
+    private val dataStore: DataStore<Preferences>,
+    private val listeningLogDao: ListeningLogDao
+) {
+    val listenerProfileFlow: Flow<ListenerProfile> = dataStore.data.map { prefs ->
+        decodeProfileFromPrefs(prefs)
+    }
+
+    val guestModePauseHistoryFlow: Flow<Boolean> = listenerProfileFlow.map { it.guestModePauseHistory }
+
+    val audioGearProfilesFlow: Flow<List<AudioGearProfile>> = dataStore.data.map { prefs ->
+        decodeGearProfiles(prefs[KissaPrefKeys.audioGearProfilesJsonKey])
+    }
+
+    val acousticsSnapshotFlow: Flow<AcousticsBackupSnapshot> = dataStore.data.map { prefs ->
+        decodeAcousticsFromPrefs(prefs)
+    }
+
+    val skipSignalsFlow: Flow<List<SkipSignal>> = dataStore.data.map { prefs ->
+        decodeSkipSignals(prefs[KissaPrefKeys.skipSignalsJsonKey])
+    }
+
+    suspend fun isGuestModeActive(): Boolean {
+        val prefs = dataStore.data.first()
+        return isGuestModeInPrefs(prefs)
+    }
+
+    suspend fun setListenerProfile(profile: ListenerProfile, nowMs: Long = System.currentTimeMillis()) {
+        val normalized = profile.copy(
+            displayName = profile.displayName.trim().ifBlank { "Studio Member" },
+            handle = profile.handle.trim(),
+            tagline = profile.tagline.trim(),
+            signatureGear = profile.signatureGear.trim(),
+            passSerial = profile.passSerial.trim().ifBlank { "SHB-042" },
+            memberSinceMs = profile.memberSinceMs.takeIf { it > 0L } ?: nowMs,
+            updatedAtMs = profile.updatedAtMs.takeIf { it > 0L } ?: nowMs
+        )
+        dataStore.edit { prefs ->
+            prefs[KissaPrefKeys.listenerProfileJsonKey] = ShabekiBackupCodec.encodeListenerProfile(normalized).toString()
+            prefs[KissaPrefKeys.guestModePauseHistoryKey] = normalized.guestModePauseHistory
+        }
+    }
+
+    suspend fun setGuestModePauseHistory(paused: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        dataStore.edit { prefs ->
+            val current = decodeProfileFromPrefs(prefs)
+            val updated = current.copy(
+                guestModePauseHistory = paused,
+                memberSinceMs = current.memberSinceMs.takeIf { it > 0L } ?: nowMs,
+                updatedAtMs = nowMs
+            )
+            prefs[KissaPrefKeys.listenerProfileJsonKey] = ShabekiBackupCodec.encodeListenerProfile(updated).toString()
+            prefs[KissaPrefKeys.guestModePauseHistoryKey] = paused
+        }
+    }
+
+    suspend fun upsertAudioGearProfile(profile: AudioGearProfile, nowMs: Long = System.currentTimeMillis()) {
+        val normalized = profile.copy(
+            id = profile.id.trim().ifBlank { "gear_${UUID.randomUUID().toString().take(8)}" },
+            name = profile.name.trim().ifBlank { "Custom Gear" },
+            updatedAtMs = profile.updatedAtMs.takeIf { it > 0L } ?: nowMs
+        )
+        dataStore.edit { prefs ->
+            val current = decodeGearProfiles(prefs[KissaPrefKeys.audioGearProfilesJsonKey]).toMutableList()
+            val idx = current.indexOfFirst { it.id == normalized.id }
+            if (idx >= 0) {
+                current[idx] = normalized
+            } else {
+                current.add(normalized)
+            }
+            prefs[KissaPrefKeys.audioGearProfilesJsonKey] = ShabekiBackupCodec.encodeAudioGearProfiles(current).toString()
+        }
+    }
+
+    suspend fun deleteAudioGearProfile(profileId: String) {
+        val clean = profileId.trim()
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = decodeGearProfiles(prefs[KissaPrefKeys.audioGearProfilesJsonKey])
+            val updated = current.filterNot { it.id == clean }
+            prefs[KissaPrefKeys.audioGearProfilesJsonKey] = ShabekiBackupCodec.encodeAudioGearProfiles(updated).toString()
+            val snap = decodeAcousticsFromPrefs(prefs)
+            if (snap.activeGearProfileId == clean) {
+                prefs[KissaPrefKeys.acousticsSnapshotJsonKey] =
+                    ShabekiBackupCodec.encodeAcousticsSnapshot(snap.copy(activeGearProfileId = null)).toString()
+            }
+        }
+    }
+
+    suspend fun setAudioGearProfiles(profiles: List<AudioGearProfile>) {
+        val deduped = profiles.distinctBy { it.id }
+        dataStore.edit { prefs ->
+            prefs[KissaPrefKeys.audioGearProfilesJsonKey] = ShabekiBackupCodec.encodeAudioGearProfiles(deduped).toString()
+        }
+    }
+
+    suspend fun mergeAudioGearProfiles(incoming: List<AudioGearProfile>) {
+        if (incoming.isEmpty()) return
+        dataStore.edit { prefs ->
+            val existing = decodeGearProfiles(prefs[KissaPrefKeys.audioGearProfilesJsonKey]).toMutableList()
+            incoming.forEach { profile ->
+                val idx = existing.indexOfFirst { it.id == profile.id }
+                if (idx >= 0) existing[idx] = profile else existing.add(profile)
+            }
+            prefs[KissaPrefKeys.audioGearProfilesJsonKey] = ShabekiBackupCodec.encodeAudioGearProfiles(existing).toString()
+        }
+    }
+
+    suspend fun saveAcousticsSnapshot(snapshot: AcousticsBackupSnapshot) {
+        dataStore.edit { prefs ->
+            prefs[KissaPrefKeys.acousticsSnapshotJsonKey] = ShabekiBackupCodec.encodeAcousticsSnapshot(snapshot).toString()
+            prefs[KissaPrefKeys.usbBitPerfectKey] = snapshot.usbBitPerfectRequested
+            prefs[KissaPrefKeys.replayGainModeKey] = snapshot.replayGainMode.name
+            prefs[KissaPrefKeys.vinylCrackleEnabledKey] = snapshot.vinylCrackleEnabled
+            prefs[KissaPrefKeys.vinylCrackleVolumeKey] = snapshot.vinylCrackleVolume.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setActiveGearProfileId(profileId: String?) {
+        dataStore.edit { prefs ->
+            val current = decodeAcousticsFromPrefs(prefs)
+            val updated = current.copy(activeGearProfileId = profileId?.trim()?.takeIf { it.isNotEmpty() })
+            prefs[KissaPrefKeys.acousticsSnapshotJsonKey] = ShabekiBackupCodec.encodeAcousticsSnapshot(updated).toString()
+        }
+    }
+
+    suspend fun recordSkipSignal(track: Track, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val nextSignal = SkipSignal(timestampMs = nowMs, trackId = track.id, artist = track.artist)
+        var recorded = false
+        dataStore.edit { prefs ->
+            if (isGuestModeInPrefs(prefs)) return@edit
+            val current = decodeSkipSignals(prefs[KissaPrefKeys.skipSignalsJsonKey])
+            val updated = com.kissa.player.data.source.RecommendationEngine.appendSkipSignal(current, nextSignal)
+            prefs[KissaPrefKeys.skipSignalsJsonKey] = encodeSkipSignals(updated)
+            recorded = true
+        }
+        return recorded
+    }
+
+    suspend fun logListeningSession(track: Track, durationPlayedMs: Long, playedAtMs: Long = System.currentTimeMillis()): Long {
+        if (isGuestModeActive()) return 0L
+        return listeningLogDao.insertLogReturningId(
+            ListeningLogEntity(
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                catalogNumber = track.catalogNumber,
+                sourceType = track.sourceType.name,
+                codecLabel = track.codecLabel,
+                playedAtMs = playedAtMs,
+                durationPlayedMs = durationPlayedMs
+            )
+        )
+    }
+
+    suspend fun updateListeningSessionDuration(logId: Long, durationPlayedMs: Long) {
+        if (logId > 0L && !isGuestModeActive()) {
+            listeningLogDao.updateDurationPlayed(logId, durationPlayedMs.coerceAtLeast(0L))
+        }
+    }
+
+    private fun isGuestModeInPrefs(prefs: Preferences): Boolean {
+        prefs[KissaPrefKeys.guestModePauseHistoryKey]?.let { return it }
+        val raw = prefs[KissaPrefKeys.listenerProfileJsonKey] ?: return false
+        return runCatching {
+            ShabekiBackupCodec.decodeListenerProfile(JSONObject(raw))?.guestModePauseHistory
+        }.getOrNull() ?: false
+    }
+
+    private fun decodeProfileFromPrefs(prefs: Preferences): ListenerProfile {
+        val decoded = prefs[KissaPrefKeys.listenerProfileJsonKey]?.let { raw ->
+            runCatching { ShabekiBackupCodec.decodeListenerProfile(JSONObject(raw)) }.getOrNull()
+        } ?: ListenerProfile()
+        val guestOverride = prefs[KissaPrefKeys.guestModePauseHistoryKey]
+        return if (guestOverride != null) decoded.copy(guestModePauseHistory = guestOverride) else decoded
+    }
+
+    private fun decodeGearProfiles(raw: String?): List<AudioGearProfile> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            ShabekiBackupCodec.decodeAudioGearProfiles(JSONArray(raw))
+        }.getOrDefault(emptyList())
+    }
+
+    private fun decodeAcousticsFromPrefs(prefs: Preferences): AcousticsBackupSnapshot {
+        val base = prefs[KissaPrefKeys.acousticsSnapshotJsonKey]?.let { raw ->
+            runCatching { ShabekiBackupCodec.decodeAcousticsSnapshot(JSONObject(raw)) }.getOrNull()
+        } ?: AcousticsBackupSnapshot()
+        val usb = prefs[KissaPrefKeys.usbBitPerfectKey]
+        val rg = prefs[KissaPrefKeys.replayGainModeKey]?.let { name ->
+            ReplayGainMode.entries.firstOrNull { it.name == name }
+        }
+        val crackleEn = prefs[KissaPrefKeys.vinylCrackleEnabledKey]
+        val crackleVol = prefs[KissaPrefKeys.vinylCrackleVolumeKey]?.coerceIn(0f, 1f)
+        return base.copy(
+            usbBitPerfectRequested = usb ?: base.usbBitPerfectRequested,
+            replayGainMode = rg ?: base.replayGainMode,
+            vinylCrackleEnabled = crackleEn ?: base.vinylCrackleEnabled,
+            vinylCrackleVolume = crackleVol ?: base.vinylCrackleVolume
+        )
+    }
+
+    companion object {
+        fun decodeSkipSignals(raw: String?): List<SkipSignal> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val trackId = o.optString("trackId").takeIf { it.isNotBlank() } ?: continue
+                        add(
+                            SkipSignal(
+                                timestampMs = o.optLong("timestampMs", 0L),
+                                trackId = trackId,
+                                artist = o.optString("artist", "")
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        fun encodeSkipSignals(signals: List<SkipSignal>): String {
+            val arr = JSONArray()
+            signals.takeLast(com.kissa.player.data.source.RecommendationEngine.MAX_SKIP_SIGNALS).forEach { s ->
+                arr.put(JSONObject().apply {
+                    put("timestampMs", s.timestampMs)
+                    put("trackId", s.trackId)
+                    put("artist", s.artist)
+                })
+            }
+            return arr.toString()
+        }
+    }
+}
+
 class KissaRepository(
     private val context: Context,
     val localProvider: LocalMediaProvider,
@@ -93,10 +354,11 @@ class KissaRepository(
     val radioProvider: LosslessRadioProvider,
     private val db: KissaDatabase
 ) {
+    private val profileAndAcousticsStore = ProfileAndAcousticsStore(context.kissaPrefs, db.listeningLogDao())
     private val credentialVault = CredentialVault(context.noBackupFilesDir)
     private val surfaceModeKey = stringPreferencesKey("surface_mode")
     private val crossfadeSecondsKey = intPreferencesKey("crossfade_seconds")
-    private val usbBitPerfectKey = booleanPreferencesKey("usb_bit_perfect")
+    private val usbBitPerfectKey = KissaPrefKeys.usbBitPerfectKey
     private val readerThemeKey = stringPreferencesKey("dostoy_reader_theme")
     private val readerFontSizeKey = intPreferencesKey("dostoy_reader_font_sp")
     private val audiobookSpeedKey = stringPreferencesKey("dostoy_audio_speed")
@@ -114,7 +376,7 @@ class KissaRepository(
     private val readerWarmthKey = floatPreferencesKey("reader_warmth")
     private val readerVolKeysKey = booleanPreferencesKey("reader_volume_keys")
     private val readerLeftHandedKey = booleanPreferencesKey("reader_left_handed")
-    private val replayGainModeKey = stringPreferencesKey("replay_gain_mode")
+    private val replayGainModeKey = KissaPrefKeys.replayGainModeKey
     private val streamCacheLimitMbKey = intPreferencesKey("stream_cache_limit_mb")
     private val opdsFeedsJsonKey = stringPreferencesKey("opds_feeds_json")
     private val navidromeUrlKey = stringPreferencesKey("navidrome_url")
@@ -134,17 +396,50 @@ class KissaRepository(
     private val trackResumeJsonKey = stringPreferencesKey("track_resume_json")
     private val lastOpenBookIdKey = stringPreferencesKey("last_open_book_id")
     private val bookMusicPairingsKey = stringPreferencesKey("book_music_pairings_json")
-    private val vinylCrackleEnabledKey = booleanPreferencesKey("vinyl_crackle_enabled")
-    private val vinylCrackleVolumeKey = floatPreferencesKey("vinyl_crackle_volume")
+    private val vinylCrackleEnabledKey = KissaPrefKeys.vinylCrackleEnabledKey
+    private val vinylCrackleVolumeKey = KissaPrefKeys.vinylCrackleVolumeKey
     private val scrobbleEnabledKey = booleanPreferencesKey("scrobble_enabled")
     private val scrobbleLbTokenKey = stringPreferencesKey("scrobble_lb_token")
+    private val importBatchesJsonKey = stringPreferencesKey("import_batches_json_v1")
+    private val libraryLayoutModeKey = stringPreferencesKey("library_layout_mode_v1")
     private val scrobbleLfmKeyKey = stringPreferencesKey("scrobble_lfm_key")
     private val scrobbleLfmSecretKey = stringPreferencesKey("scrobble_lfm_secret")
     private val scrobbleLfmSessionKey = stringPreferencesKey("scrobble_lfm_session")
     private val pendingScrobblesJsonKey = stringPreferencesKey("pending_scrobbles_json")
-    private val skipSignalsJsonKey = stringPreferencesKey("listening_signals_skips_v1")
+    private val skipSignalsJsonKey = KissaPrefKeys.skipSignalsJsonKey
     private val notRecommendedIdsJsonKey = stringPreferencesKey("not_recommended_songs_v1")
     private val autoplayEnabledKey = booleanPreferencesKey("autoplay_enabled_v1")
+
+    val listenerProfileFlow: Flow<ListenerProfile> = profileAndAcousticsStore.listenerProfileFlow
+
+    val guestModePauseHistoryFlow: Flow<Boolean> = profileAndAcousticsStore.guestModePauseHistoryFlow
+
+    val audioGearProfilesFlow: Flow<List<AudioGearProfile>> = profileAndAcousticsStore.audioGearProfilesFlow
+
+    val acousticsSnapshotFlow: Flow<AcousticsBackupSnapshot> = profileAndAcousticsStore.acousticsSnapshotFlow
+
+    suspend fun isGuestModePauseHistoryActive(): Boolean = profileAndAcousticsStore.isGuestModeActive()
+
+    suspend fun setListenerProfile(profile: ListenerProfile) =
+        profileAndAcousticsStore.setListenerProfile(profile)
+
+    suspend fun setGuestModePauseHistory(paused: Boolean) =
+        profileAndAcousticsStore.setGuestModePauseHistory(paused)
+
+    suspend fun upsertAudioGearProfile(profile: AudioGearProfile) =
+        profileAndAcousticsStore.upsertAudioGearProfile(profile)
+
+    suspend fun deleteAudioGearProfile(profileId: String) =
+        profileAndAcousticsStore.deleteAudioGearProfile(profileId)
+
+    suspend fun setAudioGearProfiles(profiles: List<AudioGearProfile>) =
+        profileAndAcousticsStore.setAudioGearProfiles(profiles)
+
+    suspend fun saveAcousticsSnapshot(snapshot: AcousticsBackupSnapshot) =
+        profileAndAcousticsStore.saveAcousticsSnapshot(snapshot)
+
+    suspend fun setActiveGearProfileId(profileId: String?) =
+        profileAndAcousticsStore.setActiveGearProfileId(profileId)
 
     val lastSessionModeFlow: Flow<LastSessionMode> = context.kissaPrefs.data.map { prefs ->
         LastSessionMode.entries.firstOrNull { it.name == prefs[lastSessionModeKey] } ?: LastSessionMode.NONE
@@ -200,9 +495,7 @@ class KissaRepository(
         if (raw.isBlank()) emptyList() else ScrobbleClient.decodePendingScrobbles(raw)
     }
 
-    val skipSignalsFlow: Flow<List<SkipSignal>> = context.kissaPrefs.data.map { prefs ->
-        decodeSkipSignals(prefs[skipSignalsJsonKey])
-    }
+    val skipSignalsFlow: Flow<List<SkipSignal>> = profileAndAcousticsStore.skipSignalsFlow
 
     val notRecommendedIdsFlow: Flow<Set<String>> = context.kissaPrefs.data.map { prefs ->
         decodeStringSet(prefs[notRecommendedIdsJsonKey])
@@ -212,17 +505,25 @@ class KissaRepository(
         prefs[autoplayEnabledKey] ?: true
     }
 
+    val libraryLayoutModeFlow: Flow<LibraryLayoutMode> = context.kissaPrefs.data.map { prefs ->
+        LibraryLayoutMode.entries.firstOrNull { it.name == prefs[libraryLayoutModeKey] }
+            ?: LibraryLayoutMode.LIST
+    }
+
+    val importBatchesFlow: Flow<List<ImportBatchRecord>> = context.kissaPrefs.data.map { prefs ->
+        decodeImportBatches(prefs[importBatchesJsonKey])
+    }
+
+    suspend fun setLibraryLayoutMode(mode: LibraryLayoutMode) {
+        context.kissaPrefs.edit { it[libraryLayoutModeKey] = mode.name }
+    }
+
     suspend fun setAutoplayEnabled(enabled: Boolean) {
         context.kissaPrefs.edit { it[autoplayEnabledKey] = enabled }
     }
 
     suspend fun recordSkipSignal(track: Track, nowMs: Long = System.currentTimeMillis()) {
-        val nextSignal = SkipSignal(timestampMs = nowMs, trackId = track.id, artist = track.artist)
-        context.kissaPrefs.edit { prefs ->
-            val current = decodeSkipSignals(prefs[skipSignalsJsonKey])
-            val updated = com.kissa.player.data.source.RecommendationEngine.appendSkipSignal(current, nextSignal)
-            prefs[skipSignalsJsonKey] = encodeSkipSignals(updated)
-        }
+        profileAndAcousticsStore.recordSkipSignal(track, nowMs)
     }
 
     suspend fun markNotRecommended(trackId: String) {
@@ -243,37 +544,11 @@ class KissaRepository(
         }
     }
 
-    private fun decodeSkipSignals(raw: String?): List<SkipSignal> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val trackId = o.optString("trackId").takeIf { it.isNotBlank() } ?: continue
-                    add(
-                        SkipSignal(
-                            timestampMs = o.optLong("timestampMs", 0L),
-                            trackId = trackId,
-                            artist = o.optString("artist", "")
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    private fun decodeSkipSignals(raw: String?): List<SkipSignal> =
+        ProfileAndAcousticsStore.decodeSkipSignals(raw)
 
-    private fun encodeSkipSignals(signals: List<SkipSignal>): String {
-        val arr = JSONArray()
-        signals.takeLast(com.kissa.player.data.source.RecommendationEngine.MAX_SKIP_SIGNALS).forEach { s ->
-            arr.put(JSONObject().apply {
-                put("timestampMs", s.timestampMs)
-                put("trackId", s.trackId)
-                put("artist", s.artist)
-            })
-        }
-        return arr.toString()
-    }
+    private fun encodeSkipSignals(signals: List<SkipSignal>): String =
+        ProfileAndAcousticsStore.encodeSkipSignals(signals)
 
     private fun decodeStringSet(raw: String?): Set<String> {
         if (raw.isNullOrBlank()) return emptySet()
@@ -291,6 +566,46 @@ class KissaRepository(
     private fun encodeStringSet(items: Set<String>): String {
         val arr = JSONArray()
         items.forEach { if (it.isNotBlank()) arr.put(it) }
+        return arr.toString()
+    }
+
+    private fun decodeImportBatches(raw: String?): List<ImportBatchRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val batchId = o.optString("batchId").takeIf { it.isNotBlank() } ?: continue
+                    val plIdsArr = o.optJSONArray("playlistIds") ?: JSONArray()
+                    val ytmIdsArr = o.optJSONArray("addedSavedYtmIds") ?: JSONArray()
+                    add(
+                        ImportBatchRecord(
+                            batchId = batchId,
+                            platform = o.optString("platform", ""),
+                            label = o.optString("label", "Imported"),
+                            timestampMs = o.optLong("timestampMs", 0L),
+                            playlistIds = List(plIdsArr.length()) { idx -> plIdsArr.optString(idx) }.filter { it.isNotBlank() },
+                            addedSavedYtmIds = List(ytmIdsArr.length()) { idx -> ytmIdsArr.optString(idx) }.filter { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeImportBatches(items: List<ImportBatchRecord>): String {
+        val arr = JSONArray()
+        items.takeLast(40).forEach { b ->
+            arr.put(JSONObject().apply {
+                put("batchId", b.batchId)
+                put("platform", b.platform)
+                put("label", b.label)
+                put("timestampMs", b.timestampMs)
+                put("playlistIds", JSONArray(b.playlistIds))
+                put("addedSavedYtmIds", JSONArray(b.addedSavedYtmIds))
+            })
+        }
         return arr.toString()
     }
 
@@ -330,9 +645,17 @@ class KissaRepository(
     }
 
     suspend fun setVinylCrackle(enabled: Boolean, volume: Float) {
-        context.kissaPrefs.edit {
-            it[vinylCrackleEnabledKey] = enabled
-            it[vinylCrackleVolumeKey] = volume.coerceIn(0f, 1f)
+        val clampedVol = volume.coerceIn(0f, 1f)
+        context.kissaPrefs.edit { prefs ->
+            prefs[vinylCrackleEnabledKey] = enabled
+            prefs[vinylCrackleVolumeKey] = clampedVol
+            prefs[KissaPrefKeys.acousticsSnapshotJsonKey]?.let { raw ->
+                runCatching { ShabekiBackupCodec.decodeAcousticsSnapshot(JSONObject(raw)) }.getOrNull()?.let { snap ->
+                    prefs[KissaPrefKeys.acousticsSnapshotJsonKey] = ShabekiBackupCodec.encodeAcousticsSnapshot(
+                        snap.copy(vinylCrackleEnabled = enabled, vinylCrackleVolume = clampedVol)
+                    ).toString()
+                }
+            }
         }
     }
 
@@ -542,7 +865,16 @@ class KissaRepository(
     }
 
     suspend fun setReplayGainMode(mode: ReplayGainMode) {
-        context.kissaPrefs.edit { it[replayGainModeKey] = mode.name }
+        context.kissaPrefs.edit { prefs ->
+            prefs[replayGainModeKey] = mode.name
+            prefs[KissaPrefKeys.acousticsSnapshotJsonKey]?.let { raw ->
+                runCatching { ShabekiBackupCodec.decodeAcousticsSnapshot(JSONObject(raw)) }.getOrNull()?.let { snap ->
+                    prefs[KissaPrefKeys.acousticsSnapshotJsonKey] = ShabekiBackupCodec.encodeAcousticsSnapshot(
+                        snap.copy(replayGainMode = mode)
+                    ).toString()
+                }
+            }
+        }
     }
 
     suspend fun setStreamCacheLimitMb(limitMb: Int) {
@@ -688,7 +1020,16 @@ class KissaRepository(
     }
 
     suspend fun setUsbBitPerfect(enabled: Boolean) {
-        context.kissaPrefs.edit { it[usbBitPerfectKey] = enabled }
+        context.kissaPrefs.edit { prefs ->
+            prefs[usbBitPerfectKey] = enabled
+            prefs[KissaPrefKeys.acousticsSnapshotJsonKey]?.let { raw ->
+                runCatching { ShabekiBackupCodec.decodeAcousticsSnapshot(JSONObject(raw)) }.getOrNull()?.let { snap ->
+                    prefs[KissaPrefKeys.acousticsSnapshotJsonKey] = ShabekiBackupCodec.encodeAcousticsSnapshot(
+                        snap.copy(usbBitPerfectRequested = enabled)
+                    ).toString()
+                }
+            }
+        }
     }
 
     suspend fun setReaderTheme(theme: ReaderSurfaceTheme) {
@@ -766,21 +1107,23 @@ class KissaRepository(
     val savedHiResTracksFlow: Flow<List<Track>> =
         db.savedHiResTrackDao().observeSavedTracks().map { rows ->
             rows.map {
-                Track(
-                    id = it.id,
-                    title = it.title,
-                    artist = it.artist,
-                    album = it.album,
-                    catalogNumber = it.catalogNumber,
-                    sideCode = it.sideCode,
-                    durationMs = it.durationMs,
-                    sourceType = SourceType.ARCHIVE_ORG,
-                    mediaUri = it.mediaUri,
-                    artworkUri = it.artworkUri,
-                    codecLabel = it.codecLabel,
-                    formatShort = it.codecLabel,
-                    yearLabel = it.yearLabel,
-                    linerNote = it.linerNote
+                ArchiveOrgProvider.attachCachedFlacSpec(
+                    Track(
+                        id = it.id,
+                        title = it.title,
+                        artist = it.artist,
+                        album = it.album,
+                        catalogNumber = it.catalogNumber,
+                        sideCode = it.sideCode,
+                        durationMs = it.durationMs,
+                        sourceType = SourceType.ARCHIVE_ORG,
+                        mediaUri = it.mediaUri,
+                        artworkUri = it.artworkUri,
+                        codecLabel = it.codecLabel,
+                        formatShort = it.codecLabel,
+                        yearLabel = it.yearLabel,
+                        linerNote = it.linerNote
+                    )
                 )
             }
         }
@@ -1052,7 +1395,11 @@ class KissaRepository(
                     name = hdr.name,
                     note = hdr.note,
                     tracks = tracks,
-                    updatedAtMs = hdr.updatedAtMs
+                    updatedAtMs = hdr.updatedAtMs,
+                    sourcePlatform = hdr.sourcePlatform,
+                    sourceUrl = hdr.sourceUrl,
+                    importBatchId = hdr.importBatchId,
+                    lastSyncedAtMs = hdr.lastSyncedAtMs
                 )
             }
         }
@@ -1063,7 +1410,7 @@ class KissaRepository(
         db.playlistDao().upsertPlaylist(
             PlaylistEntity(
                 id = id,
-                name = name.trim().ifBlank { "Untitled Tape" },
+                name = name.trim().ifBlank { "Untitled" },
                 note = note.trim(),
                 createdAtMs = now,
                 updatedAtMs = now
@@ -1072,10 +1419,18 @@ class KissaRepository(
         return id
     }
 
-    suspend fun createPlaylistWithTracks(name: String, note: String = "", tracks: List<Track>): String {
+    suspend fun createPlaylistWithTracks(
+        name: String,
+        note: String = "",
+        tracks: List<Track>,
+        sourcePlatform: String = "",
+        sourceUrl: String = "",
+        importBatchId: String = "",
+        lastSyncedAtMs: Long = 0L
+    ): String {
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val cleanName = name.trim().ifBlank { "Untitled Tape" }
+        val cleanName = name.trim().ifBlank { "Untitled" }
         db.withTransaction {
             db.playlistDao().upsertPlaylist(
                 PlaylistEntity(
@@ -1083,37 +1438,259 @@ class KissaRepository(
                     name = cleanName,
                     note = note.trim(),
                     createdAtMs = now,
-                    updatedAtMs = now
+                    updatedAtMs = now,
+                    sourcePlatform = sourcePlatform,
+                    sourceUrl = sourceUrl,
+                    importBatchId = importBatchId,
+                    lastSyncedAtMs = lastSyncedAtMs
                 )
             )
             if (tracks.isNotEmpty()) {
                 val entities = tracks.distinctBy { it.id }.mapIndexed { idx, track ->
-                    PlaylistTrackEntity(
-                        playlistId = id,
-                        trackId = track.id,
-                        title = track.title,
-                        artist = track.artist,
-                        album = track.album,
-                        catalogNumber = track.catalogNumber,
-                        sideCode = track.sideCode,
-                        durationMs = track.durationMs,
-                        sourceType = track.sourceType.name,
-                        mediaUri = com.kissa.player.data.source.NavidromeProvider.sanitizeSubsonicMediaUri(track.mediaUri),
-                        artworkUri = com.kissa.player.data.source.NavidromeProvider.sanitizeSubsonicArtUri(track.artworkUri),
-                        localCoverRes = track.localCoverRes,
-                        albumId = track.albumId,
-                        folderName = track.folderName,
-                        codecLabel = track.codecLabel,
-                        ytmVideoId = track.ytmVideoId,
-                        positionIndex = idx,
-                        addedAtMs = now
-                    )
+                    toPlaylistTrackEntity(id, track, idx, now)
                 }
                 db.playlistDao().insertAllPlaylistTracks(entities)
             }
         }
         return id
     }
+
+    suspend fun createMigratedPlaylist(
+        name: String,
+        note: String = "",
+        tracks: List<Track>,
+        sourcePlatform: String,
+        sourceUrl: String = "",
+        batchId: String = "imp_${UUID.randomUUID().toString().take(8)}",
+        saveMatchedYtmToLibrary: Boolean = true,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<String, ImportBatchRecord> {
+        val cleanName = name.trim().ifBlank { "Imported Playlist" }
+        val existingYtmIds = if (saveMatchedYtmToLibrary) {
+            db.savedYtmTrackDao().getAllSavedOnce().mapTo(HashSet()) { it.id }
+        } else emptySet()
+        val newYtmTracks = if (saveMatchedYtmToLibrary) {
+            tracks.filter {
+                it.sourceType == SourceType.YTM &&
+                    !it.ytmVideoId.isNullOrBlank() &&
+                    it.id !in existingYtmIds
+            }.distinctBy { it.id }
+        } else emptyList()
+
+        val playlistId = UUID.randomUUID().toString()
+        db.withTransaction {
+            db.playlistDao().upsertPlaylist(
+                PlaylistEntity(
+                    id = playlistId,
+                    name = cleanName,
+                    note = note.trim(),
+                    createdAtMs = nowMs,
+                    updatedAtMs = nowMs,
+                    sourcePlatform = sourcePlatform,
+                    sourceUrl = sourceUrl,
+                    importBatchId = batchId,
+                    lastSyncedAtMs = if (sourceUrl.isNotBlank()) nowMs else 0L
+                )
+            )
+            if (tracks.isNotEmpty()) {
+                val entities = tracks.distinctBy { it.id }.mapIndexed { idx, track ->
+                    toPlaylistTrackEntity(playlistId, track, idx, nowMs)
+                }
+                db.playlistDao().insertAllPlaylistTracks(entities)
+            }
+            if (newYtmTracks.isNotEmpty()) {
+                db.savedYtmTrackDao().upsertAll(newYtmTracks.map { t ->
+                    SavedYtmTrackEntity(
+                        id = t.id,
+                        title = t.title,
+                        artist = t.artist,
+                        album = t.album,
+                        catalogNumber = t.catalogNumber,
+                        sideCode = t.sideCode,
+                        durationMs = t.durationMs,
+                        artworkUri = t.artworkUri,
+                        videoId = t.ytmVideoId.orEmpty(),
+                        addedAtMs = nowMs
+                    )
+                })
+            }
+        }
+        val batch = ImportBatchRecord(
+            batchId = batchId,
+            platform = sourcePlatform,
+            label = cleanName,
+            timestampMs = nowMs,
+            playlistIds = listOf(playlistId),
+            addedSavedYtmIds = newYtmTracks.map { it.id }
+        )
+        context.kissaPrefs.edit { prefs ->
+            val current = decodeImportBatches(prefs[importBatchesJsonKey])
+            prefs[importBatchesJsonKey] = encodeImportBatches(current + batch)
+        }
+        return playlistId to batch
+    }
+
+    suspend fun appendMigratedTracks(
+        playlistId: String,
+        incomingTracks: List<Track>,
+        sourceUrl: String,
+        syncedAtMs: Long = System.currentTimeMillis()
+    ): Int {
+        val existing = db.playlistDao().getTracksForPlaylistOnce(playlistId)
+        val existingKeys = existing.mapTo(HashSet()) {
+            "${it.title.trim().lowercase()}::${it.artist.trim().lowercase()}"
+        }
+        val existingIds = existing.mapTo(HashSet()) { it.trackId }
+        val existingYtmIds = db.savedYtmTrackDao().getAllSavedOnce().mapTo(HashSet()) { it.id }
+
+        val toAppend = incomingTracks.filter { track ->
+            val key = "${track.title.trim().lowercase()}::${track.artist.trim().lowercase()}"
+            track.id !in existingIds && key !in existingKeys
+        }.distinctBy { it.id }
+
+        var nextIndex = (existing.maxOfOrNull { it.positionIndex } ?: -1) + 1
+        db.withTransaction {
+            if (toAppend.isNotEmpty()) {
+                val entities = toAppend.map { track ->
+                    toPlaylistTrackEntity(playlistId, track, nextIndex++, syncedAtMs)
+                }
+                db.playlistDao().insertAllPlaylistTracks(entities)
+                val newYtm = toAppend.filter {
+                    it.sourceType == SourceType.YTM &&
+                        !it.ytmVideoId.isNullOrBlank() &&
+                        it.id !in existingYtmIds
+                }
+                if (newYtm.isNotEmpty()) {
+                    db.savedYtmTrackDao().upsertAll(newYtm.map { t ->
+                        SavedYtmTrackEntity(
+                            id = t.id,
+                            title = t.title,
+                            artist = t.artist,
+                            album = t.album,
+                            catalogNumber = t.catalogNumber,
+                            sideCode = t.sideCode,
+                            durationMs = t.durationMs,
+                            artworkUri = t.artworkUri,
+                            videoId = t.ytmVideoId.orEmpty(),
+                            addedAtMs = syncedAtMs
+                        )
+                    })
+                }
+            }
+            db.playlistDao().updatePlaylistSyncMeta(
+                id = playlistId,
+                sourceUrl = sourceUrl,
+                lastSyncedAtMs = syncedAtMs,
+                updatedAtMs = syncedAtMs
+            )
+        }
+        return toAppend.size
+    }
+
+    suspend fun updatePlaylistSyncSource(playlistId: String, sourcePlatform: String, sourceUrl: String) {
+        val pl = db.playlistDao().getPlaylistsOnce().firstOrNull { it.id == playlistId } ?: return
+        db.playlistDao().upsertPlaylist(
+            pl.copy(
+                sourcePlatform = sourcePlatform.ifBlank { pl.sourcePlatform },
+                sourceUrl = sourceUrl.trim(),
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun undoLastImport(): Pair<Int, Int>? {
+        val prefs = context.kissaPrefs.data.first()
+        val batches = decodeImportBatches(prefs[importBatchesJsonKey])
+        val last = batches.lastOrNull() ?: return null
+        val batchPlaylists = db.playlistDao().getPlaylistsByBatchOnce(last.batchId).map { it.id }
+        val targetPlaylistIds = (last.playlistIds + batchPlaylists).distinct()
+        val deletedStats = removeImportedPlaylistsAndTracks(targetPlaylistIds, last.addedSavedYtmIds)
+        context.kissaPrefs.edit {
+            it[importBatchesJsonKey] = encodeImportBatches(batches.dropLast(1))
+        }
+        return deletedStats
+    }
+
+    suspend fun deleteImportsByPlatform(platform: String): Pair<Int, Int> {
+        val prefs = context.kissaPrefs.data.first()
+        val batches = decodeImportBatches(prefs[importBatchesJsonKey])
+        val matchingBatches = batches.filter { it.platform.equals(platform, ignoreCase = true) }
+        val dbPlaylists = db.playlistDao().getPlaylistsBySourceOnce(platform).map { it.id }
+        val playlistIds = (matchingBatches.flatMap { it.playlistIds } + dbPlaylists).distinct()
+        val ytmIds = matchingBatches.flatMap { it.addedSavedYtmIds }.distinct()
+        val stats = removeImportedPlaylistsAndTracks(playlistIds, ytmIds)
+        context.kissaPrefs.edit {
+            it[importBatchesJsonKey] = encodeImportBatches(batches.filterNot { b -> b.platform.equals(platform, ignoreCase = true) })
+        }
+        return stats
+    }
+
+    suspend fun deleteAllImports(): Pair<Int, Int> {
+        val prefs = context.kissaPrefs.data.first()
+        val batches = decodeImportBatches(prefs[importBatchesJsonKey])
+        val dbPlaylists = db.playlistDao().getImportedPlaylistsOnce().map { it.id }
+        val playlistIds = (batches.flatMap { it.playlistIds } + dbPlaylists).distinct()
+        val ytmIds = batches.flatMap { it.addedSavedYtmIds }.distinct()
+        val stats = removeImportedPlaylistsAndTracks(playlistIds, ytmIds)
+        context.kissaPrefs.edit {
+            it[importBatchesJsonKey] = "[]"
+        }
+        return stats
+    }
+
+    private suspend fun removeImportedPlaylistsAndTracks(
+        playlistIds: List<String>,
+        candidateYtmIds: List<String>
+    ): Pair<Int, Int> {
+        if (playlistIds.isEmpty() && candidateYtmIds.isEmpty()) return 0 to 0
+        var removedPlaylists = 0
+        var removedYtm = 0
+        db.withTransaction {
+            playlistIds.forEach { pid ->
+                if (db.playlistDao().getPlaylistsOnce().any { it.id == pid }) {
+                    removedPlaylists++
+                }
+                db.playlistDao().deleteTracksForPlaylist(pid)
+                db.playlistDao().deletePlaylist(pid)
+            }
+            if (candidateYtmIds.isNotEmpty()) {
+                val stillReferenced = db.playlistDao().getAllPlaylistTracksOnce().mapTo(HashSet()) { it.trackId }
+                candidateYtmIds.distinct().forEach { ytmId ->
+                    if (ytmId !in stillReferenced) {
+                        db.savedYtmTrackDao().deleteTrack(ytmId)
+                        removedYtm++
+                    }
+                }
+            }
+        }
+        return removedPlaylists to removedYtm
+    }
+
+    private fun toPlaylistTrackEntity(
+        playlistId: String,
+        track: Track,
+        positionIndex: Int,
+        addedAtMs: Long
+    ): PlaylistTrackEntity = PlaylistTrackEntity(
+        playlistId = playlistId,
+        trackId = track.id,
+        title = track.title,
+        artist = track.artist,
+        album = track.album,
+        catalogNumber = track.catalogNumber,
+        sideCode = track.sideCode,
+        durationMs = track.durationMs,
+        sourceType = track.sourceType.name,
+        mediaUri = com.kissa.player.data.source.NavidromeProvider.sanitizeSubsonicMediaUri(track.mediaUri),
+        artworkUri = com.kissa.player.data.source.NavidromeProvider.sanitizeSubsonicArtUri(track.artworkUri),
+        localCoverRes = track.localCoverRes,
+        albumId = track.albumId,
+        folderName = track.folderName,
+        codecLabel = track.codecLabel,
+        ytmVideoId = track.ytmVideoId,
+        positionIndex = positionIndex,
+        addedAtMs = addedAtMs
+    )
 
     suspend fun renamePlaylist(id: String, name: String, note: String = "") {
         val clean = name.trim()
@@ -1200,7 +1777,7 @@ class KissaRepository(
                 label = "LOCAL AUDIO",
                 filedIn = "DEVICE STORAGE",
                 catalogTag = "DEVICE",
-                obiPrice = "${tracks.size} CUTS",
+                obiPrice = "${tracks.size} songs",
                 description = "${tracks.size} local tracks · ${first.codecLabel}",
                 artworkUri = first.artworkUri,
                 tracks = tracks
@@ -1212,14 +1789,14 @@ class KissaRepository(
                 AlbumCrate(
                     id = "crate_ytm_saved",
                     catalogNumber = "YTM-001",
-                    title = "YouTube Music Crate",
-                    artist = "Saved Online Streams",
+                    title = "YouTube Music",
+                    artist = "Saved songs",
                     year = "2026",
-                    label = "INNERTUBE",
-                    filedIn = "STREAM ARCHIVE",
-                    catalogTag = "STREAM",
-                    obiPrice = "${savedYtmTracks.size} CUTS",
-                    description = "${savedYtmTracks.size} saved YouTube Music tracks",
+                    label = "YouTube Music",
+                    filedIn = "YT MUSIC",
+                    catalogTag = "YTM",
+                    obiPrice = "${savedYtmTracks.size} songs",
+                    description = "${savedYtmTracks.size} saved YouTube Music songs",
                     artworkUri = savedYtmTracks.firstOrNull()?.artworkUri,
                     tracks = savedYtmTracks
                 )
@@ -1227,7 +1804,7 @@ class KissaRepository(
         } else emptyList()
 
         val hiResCrates = if (savedHiResTracks.isNotEmpty()) {
-            savedHiResTracks.groupBy { it.album.ifBlank { "Hi-Res FLAC Crate" } }
+            savedHiResTracks.groupBy { it.album.ifBlank { "Hi-Res FLAC" } }
                 .entries.mapIndexed { idx, (albumTitle, tracks) ->
                     val first = tracks.first()
                     AlbumCrate(
@@ -1239,7 +1816,7 @@ class KissaRepository(
                         label = "ARCHIVE.ORG",
                         filedIn = "HI-RES FLAC",
                         catalogTag = "24-BIT",
-                        obiPrice = "${tracks.size} CUTS",
+                        obiPrice = "${tracks.size} songs",
                         description = "${tracks.size} saved lossless tracks · ${first.codecLabel}",
                         artworkUri = first.artworkUri,
                         tracks = tracks
@@ -1305,24 +1882,10 @@ class KissaRepository(
     }
 
     suspend fun logListeningSession(track: Track, durationPlayedMs: Long): Long =
-        db.listeningLogDao().insertLogReturningId(
-            ListeningLogEntity(
-                trackId = track.id,
-                title = track.title,
-                artist = track.artist,
-                album = track.album,
-                catalogNumber = track.catalogNumber,
-                sourceType = track.sourceType.name,
-                codecLabel = track.codecLabel,
-                playedAtMs = System.currentTimeMillis(),
-                durationPlayedMs = durationPlayedMs
-            )
-        )
+        profileAndAcousticsStore.logListeningSession(track, durationPlayedMs)
 
     suspend fun updateListeningSessionDuration(logId: Long, durationPlayedMs: Long) {
-        if (logId > 0L) {
-            db.listeningLogDao().updateDurationPlayed(logId, durationPlayedMs.coerceAtLeast(0L))
-        }
+        profileAndAcousticsStore.updateListeningSessionDuration(logId, durationPlayedMs)
     }
 
     suspend fun getForgottenFavoriteTracks(
@@ -1465,7 +2028,10 @@ class KissaRepository(
             savedHiResTracks = db.savedHiResTrackDao().getAllSavedOnce(),
             bookHighlights = db.bookHighlightDao().getAllHighlightsOnce(),
             tastePreferences = tastePreferencesFlow.first().selectedIds,
-            notRecommendedIds = notRecommendedIdsFlow.first()
+            notRecommendedIds = notRecommendedIdsFlow.first(),
+            listenerProfile = listenerProfileFlow.first(),
+            audioGearProfiles = audioGearProfilesFlow.first(),
+            acousticsSnapshot = acousticsSnapshotFlow.first()
         )
         ShabekiBackupCodec.encode(payload)
     }
@@ -1514,13 +2080,29 @@ class KissaRepository(
                 prefs[notRecommendedIdsJsonKey] = encodeStringSet(merged)
             }
         }
+        var listenerRestored = false
+        payload.listenerProfile?.let { profile ->
+            setListenerProfile(profile)
+            listenerRestored = true
+        }
+        if (payload.audioGearProfiles.isNotEmpty()) {
+            profileAndAcousticsStore.mergeAudioGearProfiles(payload.audioGearProfiles)
+        }
+        var acousticsRestored = false
+        payload.acousticsSnapshot?.let { snapshot ->
+            saveAcousticsSnapshot(snapshot)
+            acousticsRestored = true
+        }
         BackupRestoreSummary(
             playlistsRestored = payload.playlists.size,
             playlistTracksRestored = payload.playlistTracks.size,
             favoritesRestored = payload.favorites.size,
             savedYtmRestored = payload.savedYtmTracks.size,
             logsRestored = newLogsInserted,
-            highlightsRestored = newHighlightsInserted
+            highlightsRestored = newHighlightsInserted,
+            gearProfilesRestored = payload.audioGearProfiles.size,
+            listenerProfileRestored = listenerRestored,
+            acousticsRestored = acousticsRestored
         )
     }
 

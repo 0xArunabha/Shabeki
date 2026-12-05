@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,10 +55,12 @@ import com.kissa.player.data.model.TastePreferences
 import com.kissa.player.data.model.Track
 import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.HotMusicShelf
+import com.kissa.player.ui.components.KissaPlayPauseIcon
 import com.kissa.player.ui.components.TasteFilterStrip
 import com.kissa.player.ui.components.Top50ChartsShelf
 import com.kissa.player.ui.components.TrackCoverImage
 import com.kissa.player.ui.components.formatTimecode
+import com.kissa.player.ui.components.kissaBufferingAura
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.components.leatherBindingBackground
@@ -183,6 +183,8 @@ fun LoungeScreen(
                     LoungeHeroCard(
                         track = displayTrack,
                         isPlaying = playback.isPlaying && active != null,
+                        isBuffering = (active != null && playback.isBuffering) ||
+                            (displayTrack != null && displayTrack.id == resolvingHotTrackId),
                         isStarter = isStarter,
                         durationMs = playback.durationMs,
                         positionMsFlow = positionMsFlow,
@@ -543,6 +545,7 @@ fun LoungeScreen(
 private fun LoungeHeroCard(
     track: Track?,
     isPlaying: Boolean,
+    isBuffering: Boolean,
     isStarter: Boolean,
     durationMs: Long,
     positionMsFlow: StateFlow<Long>,
@@ -555,6 +558,7 @@ private fun LoungeHeroCard(
     val cardShape = RoundedCornerShape(16.dp)
 
     val eyebrow = when {
+        track != null && isBuffering -> "TUNING IN"
         track != null && isPlaying -> "PLAYING NOW"
         track != null && !isStarter -> "RESUME LISTENING"
         track != null -> "READY ON PLATTER"
@@ -568,6 +572,7 @@ private fun LoungeHeroCard(
         else -> "Spin picks, live FLAC radio, or local folders."
     }
     val ctaText = when {
+        track != null && isBuffering -> "Loading"
         track != null && isPlaying -> "Pause"
         track != null && !isStarter -> "Resume"
         track != null -> "Play"
@@ -662,6 +667,11 @@ private fun LoungeHeroCard(
                 Row(
                     modifier = Modifier
                         .kissaTactilePress(pressedScale = 0.94f, enableHaptic = true)
+                        .kissaBufferingAura(
+                            isBuffering = track != null && isBuffering,
+                            color = colors.heroBtnBg,
+                            cornerRadius = 10.dp
+                        )
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.heroBtnBg)
                         .clickable(role = Role.Button, onClick = onPrimaryAction)
@@ -669,11 +679,12 @@ private fun LoungeHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = if (track != null && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
+                    KissaPlayPauseIcon(
+                        isPlaying = track != null && isPlaying,
+                        isBuffering = track != null && isBuffering,
                         tint = colors.heroBtnFg,
-                        modifier = Modifier.size(16.dp)
+                        size = 16.dp,
+                        labelPrefix = "loungeHeroPlayMorph"
                     )
                     Text(
                         text = ctaText,

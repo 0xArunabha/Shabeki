@@ -1,11 +1,7 @@
 package com.kissa.player.audio
 
 import androidx.annotation.OptIn
-import androidx.media3.common.C
 import androidx.media3.common.Metadata
-import androidx.media3.common.audio.AudioProcessor.AudioFormat
-import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
@@ -19,6 +15,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.pow
 
 /**
@@ -30,6 +27,8 @@ import kotlin.math.pow
  * - Media3 live stream Metadata (`VorbisComment`, `TextInformationFrame`)
  */
 object ReplayGainTagParser {
+
+    const val MAX_LOUDNESS_BOOST_DB = 3.0f
 
     fun parseFromFile(file: File): ReplayGainInfo? {
         if (!file.exists() || !file.isFile || file.length() < 16L) return null
@@ -82,14 +81,19 @@ object ReplayGainTagParser {
     fun computeScalar(
         info: ReplayGainInfo?,
         mode: ReplayGainMode,
-        preampDb: Float = 0f
+        preampDb: Float = 0f,
+        loudnessBoostDb: Float = 0f
     ): Float {
-        if (mode == ReplayGainMode.OFF || info == null) return 1.0f
+        val safeBoost = DspMath.sanitizeFinite(loudnessBoostDb).coerceIn(0f, MAX_LOUDNESS_BOOST_DB)
+        val safePreamp = DspMath.sanitizeFinite(preampDb).coerceIn(-12f, 12f)
+        if (mode == ReplayGainMode.OFF || info == null) {
+            return if (safeBoost <= 0.001f) 1.0f else 10f.pow(safeBoost / 20f)
+        }
         val gainDb = when (mode) {
             ReplayGainMode.TRACK -> info.trackGainDb ?: info.albumGainDb
             ReplayGainMode.ALBUM -> info.albumGainDb ?: info.trackGainDb
             ReplayGainMode.OFF -> null
-        } ?: return 1.0f
+        } ?: return if (safeBoost <= 0.001f) 1.0f else 10f.pow(safeBoost / 20f)
 
         val peak = when (mode) {
             ReplayGainMode.TRACK -> info.trackPeak.takeIf { it > 0f } ?: info.albumPeak
@@ -97,7 +101,7 @@ object ReplayGainTagParser {
             ReplayGainMode.OFF -> 1f
         }.takeIf { it > 0f } ?: 1f
 
-        val rawLinear = 10f.pow((gainDb + preampDb) / 20f)
+        val rawLinear = 10f.pow((gainDb + safePreamp + safeBoost) / 20f)
         val clippedSafe = if (rawLinear * peak > 0.99f) (0.99f / peak) else rawLinear
         return clippedSafe.coerceIn(0.05f, 3.0f)
     }
@@ -310,51 +314,37 @@ object ReplayGainTagParser {
 
 /**
  * Real-time PCM AudioProcessor for Media3 ExoPlayer that levels track loudness using ReplayGain
- * without restarting playback when toggled on/off.
+ * and applies bounded 0..+3 dB loudness boost without restarting playback.
+ * Preserves 32-bit float headroom for downstream LookaheadLimiterAudioProcessor and passes
+ * samples bit-identically untouched when [bitPerfectBypass] is true.
  */
 @OptIn(UnstableApi::class)
-class ReplayGainAudioProcessor : BaseAudioProcessor() {
+class ReplayGainAudioProcessor : KissaFloatDspProcessor() {
 
     @Volatile
     var gainScalar: Float = 1.0f
 
-    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
-        ) {
-            throw UnhandledAudioFormatException(inputAudioFormat)
-        }
-        return inputAudioFormat
+    @Volatile
+    var loudnessBoostDb: Float = 0.0f
+
+    fun effectiveScalar(): Float {
+        val base = DspMath.sanitizeFinite(gainScalar).let { if (it <= 0f) 1f else it }.coerceIn(0.05f, 3.5f)
+        val boost = DspMath.sanitizeFinite(loudnessBoostDb).coerceIn(0f, ReplayGainTagParser.MAX_LOUDNESS_BOOST_DB)
+        return base * DspMath.dbToLinear(boost)
     }
 
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val remaining = inputBuffer.remaining()
-        if (remaining <= 0) return
+    override fun isDspActive(): Boolean = abs(effectiveScalar() - 1.0f) >= 0.001f
 
-        val out = replaceOutputBuffer(remaining)
-        val scalar = gainScalar
-        if (kotlin.math.abs(scalar - 1.0f) < 0.002f) {
-            out.put(inputBuffer)
-            out.flip()
-            return
+    override fun processFloatBlock(
+        buffer: FloatArray,
+        frameCount: Int,
+        channelCount: Int,
+        sampleRateHz: Int
+    ) {
+        val scalar = effectiveScalar()
+        val count = frameCount * channelCount
+        for (i in 0 until count) {
+            buffer[i] = DspMath.sanitizeFinite(buffer[i] * scalar).coerceIn(-8.0f, 8.0f)
         }
-
-        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
-            val samples = remaining / 2
-            for (i in 0 until samples) {
-                val sample = inputBuffer.getShort()
-                val scaled = (sample.toFloat() * scalar)
-                    .coerceIn(Short.MIN_VALUE.toFloat(), Short.MAX_VALUE.toFloat())
-                out.putShort(scaled.toInt().toShort())
-            }
-        } else {
-            val samples = remaining / 4
-            for (i in 0 until samples) {
-                val sample = inputBuffer.getFloat()
-                val scaled = (sample * scalar).coerceIn(-1.0f, 1.0f)
-                out.putFloat(scaled)
-            }
-        }
-        out.flip()
     }
 }

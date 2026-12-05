@@ -63,6 +63,9 @@ object PlaylistShareCodec {
             put("version", VERSION)
             put("name", playlist.name)
             put("note", playlist.note)
+            if (playlist.sourcePlatform.isNotBlank()) put("sourcePlatform", playlist.sourcePlatform)
+            if (playlist.sourceUrl.isNotBlank()) put("sourceUrl", playlist.sourceUrl)
+            if (playlist.lastSyncedAtMs > 0L) put("lastSyncedAtMs", playlist.lastSyncedAtMs)
             put("exportedAtMs", nowMs)
             put("tracks", tracksArr)
         }.toString(2)
@@ -160,7 +163,10 @@ object PlaylistShareCodec {
                 name = name,
                 note = note,
                 updatedAtMs = nowMs,
-                tracks = parsedTracks
+                tracks = parsedTracks,
+                sourcePlatform = root.optString("sourcePlatform").trim().ifBlank { "json" },
+                sourceUrl = root.optString("sourceUrl").trim(),
+                lastSyncedAtMs = root.optLong("lastSyncedAtMs", 0L)
             ),
             resolvedLocalMatches = localMatches,
             metadataOnlyLocalTracks = metadataOnlyLocals
@@ -169,6 +175,56 @@ object PlaylistShareCodec {
 
     suspend fun buildShareIntentAsync(context: Context, playlist: KissaPlaylist): Result<Intent> =
         withContext(Dispatchers.IO) { buildShareIntent(context, playlist) }
+
+    fun encodePlaylistCsv(playlist: KissaPlaylist): String {
+        val sb = StringBuilder()
+        sb.appendLine("Track name,Artist name,Album,Duration (ms),Source,YouTube Video ID,Playlist name")
+        playlist.tracks.forEach { t ->
+            sb.append(csvEscape(t.title)).append(',')
+                .append(csvEscape(t.artist)).append(',')
+                .append(csvEscape(t.album)).append(',')
+                .append(t.durationMs.coerceAtLeast(0L)).append(',')
+                .append(csvEscape(t.sourceType.name)).append(',')
+                .append(csvEscape(t.ytmVideoId.orEmpty())).append(',')
+                .appendLine(csvEscape(playlist.name))
+        }
+        return sb.toString()
+    }
+
+    suspend fun buildExportCsvIntentAsync(context: Context, playlist: KissaPlaylist): Result<Intent> =
+        withContext(Dispatchers.IO) { buildExportCsvIntent(context, playlist) }
+
+    fun buildExportCsvIntent(context: Context, playlist: KissaPlaylist): Result<Intent> = runCatching {
+        val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+        val slug = playlist.name
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifBlank { "playlist" }
+        val outFile = File(dir, "$slug.csv")
+        outFile.writeText(encodePlaylistCsv(playlist), Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            outFile
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "${playlist.name}.csv")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        Intent.createChooser(intent, "Export playlist CSV").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    private fun csvEscape(value: String): String {
+        val needsQuote = value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')
+        if (!needsQuote) return value
+        return "\"${value.replace("\"", "\"\"")}\""
+    }
 
     fun buildShareIntent(context: Context, playlist: KissaPlaylist): Result<Intent> = runCatching {
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }

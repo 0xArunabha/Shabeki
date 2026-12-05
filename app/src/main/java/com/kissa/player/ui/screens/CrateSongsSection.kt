@@ -165,29 +165,30 @@ internal fun SongsLibraryList(
             if (tracks.isEmpty()) {
                 item(key = "lib_songs_empty") {
                     val title = when {
-                        queryTrimmed.isNotBlank() -> "No library tracks match \"$queryTrimmed\""
-                        crateFilter == CrateFilter.YTM -> "No saved YT Music tracks yet"
-                        crateFilter == CrateFilter.HI_RES -> "No saved Hi-Res FLAC tracks yet"
-                        crateFilter == CrateFilter.FAVORITES -> "No favorited cuts yet"
-                        crateFilter == CrateFilter.HISTORY -> "No spins logged yet"
-                        crateFilter == CrateFilter.LOCAL && !hasAudioPermission -> "Local audio access required"
-                        else -> "No tracks in this view"
+                        queryTrimmed.isNotBlank() -> "No matches for \"$queryTrimmed\""
+                        crateFilter == CrateFilter.YTM -> "No saved YouTube Music songs"
+                        crateFilter == CrateFilter.HI_RES -> "No saved Hi-Res songs"
+                        crateFilter == CrateFilter.FAVORITES -> "No favorites"
+                        crateFilter == CrateFilter.HISTORY -> "No history"
+                        crateFilter == CrateFilter.LOCAL && !hasAudioPermission -> "Audio access needed"
+                        else -> "No songs"
                     }
                     val subtitle = when {
-                        queryTrimmed.isNotBlank() -> "Clear the library filter or head to Search to stream tracks from YT Music or Archive.org."
-                        crateFilter == CrateFilter.YTM -> "Tap Search below to bookmark or spin tracks from YouTube Music."
-                        crateFilter == CrateFilter.HI_RES -> "Explore Open Hi-Res Pressings in Lounge or Search to bookmark 24-bit Archive.org FLACs."
-                        crateFilter == CrateFilter.FAVORITES -> "Tap Heart on any song row, platter, or lock screen to bookmark your favorites."
-                        crateFilter == CrateFilter.HISTORY -> "Play any song to build your recent listening shelf here."
-                        else -> "Rescan local folders after copying FLAC, MP3, or M4A music to this phone."
+                        queryTrimmed.isNotBlank() -> "Clear the filter or search for songs."
+                        crateFilter == CrateFilter.YTM -> "Save songs from Search or import a playlist."
+                        crateFilter == CrateFilter.HI_RES -> "Find lossless albums in Search to save here."
+                        crateFilter == CrateFilter.FAVORITES -> "Favorite a song to keep it here."
+                        crateFilter == CrateFilter.HISTORY -> "Songs you play appear here."
+                        crateFilter == CrateFilter.LOCAL && !hasAudioPermission -> "Allow audio access to scan device folders."
+                        else -> "Rescan folders or save songs from Search."
                     }
                     CrateEmptyCard(
                         title = title,
                         subtitle = subtitle,
                         primaryLabel = when {
-                            queryTrimmed.isNotBlank() -> "CLEAR FILTER"
-                            crateFilter == CrateFilter.YTM || crateFilter == CrateFilter.HI_RES -> "OPEN SEARCH"
-                            hasAudioPermission && crateFilter == CrateFilter.LOCAL -> "RESCAN DEVICE"
+                            queryTrimmed.isNotBlank() -> "Clear filter"
+                            crateFilter == CrateFilter.YTM || crateFilter == CrateFilter.HI_RES -> "Search"
+                            hasAudioPermission && crateFilter == CrateFilter.LOCAL -> "Rescan"
                             else -> null
                         },
                         onPrimary = {

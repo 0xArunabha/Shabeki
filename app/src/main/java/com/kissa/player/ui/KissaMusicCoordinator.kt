@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.kissa.player.audio.AcousticsEngine
 import com.kissa.player.audio.KissaController
+import com.kissa.player.audio.ResolvedTrackAudioSpec
 import com.kissa.player.data.KissaRepository
 import com.kissa.player.data.lyrics.LyricsRepository
 import com.kissa.player.data.model.AlbumCrate
@@ -17,6 +18,7 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
 import com.kissa.player.data.source.ExternalAudioHelper
+import com.kissa.player.data.source.FlacHeaderProber
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.NavidromeSearchResult
 import com.kissa.player.data.source.RadioBrowserProvider
@@ -79,7 +81,8 @@ internal class KissaMusicCoordinator(
         savedHiRes: List<Track> = emptyList()
     ) {
         scope.launch {
-            val crates = repository.loadLocalAndSampleCrates(savedYtm, savedHiRes)
+            val enrichedHiRes = repository.archiveOrgProvider.attachCachedSpecs(savedHiRes)
+            val crates = repository.loadLocalAndSampleCrates(savedYtm, enrichedHiRes)
             val flattened = withContext(Dispatchers.Default) {
                 crates.flatMap { it.tracks }
             }
@@ -1000,15 +1003,88 @@ internal class KissaMusicCoordinator(
                 )
             }
 
-            repository.readTechnicalTelemetry(track)?.let { tech ->
-                if (playback.value.currentTrack?.id != track.id) return@launch
-                controller.updateCurrentTrackCodec(tech)
-                val parsedSr = Regex("""(\d+(?:\.\d+)?)\s*KHZ""", RegexOption.IGNORE_CASE)
-                    .find(tech)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { (it * 1000).toInt() }
-                val parsedBits = Regex("""(\d+)-BIT""", RegexOption.IGNORE_CASE)
-                    .find(tech)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                val shortCodec = tech.substringBefore(" ·").trim().takeIf { it.isNotBlank() }
-                acousticsEngine.updateActiveAudioTelemetry(parsedSr, parsedBits, shortCodec)
+            if (track.sourceType == SourceType.ARCHIVE_ORG) {
+                val cachedSpec = FlacHeaderProber.getCached(track.mediaUri)
+                if (cachedSpec != null) {
+                    val spec = ResolvedTrackAudioSpec(
+                        trackId = track.id,
+                        mediaUri = track.mediaUri,
+                        sampleRateHz = cachedSpec.sampleRateHz,
+                        bitDepth = cachedSpec.bitDepth,
+                        codecLabel = cachedSpec.formatCodecLabel(),
+                        formatShort = cachedSpec.formatBitAndRateBadge()
+                    )
+                    controller.updateCurrentTrackAudioSpec(
+                        trackId = track.id,
+                        sampleRateHz = spec.sampleRateHz,
+                        bitDepth = spec.bitDepth,
+                        codecLabel = spec.codecLabel,
+                        formatShort = spec.formatShort
+                    )
+                    acousticsEngine.updateActiveAudioTelemetry(
+                        sampleRateHz = spec.sampleRateHz,
+                        bitDepthBits = spec.bitDepth,
+                        codecLabel = "FLAC",
+                        trackId = track.id
+                    )
+                    onTrackAudioSpecResolved(spec)
+                } else {
+                    val fallbackBits = track.bitDepth
+                    acousticsEngine.updateActiveAudioTelemetry(
+                        sampleRateHz = track.sampleRateHz,
+                        bitDepthBits = fallbackBits,
+                        codecLabel = track.codecLabel,
+                        trackId = track.id
+                    )
+                    // Give ExoPlayer fmt.initializationData STREAMINFO first crack (zero extra HTTP);
+                    // lazily probe only if sampleRateHz/bitDepth is still unresolved.
+                    launch {
+                        delay(850L)
+                        val cur = playback.value.currentTrack ?: return@launch
+                        if (cur.id != track.id) return@launch
+                        if (cur.sampleRateHz != null && cur.bitDepth != null) return@launch
+                        val enriched = repository.archiveOrgProvider.probeAndAttachFlacSpec(track)
+                        if (playback.value.currentTrack?.id != track.id) return@launch
+                        if (enriched.sampleRateHz != null || enriched.bitDepth != null) {
+                            val spec = ResolvedTrackAudioSpec(
+                                trackId = enriched.id,
+                                mediaUri = enriched.mediaUri,
+                                sampleRateHz = enriched.sampleRateHz,
+                                bitDepth = enriched.bitDepth,
+                                codecLabel = enriched.codecLabel,
+                                formatShort = enriched.formatShort
+                            )
+                            controller.updateCurrentTrackAudioSpec(
+                                trackId = enriched.id,
+                                sampleRateHz = spec.sampleRateHz,
+                                bitDepth = spec.bitDepth,
+                                codecLabel = spec.codecLabel,
+                                formatShort = spec.formatShort
+                            )
+                            acousticsEngine.updateActiveAudioTelemetry(
+                                sampleRateHz = spec.sampleRateHz,
+                                bitDepthBits = spec.bitDepth,
+                                codecLabel = "FLAC",
+                                trackId = enriched.id
+                            )
+                            onTrackAudioSpecResolved(spec)
+                        }
+                    }
+                }
+            } else {
+                repository.readTechnicalTelemetry(track)?.let { tech ->
+                    if (playback.value.currentTrack?.id != track.id) return@launch
+                    val cur = playback.value.currentTrack
+                    if (cur?.sampleRateHz == null || cur.bitDepth == null) {
+                        controller.updateCurrentTrackCodec(tech)
+                    }
+                    val parsedSr = Regex("""(\d+(?:\.\d+)?)\s*KHZ""", RegexOption.IGNORE_CASE)
+                        .find(tech)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { (it * 1000).toInt() }
+                    val parsedBits = Regex("""(\d+)-BIT""", RegexOption.IGNORE_CASE)
+                        .find(tech)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    val shortCodec = tech.substringBefore(" ·").trim().takeIf { it.isNotBlank() }
+                    acousticsEngine.updateActiveAudioTelemetry(parsedSr, parsedBits, shortCodec, trackId = track.id)
+                }
             }
 
             val loadedLyrics = lyricsRepository.getLyricsResultForTrack(track)
@@ -1022,6 +1098,63 @@ internal class KissaMusicCoordinator(
                 )
             }
         }
+    }
+
+    fun onTrackAudioSpecResolved(spec: ResolvedTrackAudioSpec) {
+        uiState.update { state ->
+            val updatedCrates = state.crates.map { crate ->
+                val patched = crate.tracks.applyResolvedSpec(spec)
+                if (patched === crate.tracks) crate else crate.copy(tracks = patched)
+            }
+            val updatedHiResShelf = state.hotCatalog.musicHiRes.let { shelf ->
+                val patchedItems = shelf.items.map { ranked ->
+                    val patched = listOf(ranked.item).applyResolvedSpec(spec).first()
+                    if (patched === ranked.item) ranked else ranked.copy(item = patched)
+                }
+                if (patchedItems == shelf.items) shelf else shelf.copy(items = patchedItems)
+            }
+            state.copy(
+                crates = updatedCrates,
+                allTracks = state.allTracks.applyResolvedSpec(spec),
+                featuredHiResTracks = state.featuredHiResTracks.applyResolvedSpec(spec),
+                archiveOrgResults = state.archiveOrgResults.applyResolvedSpec(spec),
+                hotCatalog = if (updatedHiResShelf === state.hotCatalog.musicHiRes) {
+                    state.hotCatalog
+                } else {
+                    state.hotCatalog.copy(musicHiRes = updatedHiResShelf)
+                }
+            )
+        }
+    }
+
+    private fun List<Track>.applyResolvedSpec(spec: ResolvedTrackAudioSpec): List<Track> {
+        var changed = false
+        val mapped = map { t ->
+            val matches = (spec.trackId != null && t.id == spec.trackId) ||
+                (spec.mediaUri.isNotBlank() && t.mediaUri == spec.mediaUri)
+            if (!matches) {
+                t
+            } else {
+                val nextSr = spec.sampleRateHz ?: t.sampleRateHz
+                val nextBits = spec.bitDepth ?: t.bitDepth
+                val nextCodec = spec.codecLabel.takeIf { it.isNotBlank() } ?: t.codecLabel
+                val nextShort = spec.formatShort.takeIf { it.isNotBlank() } ?: t.formatShort
+                if (nextSr == t.sampleRateHz && nextBits == t.bitDepth &&
+                    nextCodec == t.codecLabel && nextShort == t.formatShort
+                ) {
+                    t
+                } else {
+                    changed = true
+                    t.copy(
+                        sampleRateHz = nextSr,
+                        bitDepth = nextBits,
+                        codecLabel = nextCodec,
+                        formatShort = nextShort
+                    )
+                }
+            }
+        }
+        return if (changed) mapped else this
     }
 
     fun logTrackPlayIfNeeded(track: Track) {

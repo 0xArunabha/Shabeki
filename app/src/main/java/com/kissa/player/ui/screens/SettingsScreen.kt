@@ -82,12 +82,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kissa.player.BuildConfig
 import com.kissa.player.data.model.AcousticsState
+import com.kissa.player.data.model.AudioGearProfile
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.CacheSummary
 import com.kissa.player.data.model.CachedTrackInfo
+import com.kissa.player.data.model.CrossfeedConfig
 import com.kissa.player.data.model.DailyReadingStat
+import com.kissa.player.data.model.EightDRotationConfig
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.ListeningLogEntry
+import com.kissa.player.data.model.MonoBassConfig
 import com.kissa.player.data.model.MonthlyLedgerSummary
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
@@ -96,13 +101,18 @@ import com.kissa.player.data.model.ReplayGainMode
 import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.SleepTimerOption
+import com.kissa.player.data.model.Stage3DPreset
+import com.kissa.player.data.model.Stage3DWallMaterial
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.model.TapeWarmthConfig
+import com.kissa.player.data.model.VoiceClarityConfig
 import com.kissa.player.data.source.AppUpdatePhase
 import com.kissa.player.data.source.AppUpdateUiState
 import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReportSummary
 import com.kissa.player.data.source.MonthlyLedgerEngine
 import com.kissa.player.ui.components.KissaLedgerDivider
+import com.kissa.player.ui.components.ListenerPassCard
 import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.reader.summarizeDailyReading
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -207,7 +217,32 @@ fun SettingsScreen(
     onEditInterests: () -> Unit = {},
     appUpdate: AppUpdateUiState = AppUpdateUiState(),
     onCheckForUpdates: () -> Unit = {},
-    onOpenUpdateSheet: () -> Unit = {}
+    onOpenUpdateSheet: () -> Unit = {},
+    listenerProfile: ListenerProfile = ListenerProfile(),
+    audioGearProfiles: List<AudioGearProfile> = emptyList(),
+    isAudioPlaying: Boolean = false,
+    isVoiceClarityAutoActive: Boolean = false,
+    onOpenListenerPassEditor: () -> Unit = {},
+    onToggleGuestMode: (Boolean) -> Unit = {},
+    onSaveGearProfile: (String, String?, Boolean, String?) -> Unit = { _, _, _, _ -> },
+    onApplyGearProfile: (AudioGearProfile) -> Unit = {},
+    onToggleGearAutoApply: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteGearProfile: (String) -> Unit = {},
+    onLaunchAutoEqPicker: () -> Unit = {},
+    onClearAutoEq: () -> Unit = {},
+    sampleEqResponseDb: ((FloatArray) -> FloatArray)? = null,
+    onSetCrossfeed: (CrossfeedConfig) -> Unit = {},
+    onSetVoiceClarity: (VoiceClarityConfig) -> Unit = {},
+    onSetStage3DEnabled: (Boolean) -> Unit = {},
+    onSelectStage3DPreset: (Stage3DPreset) -> Unit = {},
+    onSelectStage3DWallMaterial: (Stage3DWallMaterial) -> Unit = {},
+    onUpdateStage3DParams: (
+        Float?, Float?, Float?, Float?, Float?, Float?, Stage3DWallMaterial?, Boolean?
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSetMonoBass: (MonoBassConfig) -> Unit = {},
+    onSetTapeWarmth: (TapeWarmthConfig) -> Unit = {},
+    onSetEightD: (EightDRotationConfig) -> Unit = {},
+    onSetLoudnessBoostDb: (Float) -> Unit = {}
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -313,6 +348,10 @@ fun SettingsScreen(
                     streamCacheLimitMb = streamCacheLimitMb,
                     tasteCount = tasteCount,
                     appUpdate = appUpdate,
+                    listenerProfile = listenerProfile,
+                    audioGearProfiles = audioGearProfiles,
+                    onOpenListenerPassEditor = onOpenListenerPassEditor,
+                    onToggleGuestMode = onToggleGuestMode,
                     onSelectSection = onSelectSection,
                     onSelectSurfaceMode = onSelectSurfaceMode,
                     onSetSleepTimer = onSetSleepTimer,
@@ -334,7 +373,27 @@ fun SettingsScreen(
                     onCrossfadeChange = onCrossfadeChange,
                     onToggleUsbBitPerfect = onToggleUsbBitPerfect,
                     onSelectReplayGainMode = onSelectReplayGainMode,
-                    onVinylCrackleChange = onVinylCrackleChange
+                    onVinylCrackleChange = onVinylCrackleChange,
+                    isAudioPlaying = isAudioPlaying,
+                    isVoiceClarityAutoActive = isVoiceClarityAutoActive,
+                    gearProfiles = audioGearProfiles,
+                    onSaveGearProfile = onSaveGearProfile,
+                    onApplyGearProfile = onApplyGearProfile,
+                    onToggleGearAutoApply = onToggleGearAutoApply,
+                    onDeleteGearProfile = onDeleteGearProfile,
+                    onLaunchAutoEqPicker = onLaunchAutoEqPicker,
+                    onClearAutoEq = onClearAutoEq,
+                    sampleEqResponseDb = sampleEqResponseDb,
+                    onSetCrossfeed = onSetCrossfeed,
+                    onSetVoiceClarity = onSetVoiceClarity,
+                    onSetStage3DEnabled = onSetStage3DEnabled,
+                    onSelectStage3DPreset = onSelectStage3DPreset,
+                    onSelectStage3DWallMaterial = onSelectStage3DWallMaterial,
+                    onUpdateStage3DParams = onUpdateStage3DParams,
+                    onSetMonoBass = onSetMonoBass,
+                    onSetTapeWarmth = onSetTapeWarmth,
+                    onSetEightD = onSetEightD,
+                    onSetLoudnessBoostDb = onSetLoudnessBoostDb
                 )
 
                 SettingsSection.READER -> SettingsReaderBody(
@@ -456,6 +515,10 @@ private fun SettingsOverviewBody(
     streamCacheLimitMb: Int,
     tasteCount: Int,
     appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    listenerProfile: ListenerProfile = ListenerProfile(),
+    audioGearProfiles: List<AudioGearProfile> = emptyList(),
+    onOpenListenerPassEditor: () -> Unit = {},
+    onToggleGuestMode: (Boolean) -> Unit = {},
     onSelectSection: (SettingsSection) -> Unit,
     onSelectSurfaceMode: (SurfaceMode) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit,
@@ -468,12 +531,31 @@ private fun SettingsOverviewBody(
         ((cacheSummary.usedBytes + cachedBooksBytes + streamCacheUsedBytes) / (1024f * 1024f))
     }
     val totalListenMin = remember(logs) { logs.sumOf { it.durationPlayedMs } / 60_000L }
+    val activeGearName = remember(audioGearProfiles, acoustics.activeGearProfileId, acoustics.outputDeviceName) {
+        audioGearProfiles.firstOrNull { it.id == acoustics.activeGearProfileId }?.name
+            ?: acoustics.outputDeviceName
+    }
+    val passListenSummary = remember(totalListenMin, logs.size, savedBookCount) {
+        val hrs = String.format(java.util.Locale.US, "%.1f", totalListenMin / 60f)
+        "$hrs HRS · ${logs.size} PLAYS · $savedBookCount BOOKS"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            ListenerPassCard(
+                profile = listenerProfile,
+                activeGearName = activeGearName,
+                outputDeviceType = acoustics.outputDeviceType,
+                listeningSummary = passListenSummary,
+                onEditPass = onOpenListenerPassEditor,
+                onToggleGuestMode = onToggleGuestMode
+            )
+        }
+
         item {
             Text(
                 text = "Choose how Shabeki looks, sounds, reads & stores files.",
@@ -567,11 +649,25 @@ private fun SettingsOverviewBody(
         // Group 2: Audio & Reading
         item {
             SettingsGroupSection(label = "AUDIO & READING") {
+                val soundSubtitle = buildList {
+                    add(acoustics.autoEqName?.let { "AutoEQ: $it" } ?: acoustics.presetName)
+                    if (acoustics.stage3D.isActive && !acoustics.usbBitPerfectActive) {
+                        add("3D ${acoustics.stage3D.preset.label}")
+                    }
+                    add(if (acoustics.eqEnabled && !acoustics.usbBitPerfectActive) "EQ on" else "EQ off")
+                }.joinToString(" · ")
+                val soundBadge = when {
+                    acoustics.usbBitPerfectActive -> "DIRECT USB"
+                    acoustics.stage3D.isActive -> "3D STAGE"
+                    acoustics.autoEqName != null -> "AUTOEQ"
+                    acoustics.eqEnabled -> "ON"
+                    else -> "OFF"
+                }
                 SettingsHubRow(
                     title = "Sound & Equaliser",
-                    subtitle = "${acoustics.presetName} · ${if (acoustics.eqEnabled) "EQ on" else "EQ off"}",
+                    subtitle = soundSubtitle,
                     icon = Icons.Outlined.GraphicEq,
-                    badge = if (acoustics.usbBitPerfectActive) "DIRECT USB" else if (acoustics.eqEnabled) "ON" else "OFF",
+                    badge = soundBadge,
                     onClick = { onSelectSection(SettingsSection.ACOUSTICS) }
                 )
                 KissaLedgerDivider()

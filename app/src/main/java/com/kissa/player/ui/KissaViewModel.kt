@@ -12,6 +12,7 @@ import com.kissa.player.data.db.BookBookmarkEntity
 import com.kissa.player.data.db.BookHighlightEntity
 import com.kissa.player.data.model.AcousticsState
 import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.AudioGearProfile
 import com.kissa.player.data.model.BookEdition
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookLanguageFilter
@@ -20,12 +21,18 @@ import com.kissa.player.data.model.BookProgress
 import com.kissa.player.data.model.CrateFilter
 import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
+import com.kissa.player.data.model.CrossfeedConfig
 import com.kissa.player.data.model.DailyReadingStat
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.data.model.EightDRotationConfig
 import com.kissa.player.data.model.LastSessionMode
+import com.kissa.player.data.model.LibraryLayoutMode
+import com.kissa.player.data.model.LibraryQuickHub
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.ListeningLogEntry
 import com.kissa.player.data.model.MainDestination
+import com.kissa.player.data.model.MonoBassConfig
 import com.kissa.player.data.model.MonthlyLedgerSummary
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.PlaybackSnapshot
@@ -40,10 +47,15 @@ import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.Stage3DConfig
+import com.kissa.player.data.model.Stage3DPreset
+import com.kissa.player.data.model.Stage3DWallMaterial
 import com.kissa.player.data.model.SurfaceMode
+import com.kissa.player.data.model.TapeWarmthConfig
 import com.kissa.player.data.model.TopChartPlaylist
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.model.TrackResumeState
+import com.kissa.player.data.model.VoiceClarityConfig
 import com.kissa.player.data.model.KissaPlaylist
 import com.kissa.player.data.source.CacheLimitPolicy
 import com.kissa.player.data.source.CrashReporter
@@ -92,6 +104,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     private val readAloudEngine = container.readAloudEngine
     private val hotChartsProvider = container.hotChartsProvider
     private val appUpdateManager = container.appUpdateManager
+    private val playlistMigrationEngine = container.playlistMigrationEngine
 
     private val _uiState = MutableStateFlow(KissaUiState())
     val uiState: StateFlow<KissaUiState> = _uiState.asStateFlow()
@@ -224,6 +237,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val settingsCoordinator = KissaSettingsCoordinator(
+        appContext = application,
         scope = viewModelScope,
         uiState = _uiState,
         repository = repository,
@@ -247,6 +261,13 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         savedBooks = savedBooks,
         bookProgressMap = bookProgressMap,
         musicCoordinator = musicCoordinator
+    )
+
+    private val migrationCoordinator = KissaPlaylistMigrationCoordinator(
+        scope = viewModelScope,
+        uiState = _uiState,
+        repository = repository,
+        migrationEngine = playlistMigrationEngine
     )
 
     init {
@@ -367,6 +388,18 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            repository.libraryLayoutModeFlow.collect { mode ->
+                _uiState.update { it.copy(libraryLayoutMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.importBatchesFlow.collect { batches ->
+                _uiState.update { it.copy(importBatches = batches) }
+            }
+        }
+
+        viewModelScope.launch {
             ytmCacheManager.cachedVideoIdsFlow.collect { cached ->
                 _uiState.update { it.copy(cachedVideoIds = cached) }
             }
@@ -398,15 +431,60 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            repository.usbBitPerfectFlow.collect { enabled ->
-                acousticsEngine.setUsbBitPerfectEnabled(enabled)
+            repository.usbBitPerfectFlow.distinctUntilChanged().collect { enabled ->
+                if (acousticsEngine.state.value.usbBitPerfectRequested != enabled) {
+                    acousticsEngine.setUsbBitPerfectEnabled(enabled)
+                }
             }
         }
 
         viewModelScope.launch {
-            repository.replayGainModeFlow.collect { mode ->
-                acousticsEngine.setReplayGainMode(mode)
+            repository.listenerProfileFlow.collect { profile ->
+                _uiState.update { it.copy(listenerProfile = profile) }
             }
+        }
+
+        viewModelScope.launch {
+            repository.audioGearProfilesFlow.collect { profiles ->
+                _uiState.update { it.copy(audioGearProfiles = profiles) }
+            }
+        }
+
+        viewModelScope.launch {
+            acousticsEngine.isVoiceClarityAutoActive.collect { autoActive ->
+                _uiState.update { it.copy(isVoiceClarityAutoActive = autoActive) }
+            }
+        }
+
+        viewModelScope.launch {
+            acousticsEngine.resolvedTrackSpecs.collect { spec ->
+                musicCoordinator.onTrackAudioSpecResolved(spec)
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            combine(
+                _uiState.map { it.isSettingsOpen && it.settingsSection == SettingsSection.ACOUSTICS }
+                    .distinctUntilChanged(),
+                playback.map { it.isPlaying }.distinctUntilChanged()
+            ) { acousticsVisible, isPlaying -> acousticsVisible && isPlaying }
+                .distinctUntilChanged()
+                .flatMapLatest { active ->
+                    if (!active) {
+                        acousticsEngine.pollLiveTelemetry(false)
+                        flowOf(Unit)
+                    } else {
+                        kotlinx.coroutines.flow.flow {
+                            while (true) {
+                                acousticsEngine.pollLiveTelemetry(true)
+                                emit(Unit)
+                                delay(45L)
+                            }
+                        }
+                    }
+                }
+                .collect {}
         }
 
         viewModelScope.launch {
@@ -729,12 +807,31 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
     fun setSurfaceMode(mode: SurfaceMode) = settingsCoordinator.setSurfaceMode(mode)
 
     fun setCrateFilter(filter: CrateFilter) {
-        _uiState.update { it.copy(crateFilter = filter) }
+        _uiState.update {
+            it.copy(
+                crateFilter = filter,
+                libraryQuickHub = when (filter) {
+                    CrateFilter.FAVORITES -> if (it.crateViewMode != CrateViewMode.PLAYLISTS) LibraryQuickHub.FAVORITES else LibraryQuickHub.NONE
+                    CrateFilter.PLAYLISTS -> if (it.libraryQuickHub == LibraryQuickHub.IMPORTED) LibraryQuickHub.IMPORTED else LibraryQuickHub.NONE
+                    else -> LibraryQuickHub.NONE
+                }
+            )
+        }
     }
 
     fun setCrateViewMode(mode: CrateViewMode) {
-        _uiState.update { it.copy(crateViewMode = mode) }
+        _uiState.update {
+            it.copy(
+                crateViewMode = mode,
+                libraryQuickHub = if (mode != CrateViewMode.PLAYLISTS && it.libraryQuickHub == LibraryQuickHub.IMPORTED) {
+                    LibraryQuickHub.NONE
+                } else it.libraryQuickHub
+            )
+        }
     }
+
+    fun setLibraryLayoutMode(mode: LibraryLayoutMode) = migrationCoordinator.setLibraryLayoutMode(mode)
+    fun selectLibraryQuickHub(hub: LibraryQuickHub) = migrationCoordinator.selectQuickHub(hub)
 
     fun setCrateSort(sort: CrateSort) {
         _uiState.update { it.copy(crateSort = sort) }
@@ -952,6 +1049,36 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportPlaylistCsv(context: Context, playlist: KissaPlaylist) {
+        viewModelScope.launch {
+            PlaylistShareCodec.buildExportCsvIntentAsync(context, playlist)
+                .onSuccess { intent ->
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { showStatusMessage("No app available to export CSV") }
+                }
+                .onFailure { err ->
+                    showStatusMessage("Export failed: ${err.message ?: "error"}")
+                }
+        }
+    }
+
+    fun openImportPlaylistSheet() = migrationCoordinator.openImportSheet()
+    fun closeImportPlaylistSheet() = migrationCoordinator.closeImportSheet()
+    fun resetImportPlaylistState() = migrationCoordinator.resetImportState()
+    fun updateImportPlaylistName(name: String) = migrationCoordinator.updateEditableName(name)
+    fun readPlaylistLinkForImport(url: String) = migrationCoordinator.readLink(url)
+    fun readPlaylistFileForImport(rawText: String, fileName: String) = migrationCoordinator.readFile(rawText, fileName)
+    fun readPlainTextForImport(rawText: String, playlistName: String) = migrationCoordinator.readPlainText(rawText, playlistName)
+    fun confirmPlaylistMigration() = migrationCoordinator.confirmAndStartMigration()
+    fun cancelPlaylistMigration() = migrationCoordinator.cancelMigration()
+    fun resyncImportedPlaylist(playlist: KissaPlaylist) = migrationCoordinator.resyncPlaylist(playlist)
+    fun resyncAllImportedPlaylists() = migrationCoordinator.resyncAllImportedPlaylists()
+    fun openManageImports() = migrationCoordinator.openManageImports()
+    fun closeManageImports() = migrationCoordinator.closeManageImports()
+    fun undoLastImport() = migrationCoordinator.undoLastImport()
+    fun deleteImportsByPlatform(platform: String, label: String) = migrationCoordinator.deleteImportsByPlatform(platform, label)
+    fun deleteAllImports() = migrationCoordinator.deleteAllImports()
+
     fun importPlaylistJson(rawJson: String) {
         viewModelScope.launch {
             val localTracks = _uiState.value.allTracks
@@ -987,11 +1114,68 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showWelcomeOnboarding = true) }
     }
     fun setUsbBitPerfectEnabled(enabled: Boolean) = settingsCoordinator.setUsbBitPerfectEnabled(enabled)
-    fun setBandLevel(index: Int, mb: Int) = acousticsEngine.setBandLevel(index, mb)
-    fun applyEqPreset(name: String) = acousticsEngine.applyPreset(name)
-    fun setBassBoost(strength: Int) = acousticsEngine.setBassBoost(strength)
-    fun setSpeedAndPitch(speed: Float, pitch: Float) = controller.setPlaybackSpeedAndPitch(speed, pitch)
+    fun setBandLevel(index: Int, mb: Int) = settingsCoordinator.setBandLevel(index, mb)
+    fun applyEqPreset(name: String) = settingsCoordinator.applyEqPreset(name)
+    fun setBassBoost(strength: Int) = settingsCoordinator.setBassBoost(strength)
+    fun setSpeedAndPitch(speed: Float, pitch: Float) = settingsCoordinator.setSpeedAndPitch(speed, pitch)
     fun refreshAudioDevices() = acousticsEngine.refreshOutputDevice()
+
+    // ── Listener Pass, Gear Profiles & Pure-Kotlin DSP Controls ──
+
+    fun saveListenerProfile(
+        profile: ListenerProfile,
+        pickedAvatarUri: Uri? = null,
+        removeAvatar: Boolean = false
+    ) = settingsCoordinator.saveListenerProfile(profile, pickedAvatarUri, removeAvatar)
+
+    fun updateListenerAvatar(uri: Uri?) = settingsCoordinator.updateListenerAvatar(uri)
+    fun setGuestModePauseHistory(paused: Boolean) = settingsCoordinator.setGuestModePauseHistory(paused)
+
+    fun saveAudioGearProfile(
+        name: String,
+        outputDeviceType: String? = acoustics.value.outputDeviceType,
+        autoApplyOnConnect: Boolean = true,
+        existingId: String? = null
+    ) = settingsCoordinator.saveAudioGearProfile(name, outputDeviceType, autoApplyOnConnect, existingId)
+
+    fun applyAudioGearProfile(profile: AudioGearProfile) = settingsCoordinator.applyAudioGearProfile(profile)
+    fun toggleAudioGearAutoApply(profileId: String, autoApply: Boolean) =
+        settingsCoordinator.toggleAudioGearAutoApply(profileId, autoApply)
+    fun deleteAudioGearProfile(profileId: String) = settingsCoordinator.deleteAudioGearProfile(profileId)
+
+    fun importAutoEqText(rawText: String, fileName: String? = null) =
+        settingsCoordinator.importAutoEqText(rawText, fileName)
+    fun clearAutoEq() = settingsCoordinator.clearAutoEq()
+
+    fun setCrossfeed(config: CrossfeedConfig) = settingsCoordinator.setCrossfeed(config)
+    fun setVoiceClarity(config: VoiceClarityConfig) = settingsCoordinator.setVoiceClarity(config)
+    fun setStage3DConfig(config: Stage3DConfig) = settingsCoordinator.setStage3DConfig(config, immediate = false)
+    fun setStage3DEnabled(enabled: Boolean) = settingsCoordinator.setStage3DEnabled(enabled)
+    fun selectStage3DPreset(preset: Stage3DPreset) = settingsCoordinator.selectStage3DPreset(preset)
+    fun setStage3DWallMaterial(material: Stage3DWallMaterial) = settingsCoordinator.setStage3DWallMaterial(material)
+    fun updateStage3DParams(
+        azimuthDeg: Float? = null,
+        elevationDeg: Float? = null,
+        width: Float? = null,
+        depth: Float? = null,
+        roomSize: Float? = null,
+        roomAmount: Float? = null,
+        wallMaterial: Stage3DWallMaterial? = null,
+        speakerSafe: Boolean? = null
+    ) = settingsCoordinator.updateStage3DParams(
+        azimuthDeg = azimuthDeg,
+        elevationDeg = elevationDeg,
+        width = width,
+        depth = depth,
+        roomSize = roomSize,
+        roomAmount = roomAmount,
+        wallMaterial = wallMaterial,
+        speakerSafe = speakerSafe
+    )
+    fun setMonoBass(config: MonoBassConfig) = settingsCoordinator.setMonoBass(config)
+    fun setTapeWarmth(config: TapeWarmthConfig) = settingsCoordinator.setTapeWarmth(config)
+    fun setEightD(config: EightDRotationConfig) = settingsCoordinator.setEightD(config)
+    fun setLoudnessBoostDb(db: Float) = settingsCoordinator.setLoudnessBoostDb(db)
     fun updateLogNote(entryId: Long, note: String) = musicCoordinator.updateLogNote(entryId, note)
     fun toggleFavorite(trackId: String) = musicCoordinator.toggleFavorite(trackId)
 

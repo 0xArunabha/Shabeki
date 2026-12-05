@@ -2,6 +2,7 @@ package com.kissa.player.ui
 
 import androidx.compose.ui.graphics.Color
 import com.kissa.player.data.model.AlbumCrate
+import com.kissa.player.data.model.AudioGearProfile
 import com.kissa.player.data.model.BookChapter
 import com.kissa.player.data.model.BookItem
 import com.kissa.player.data.model.BookLanguageFilter
@@ -12,18 +13,23 @@ import com.kissa.player.data.model.CrateSort
 import com.kissa.player.data.model.CrateViewMode
 import com.kissa.player.data.model.DostoyCatalogFilter
 import com.kissa.player.data.model.DostoyDestination
+import com.kissa.player.data.model.HotCatalogState
+import com.kissa.player.data.model.ImportBatchRecord
 import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.LibraryLayoutMode
+import com.kissa.player.data.model.LibraryQuickHub
+import com.kissa.player.data.model.ListenerProfile
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.MainDestination
 import com.kissa.player.data.model.NavidromeConfig
 import com.kissa.player.data.model.OpdsFeedConfig
 import com.kissa.player.data.model.PlatterDeckMode
+import com.kissa.player.data.model.PlaylistMigrationUiState
 import com.kissa.player.data.model.ScrobbleConfig
 import com.kissa.player.data.model.SearchCatalogSource
 import com.kissa.player.data.model.SettingsSection
 import com.kissa.player.data.model.ShabekiRoom
 import com.kissa.player.data.model.Track
-import com.kissa.player.data.model.HotCatalogState
 import com.kissa.player.data.model.SearchScope
 import com.kissa.player.data.model.SkipSignal
 import com.kissa.player.data.model.TastePreferences
@@ -152,5 +158,14 @@ data class KissaUiState(
     val notRecommendedIds: Set<String> = emptySet(),
     val skipSignals: List<SkipSignal> = emptyList(),
     val undoNotRecommendedTrackId: String? = null,
-    val appUpdate: AppUpdateUiState = AppUpdateUiState()
+    val libraryLayoutMode: LibraryLayoutMode = LibraryLayoutMode.LIST,
+    val libraryQuickHub: LibraryQuickHub = LibraryQuickHub.NONE,
+    val importBatches: List<ImportBatchRecord> = emptyList(),
+    val isManageImportsOpen: Boolean = false,
+    val resyncingPlaylistId: String? = null,
+    val playlistMigration: PlaylistMigrationUiState = PlaylistMigrationUiState(),
+    val appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    val listenerProfile: ListenerProfile = ListenerProfile(),
+    val audioGearProfiles: List<AudioGearProfile> = emptyList(),
+    val isVoiceClarityAutoActive: Boolean = false
 )

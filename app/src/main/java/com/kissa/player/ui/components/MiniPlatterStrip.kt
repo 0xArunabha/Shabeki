@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.HorizontalDivider
@@ -71,7 +69,8 @@ fun MiniPlatterStrip(
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isBuffering: Boolean = false
 ) {
     if (track == null) return
     val colors = LocalKissaColors.current
@@ -278,26 +277,23 @@ fun MiniPlatterStrip(
                     modifier = Modifier
                         .size(40.dp)
                         .kissaTactilePress(pressedScale = 0.92f, enableHaptic = true)
+                        .kissaBufferingAura(
+                            isBuffering = isBuffering,
+                            color = colors.primary,
+                            cornerRadius = 20.dp
+                        )
                         .clip(CircleShape)
                         .background(colors.primary)
                         .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
-                    AnimatedContent(
-                        targetState = isPlaying,
-                        transitionSpec = {
-                            (scaleIn(initialScale = 0.72f, animationSpec = tween(150)) + fadeIn(tween(150))) togetherWith
-                                (scaleOut(targetScale = 0.72f, animationSpec = tween(100)) + fadeOut(tween(100)))
-                        },
-                        label = "miniPlayMorph"
-                    ) { playing ->
-                        Icon(
-                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playing) "Pause" else "Play",
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                    KissaPlayPauseIcon(
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        tint = colors.onPrimary,
+                        size = 21.dp,
+                        labelPrefix = "miniPlayMorph"
+                    )
                 }
 
                 Box(

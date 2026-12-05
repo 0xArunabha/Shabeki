@@ -45,8 +45,6 @@ import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -85,8 +83,10 @@ import com.kissa.player.data.model.SleepTimerOption
 import com.kissa.player.data.model.SourceType
 import com.kissa.player.ui.components.AnimatedEqualizerBars
 import com.kissa.player.ui.components.AnimatedHeartIcon
+import com.kissa.player.ui.components.KissaPlayPauseIcon
 import com.kissa.player.ui.components.RulerSeekbar
 import com.kissa.player.ui.components.TurntableDeck
+import com.kissa.player.ui.components.kissaBufferingAura
 import com.kissa.player.ui.components.kissaTactilePress
 import com.kissa.player.ui.components.paperGrainBackground
 import com.kissa.player.ui.theme.LocalKissaColors
@@ -598,7 +598,11 @@ fun PlatterScreen(
 
         // 5-Control Precision Transport Console: Shuffle · Previous · Play/Pause · Next · Repeat
         val playButtonCorner by animateDpAsState(
-            targetValue = if (playback.isPlaying) 16.dp else 26.dp,
+            targetValue = when {
+                playback.isPlaying -> 16.dp
+                playback.isBuffering -> 21.dp
+                else -> 26.dp
+            },
             animationSpec = spring(
                 dampingRatio = 0.78f,
                 stiffness = 420f
@@ -691,12 +695,21 @@ fun PlatterScreen(
                     .width(74.dp)
                     .height(54.dp)
                     .kissaTactilePress(pressedScale = 0.92f)
+                    .kissaBufferingAura(
+                        isBuffering = playback.isBuffering,
+                        color = colors.primary,
+                        cornerRadius = playButtonCorner
+                    )
                     .shadow(4.dp, RoundedCornerShape(playButtonCorner))
                     .clip(RoundedCornerShape(playButtonCorner))
                     .background(colors.primary)
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = if (playback.isPlaying) "Pause" else "Play",
+                        onClickLabel = when {
+                            playback.isPlaying -> "Pause"
+                            playback.isBuffering -> "Pause buffering"
+                            else -> "Play"
+                        },
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTogglePlayPause()
@@ -704,21 +717,13 @@ fun PlatterScreen(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(
-                    targetState = playback.isPlaying,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.72f, animationSpec = tween(160)) + fadeIn(tween(160))) togetherWith
-                            (scaleOut(targetScale = 0.72f, animationSpec = tween(110)) + fadeOut(tween(110)))
-                    },
-                    label = "platterPlayPauseMorph"
-                ) { playing ->
-                    Icon(
-                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playing) "Pause" else "Play",
-                        tint = colors.onPrimary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                KissaPlayPauseIcon(
+                    isPlaying = playback.isPlaying,
+                    isBuffering = playback.isBuffering,
+                    tint = colors.onPrimary,
+                    size = 28.dp,
+                    labelPrefix = "platterPlayPauseMorph"
+                )
             }
 
             Box(

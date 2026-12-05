@@ -88,8 +88,22 @@ data class KissaPlaylist(
     val name: String,
     val note: String = "",
     val tracks: List<Track> = emptyList(),
-    val updatedAtMs: Long = 0L
-)
+    val updatedAtMs: Long = 0L,
+    val sourcePlatform: String = "",
+    val sourceUrl: String = "",
+    val importBatchId: String = "",
+    val lastSyncedAtMs: Long = 0L
+) {
+    val isImported: Boolean
+        get() = sourcePlatform.isNotBlank()
+
+    val canResync: Boolean
+        get() = sourceUrl.startsWith("http://", ignoreCase = true) ||
+            sourceUrl.startsWith("https://", ignoreCase = true)
+
+    val totalDurationMs: Long
+        get() = tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+}
 
 @Immutable
 data class CacheSummary(
@@ -136,7 +150,9 @@ data class Track(
     val localFilePath: String? = null,
     val isLiveStream: Boolean = false,
     val streamChannelId: String? = null,
-    val replayGain: ReplayGainInfo? = null
+    val replayGain: ReplayGainInfo? = null,
+    val sampleRateHz: Int? = null,
+    val bitDepth: Int? = null
 ) {
     val offlineCacheKey: String?
         get() = when {
@@ -225,10 +241,243 @@ data class ListeningLogEntry(
     val note: String = ""
 )
 
+enum class ListenerPassTheme(val label: String) {
+    ESPRESSO("Espresso"),
+    OXBLOOD("Oxblood"),
+    SLATE("Kiln Slate"),
+    MOSS("Moss")
+}
+
+@Immutable
+data class ListenerProfile(
+    val displayName: String = "Studio Member",
+    val handle: String = "",
+    val tagline: String = "",
+    val signatureGear: String = "",
+    val avatarUri: String? = null,
+    val passSerial: String = "SHB-042",
+    val passTheme: ListenerPassTheme = ListenerPassTheme.ESPRESSO,
+    val guestModePauseHistory: Boolean = false,
+    val memberSinceMs: Long = 0L,
+    val updatedAtMs: Long = 0L
+)
+
+enum class EqFilterType(val code: String) {
+    PK("PK"),
+    LS("LS"),
+    HS("HS"),
+    LP("LP"),
+    HP("HP")
+}
+
+@Immutable
+data class ParametricEqBand(
+    val frequencyHz: Float,
+    val gainDb: Float = 0f,
+    val q: Float = 1.41f,
+    val filterType: EqFilterType = EqFilterType.PK,
+    val enabled: Boolean = true
+)
+
+@Immutable
+data class ParametricEqConfig(
+    val preampDb: Float = 0f,
+    val bands: List<ParametricEqBand> = emptyList()
+)
+
+@Immutable
+data class CrossfeedConfig(
+    val enabled: Boolean = false,
+    val strength: Float = 0.45f,
+    val cutoffHz: Float = 700f
+)
+
+@Immutable
+data class VoiceClarityConfig(
+    val enabled: Boolean = false,
+    val autoForAudiobooks: Boolean = true,
+    val amount: Float = 0.60f
+)
+
+enum class Stage3DPreset(
+    val label: String,
+    val defaultAzimuthDeg: Float,
+    val defaultElevationDeg: Float,
+    val defaultWidth: Float,
+    val defaultDepth: Float,
+    val defaultRoomSize: Float,
+    val defaultRoomAmount: Float,
+    val defaultWallMaterial: Stage3DWallMaterial
+) {
+    OFF("Off", 0f, 0f, 0f, 0f, 0f, 0f, Stage3DWallMaterial.WOOD),
+    INTIMATE_CLUB("Intimate Club", 0f, 5f, 0.55f, 0.40f, 0.35f, 0.32f, Stage3DWallMaterial.SOFT),
+    STUDIO("Studio", 0f, 0f, 0.65f, 0.45f, 0.42f, 0.22f, Stage3DWallMaterial.WOOD),
+    CONCERT_HALL("Concert Hall", 0f, 12f, 0.90f, 0.85f, 0.88f, 0.52f, Stage3DWallMaterial.CONCRETE),
+    FRONT_ROW("Front Row", 0f, 4f, 0.78f, 0.28f, 0.52f, 0.26f, Stage3DWallMaterial.WOOD),
+    AROUND_STAGE("Around Stage", 0f, 8f, 1.00f, 0.70f, 0.68f, 0.40f, Stage3DWallMaterial.SOFT)
+}
+
+enum class Stage3DWallMaterial(val label: String) {
+    SOFT("Soft"),
+    WOOD("Wood"),
+    CONCRETE("Concrete")
+}
+
+@Immutable
+data class Stage3DConfig(
+    val enabled: Boolean = false,
+    val preset: Stage3DPreset = Stage3DPreset.STUDIO,
+    val azimuthDeg: Float = 0f,
+    val elevationDeg: Float = 0f,
+    val width: Float = 0.65f,
+    val depth: Float = 0.45f,
+    val roomSize: Float = 0.42f,
+    val roomAmount: Float = 0.22f,
+    val wallMaterial: Stage3DWallMaterial = Stage3DWallMaterial.WOOD,
+    val speakerSafe: Boolean = false
+) {
+    val isActive: Boolean
+        get() = enabled && preset != Stage3DPreset.OFF
+
+    fun withPreset(target: Stage3DPreset): Stage3DConfig = if (target == Stage3DPreset.OFF) {
+        copy(enabled = false, preset = Stage3DPreset.OFF)
+    } else {
+        copy(
+            enabled = true,
+            preset = target,
+            azimuthDeg = target.defaultAzimuthDeg,
+            elevationDeg = target.defaultElevationDeg,
+            width = target.defaultWidth,
+            depth = target.defaultDepth,
+            roomSize = target.defaultRoomSize,
+            roomAmount = target.defaultRoomAmount,
+            wallMaterial = target.defaultWallMaterial
+        )
+    }
+}
+
+@Immutable
+data class MonoBassConfig(
+    val enabled: Boolean = false,
+    val cutoffHz: Float = 100f
+)
+
+enum class WarmthMode(val label: String) {
+    TUBE("Tube"),
+    TAPE("Tape")
+}
+
+@Immutable
+data class TapeWarmthConfig(
+    val enabled: Boolean = false,
+    val amount: Float = 0.35f,
+    val mode: WarmthMode = WarmthMode.TAPE,
+    val oversample2x: Boolean = false
+)
+
+@Immutable
+data class EightDRotationConfig(
+    val enabled: Boolean = false,
+    val rateHz: Float = 0.18f,
+    val depth: Float = 0.75f
+)
+
+@Immutable
+data class AudioGearProfile(
+    val id: String,
+    val name: String,
+    val outputDeviceType: String? = null,
+    val autoApplyOnConnect: Boolean = false,
+    val eqEnabled: Boolean = true,
+    val presetName: String = "Kissa Warm Tube",
+    val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
+    val bassBoostStrength: Int = 220,
+    val parametricEq: ParametricEqConfig = ParametricEqConfig(),
+    val autoEqName: String? = null,
+    val crossfeed: CrossfeedConfig = CrossfeedConfig(),
+    val voiceClarity: VoiceClarityConfig = VoiceClarityConfig(),
+    val stage3D: Stage3DConfig = Stage3DConfig(),
+    val monoBass: MonoBassConfig = MonoBassConfig(),
+    val tapeWarmth: TapeWarmthConfig = TapeWarmthConfig(),
+    val eightD: EightDRotationConfig = EightDRotationConfig(),
+    val loudnessBoostDb: Float = 0f,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
+    val vinylCrackleEnabled: Boolean = false,
+    val vinylCrackleVolume: Float = 0.25f,
+    val updatedAtMs: Long = 0L
+) {
+    fun applyToState(current: AcousticsState): AcousticsState = current.copy(
+        eqEnabled = eqEnabled,
+        presetName = presetName,
+        bandLevelsMb = bandLevelsMb,
+        bassBoostStrength = bassBoostStrength,
+        parametricEq = parametricEq,
+        autoEqName = autoEqName,
+        crossfeed = crossfeed,
+        voiceClarity = voiceClarity,
+        stage3D = stage3D,
+        monoBass = monoBass,
+        tapeWarmth = tapeWarmth,
+        eightD = eightD,
+        loudnessBoostDb = loudnessBoostDb.coerceIn(0f, 3f),
+        replayGainMode = replayGainMode,
+        vinylCrackleEnabled = vinylCrackleEnabled,
+        vinylCrackleVolume = vinylCrackleVolume.coerceIn(0f, 1f),
+        activeGearProfileId = id
+    )
+}
+
+@Immutable
+data class AcousticsBackupSnapshot(
+    val eqEnabled: Boolean = true,
+    val presetName: String = "Kissa Warm Tube",
+    val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
+    val bassBoostStrength: Int = 220,
+    val speedMultiplier: Float = 1.0f,
+    val pitchMultiplier: Float = 1.0f,
+    val usbBitPerfectRequested: Boolean = false,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
+    val vinylCrackleEnabled: Boolean = false,
+    val vinylCrackleVolume: Float = 0.25f,
+    val parametricEq: ParametricEqConfig = ParametricEqConfig(),
+    val autoEqName: String? = null,
+    val crossfeed: CrossfeedConfig = CrossfeedConfig(),
+    val voiceClarity: VoiceClarityConfig = VoiceClarityConfig(),
+    val stage3D: Stage3DConfig = Stage3DConfig(),
+    val monoBass: MonoBassConfig = MonoBassConfig(),
+    val tapeWarmth: TapeWarmthConfig = TapeWarmthConfig(),
+    val eightD: EightDRotationConfig = EightDRotationConfig(),
+    val loudnessBoostDb: Float = 0f,
+    val activeGearProfileId: String? = null
+) {
+    fun applyToState(current: AcousticsState): AcousticsState = current.copy(
+        eqEnabled = eqEnabled,
+        presetName = presetName,
+        bandLevelsMb = bandLevelsMb,
+        bassBoostStrength = bassBoostStrength,
+        speedMultiplier = speedMultiplier.coerceIn(0.75f, 1.45f),
+        pitchMultiplier = pitchMultiplier.coerceIn(0.75f, 1.45f),
+        usbBitPerfectRequested = usbBitPerfectRequested,
+        replayGainMode = replayGainMode,
+        vinylCrackleEnabled = vinylCrackleEnabled,
+        vinylCrackleVolume = vinylCrackleVolume.coerceIn(0f, 1f),
+        parametricEq = parametricEq,
+        autoEqName = autoEqName,
+        crossfeed = crossfeed,
+        voiceClarity = voiceClarity,
+        stage3D = stage3D,
+        monoBass = monoBass,
+        tapeWarmth = tapeWarmth,
+        eightD = eightD,
+        loudnessBoostDb = loudnessBoostDb.coerceIn(0f, 3f),
+        activeGearProfileId = activeGearProfileId
+    )
+}
+
 @Immutable
 data class AcousticsState(
     val eqEnabled: Boolean = true,
-    val eqAvailable: Boolean = false,
+    val eqAvailable: Boolean = true,
     val presetName: String = "Kissa Warm Tube",
     val bandFrequenciesHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
     val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
@@ -250,8 +499,73 @@ data class AcousticsState(
     val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
     val replayGainAppliedDb: Float? = null,
     val vinylCrackleEnabled: Boolean = false,
-    val vinylCrackleVolume: Float = 0.25f
-)
+    val vinylCrackleVolume: Float = 0.25f,
+    val parametricEq: ParametricEqConfig = ParametricEqConfig(),
+    val autoEqName: String? = null,
+    val crossfeed: CrossfeedConfig = CrossfeedConfig(),
+    val voiceClarity: VoiceClarityConfig = VoiceClarityConfig(),
+    val stage3D: Stage3DConfig = Stage3DConfig(),
+    val stage3DTelemetryBands: List<Float> = List(6) { 0f },
+    val monoBass: MonoBassConfig = MonoBassConfig(),
+    val tapeWarmth: TapeWarmthConfig = TapeWarmthConfig(),
+    val eightD: EightDRotationConfig = EightDRotationConfig(),
+    val loudnessBoostDb: Float = 0f,
+    val limiterGrDb: Float = 0f,
+    val activeGearProfileId: String? = null
+) {
+    fun toSnapshot(): AcousticsBackupSnapshot = AcousticsBackupSnapshot(
+        eqEnabled = eqEnabled,
+        presetName = presetName,
+        bandLevelsMb = bandLevelsMb,
+        bassBoostStrength = bassBoostStrength,
+        speedMultiplier = speedMultiplier,
+        pitchMultiplier = pitchMultiplier,
+        usbBitPerfectRequested = usbBitPerfectRequested,
+        replayGainMode = replayGainMode,
+        vinylCrackleEnabled = vinylCrackleEnabled,
+        vinylCrackleVolume = vinylCrackleVolume,
+        parametricEq = parametricEq,
+        autoEqName = autoEqName,
+        crossfeed = crossfeed,
+        voiceClarity = voiceClarity,
+        stage3D = stage3D,
+        monoBass = monoBass,
+        tapeWarmth = tapeWarmth,
+        eightD = eightD,
+        loudnessBoostDb = loudnessBoostDb,
+        activeGearProfileId = activeGearProfileId
+    )
+
+    fun toGearProfile(
+        id: String,
+        name: String,
+        outputDeviceType: String? = this.outputDeviceType,
+        autoApplyOnConnect: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): AudioGearProfile = AudioGearProfile(
+        id = id,
+        name = name.trim().ifBlank { "Custom Gear" },
+        outputDeviceType = outputDeviceType,
+        autoApplyOnConnect = autoApplyOnConnect,
+        eqEnabled = eqEnabled,
+        presetName = presetName,
+        bandLevelsMb = bandLevelsMb,
+        bassBoostStrength = bassBoostStrength,
+        parametricEq = parametricEq,
+        autoEqName = autoEqName,
+        crossfeed = crossfeed,
+        voiceClarity = voiceClarity,
+        stage3D = stage3D,
+        monoBass = monoBass,
+        tapeWarmth = tapeWarmth,
+        eightD = eightD,
+        loudnessBoostDb = loudnessBoostDb,
+        replayGainMode = replayGainMode,
+        vinylCrackleEnabled = vinylCrackleEnabled,
+        vinylCrackleVolume = vinylCrackleVolume,
+        updatedAtMs = nowMs
+    )
+}
 
 @Immutable
 data class PlaybackSnapshot(
@@ -790,3 +1104,100 @@ data class SkipSignal(
     val trackId: String,
     val artist: String
 )
+
+enum class MigrationSource(val code: String, val label: String) {
+    SPOTIFY("spotify", "Spotify"),
+    APPLE_MUSIC("apple", "Apple Music"),
+    YOUTUBE_MUSIC("ytm", "YouTube Music"),
+    DEEZER("deezer", "Deezer"),
+    SOUNDCLOUD("soundcloud", "SoundCloud"),
+    CSV("csv", "CSV"),
+    M3U("m3u", "M3U / PLS"),
+    JSON("json", "Shabeki JSON"),
+    TEXT("text", "Text List");
+
+    companion object {
+        fun fromCode(raw: String?): MigrationSource? {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            if (clean.isEmpty()) return null
+            return entries.firstOrNull { it.code == clean }
+        }
+
+        fun labelFor(raw: String?): String = fromCode(raw)?.label ?: raw?.trim().orEmpty()
+    }
+}
+
+@Immutable
+data class MigratedTrackCandidate(
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val durationMs: Long = 0L,
+    val artworkUri: String? = null,
+    val ytmVideoId: String? = null,
+    val mediaUri: String = ""
+)
+
+@Immutable
+data class ParsedExternalPlaylist(
+    val name: String,
+    val note: String = "",
+    val source: MigrationSource,
+    val sourceUrl: String = "",
+    val candidates: List<MigratedTrackCandidate> = emptyList(),
+    val alreadyResolvedTracks: List<Track> = emptyList()
+)
+
+@Immutable
+data class ImportBatchRecord(
+    val batchId: String,
+    val platform: String,
+    val label: String,
+    val timestampMs: Long,
+    val playlistIds: List<String>,
+    val addedSavedYtmIds: List<String> = emptyList()
+)
+
+enum class MigrationPhase {
+    IDLE,
+    READING_SOURCE,
+    PREVIEW_READY,
+    MATCHING,
+    DONE,
+    ERROR
+}
+
+@Immutable
+data class PlaylistMigrationUiState(
+    val isSheetOpen: Boolean = false,
+    val phase: MigrationPhase = MigrationPhase.IDLE,
+    val sourceLabel: String = "",
+    val editablePlaylistName: String = "",
+    val sourceUrl: String = "",
+    val previewPlaylists: List<ParsedExternalPlaylist> = emptyList(),
+    val processedCount: Int = 0,
+    val totalCount: Int = 0,
+    val matchedLocalCount: Int = 0,
+    val matchedOnlineCount: Int = 0,
+    val notFoundLines: List<String> = emptyList(),
+    val importedPlaylistId: String? = null,
+    val errorMessage: String? = null
+) {
+    val matchedTotalCount: Int
+        get() = matchedLocalCount + matchedOnlineCount
+
+    val isRunning: Boolean
+        get() = phase == MigrationPhase.READING_SOURCE || phase == MigrationPhase.MATCHING
+}
+
+enum class LibraryQuickHub {
+    NONE,
+    FAVORITES,
+    OFFLINE,
+    IMPORTED
+}
+
+enum class LibraryLayoutMode {
+    LIST,
+    GRID
+}

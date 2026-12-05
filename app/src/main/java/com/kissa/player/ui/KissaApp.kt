@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -108,7 +109,10 @@ import com.kissa.player.ui.components.AppUpdateOverlay
 import com.kissa.player.ui.components.HotSeeAllSheet
 import com.kissa.player.ui.components.KissaBottomBar
 import com.kissa.player.ui.components.LinerNotesSheet
+import com.kissa.player.ui.components.ListenerPassEditorSheet
+import com.kissa.player.ui.components.ManageImportsSheet
 import com.kissa.player.ui.components.MiniPlatterStrip
+import com.kissa.player.ui.components.PlaylistImportSheet
 import com.kissa.player.ui.components.ShabekiMasthead
 import com.kissa.player.ui.components.TasteEditorModalSheet
 import com.kissa.player.ui.components.Top50PlaylistSheet
@@ -222,19 +226,23 @@ fun KissaApp(
         }
     }
 
+    var requestedPlaylistId by remember { mutableStateOf<String?>(null) }
+
     val importPlaylistLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) {
+                val displayName = withContext(Dispatchers.IO) { resolveUriDisplayName(context, uri) } ?: "playlist"
+                val rawText = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { inp ->
                         inp.bufferedReader(Charsets.UTF_8).readText()
-                    } ?: error("Unable to open shared playlist file")
+                    } ?: error("Unable to open playlist file")
                 }
-            }.onSuccess { rawJson ->
-                viewModel.importPlaylistJson(rawJson)
+                displayName to rawText
+            }.onSuccess { (displayName, rawText) ->
+                viewModel.readPlaylistFileForImport(rawText, displayName)
             }.onFailure { err ->
                 viewModel.showStatusMessage("Import failed: ${err.message ?: "Read error"}")
             }
@@ -242,6 +250,39 @@ fun KissaApp(
     }
 
     var pendingAttachBook by remember { mutableStateOf<BookItem?>(null) }
+    var showListenerPassSheet by remember { mutableStateOf(false) }
+    var pendingPassAvatarUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPassRemoveAvatar by remember { mutableStateOf(false) }
+
+    val pickListenerAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pendingPassAvatarUri = uri
+            pendingPassRemoveAvatar = false
+        }
+    }
+
+    val importAutoEqLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val displayName = withContext(Dispatchers.IO) { resolveUriDisplayName(context, uri) }
+                val rawText = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                        inp.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Unable to open AutoEQ file")
+                }
+                displayName to rawText
+            }.onSuccess { (displayName, rawText) ->
+                viewModel.importAutoEqText(rawText, displayName)
+            }.onFailure { err ->
+                viewModel.showStatusMessage("AutoEQ import failed: ${err.message ?: "Read error"}")
+            }
+        }
+    }
 
     val importLocalBookLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -458,7 +499,13 @@ fun KissaApp(
                     onJumpToMusic = viewModel::openActiveDeck,
                     onOpenSettings = { viewModel.openSettings() },
                     isDarkSurface = colors.isDark,
-                    onToggleSurface = viewModel::cycleSurfaceMode
+                    onToggleSurface = viewModel::cycleSurfaceMode,
+                    listenerProfile = uiState.listenerProfile,
+                    onOpenListenerPass = {
+                        pendingPassAvatarUri = null
+                        pendingPassRemoveAvatar = false
+                        showListenerPassSheet = true
+                    }
                 )
 
                 val isOnSearch = (uiState.activeRoom == ShabekiRoom.DOSTOY && uiState.dostoyTab == DostoyDestination.CATALOG) ||
@@ -763,9 +810,18 @@ fun KissaApp(
                             onAddToQueue = viewModel::addToQueue,
                             onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
                             onSharePlaylist = { pl -> viewModel.sharePlaylist(context, pl) },
-                            onImportPlaylist = {
-                                importPlaylistLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
-                            }
+                            onImportPlaylist = { viewModel.openImportPlaylistSheet() },
+                            layoutMode = uiState.libraryLayoutMode,
+                            quickHub = uiState.libraryQuickHub,
+                            importBatchCount = uiState.importBatches.size,
+                            resyncingPlaylistId = uiState.resyncingPlaylistId,
+                            requestedPlaylistId = requestedPlaylistId,
+                            onSelectLayoutMode = viewModel::setLibraryLayoutMode,
+                            onSelectQuickHub = viewModel::selectLibraryQuickHub,
+                            onOpenManageImports = viewModel::openManageImports,
+                            onResyncPlaylist = viewModel::resyncImportedPlaylist,
+                            onExportPlaylistCsv = { pl -> viewModel.exportPlaylistCsv(context, pl) },
+                            onConsumeRequestedPlaylistId = { requestedPlaylistId = null }
                         )
                                     }
                                 }
@@ -850,6 +906,7 @@ fun KissaApp(
                     MiniPlatterStrip(
                         track = playback.currentTrack ?: lastActiveTrack,
                         isPlaying = playback.isPlaying,
+                        isBuffering = playback.isBuffering,
                         durationMs = playback.durationMs,
                         positionMsFlow = viewModel.playbackPositionMs,
                         resolveCoverResId = viewModel::resolveCoverResId,
@@ -1114,7 +1171,38 @@ fun KissaApp(
                     },
                     appUpdate = uiState.appUpdate,
                     onCheckForUpdates = viewModel::checkForAppUpdate,
-                    onOpenUpdateSheet = viewModel::openAppUpdateSheet
+                    onOpenUpdateSheet = viewModel::openAppUpdateSheet,
+                    listenerProfile = uiState.listenerProfile,
+                    audioGearProfiles = uiState.audioGearProfiles,
+                    isAudioPlaying = playback.isPlaying,
+                    isVoiceClarityAutoActive = uiState.isVoiceClarityAutoActive,
+                    onOpenListenerPassEditor = {
+                        pendingPassAvatarUri = null
+                        pendingPassRemoveAvatar = false
+                        showListenerPassSheet = true
+                    },
+                    onToggleGuestMode = viewModel::setGuestModePauseHistory,
+                    onSaveGearProfile = viewModel::saveAudioGearProfile,
+                    onApplyGearProfile = viewModel::applyAudioGearProfile,
+                    onToggleGearAutoApply = viewModel::toggleAudioGearAutoApply,
+                    onDeleteGearProfile = viewModel::deleteAudioGearProfile,
+                    onLaunchAutoEqPicker = {
+                        importAutoEqLauncher.launch(arrayOf("text/plain", "text/*"))
+                    },
+                    onClearAutoEq = viewModel::clearAutoEq,
+                    sampleEqResponseDb = { freqs ->
+                        appContainer.acousticsEngine.parametricEqProcessor.sampleFrequencyResponseDb(freqs)
+                    },
+                    onSetCrossfeed = viewModel::setCrossfeed,
+                    onSetVoiceClarity = viewModel::setVoiceClarity,
+                    onSetStage3DEnabled = viewModel::setStage3DEnabled,
+                    onSelectStage3DPreset = viewModel::selectStage3DPreset,
+                    onSelectStage3DWallMaterial = viewModel::setStage3DWallMaterial,
+                    onUpdateStage3DParams = viewModel::updateStage3DParams,
+                    onSetMonoBass = viewModel::setMonoBass,
+                    onSetTapeWarmth = viewModel::setTapeWarmth,
+                    onSetEightD = viewModel::setEightD,
+                    onSetLoudnessBoostDb = viewModel::setLoudnessBoostDb
                 )
             }
 
@@ -1235,7 +1323,15 @@ fun KissaApp(
                                 openDeckAfter = true
                             )
                         },
-                        onClose = viewModel::closeAudiobookDeck
+                        onClose = viewModel::closeAudiobookDeck,
+                        voiceClarityConfig = acoustics.voiceClarity,
+                        isVoiceClarityAutoActive = uiState.isVoiceClarityAutoActive,
+                        onToggleVoiceClarity = {
+                            viewModel.setVoiceClarity(
+                                acoustics.voiceClarity.copy(enabled = !acoustics.voiceClarity.enabled)
+                            )
+                        },
+                        onOpenAcoustics = viewModel::openAcousticsInSettings
                     )
                 }
             }
@@ -1335,6 +1431,51 @@ fun KissaApp(
                 )
             }
 
+            if (showListenerPassSheet) {
+                val activeGearName = remember(
+                    uiState.audioGearProfiles,
+                    acoustics.activeGearProfileId,
+                    acoustics.outputDeviceName
+                ) {
+                    uiState.audioGearProfiles.firstOrNull { it.id == acoustics.activeGearProfileId }?.name
+                        ?: acoustics.outputDeviceName
+                }
+                val passListenSummary = remember(logs, savedBooks.size) {
+                    val mins = logs.sumOf { it.durationPlayedMs } / 60_000L
+                    val hrs = String.format(Locale.US, "%.1f", mins / 60f)
+                    "$hrs HRS · ${logs.size} PLAYS · ${savedBooks.size} BOOKS"
+                }
+                ListenerPassEditorSheet(
+                    profile = uiState.listenerProfile,
+                    pendingAvatarUri = pendingPassAvatarUri,
+                    pendingRemoveAvatar = pendingPassRemoveAvatar,
+                    activeGearName = activeGearName,
+                    outputDeviceType = acoustics.outputDeviceType,
+                    listeningSummary = passListenSummary,
+                    onPickAvatar = {
+                        pickListenerAvatarLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onClearAvatar = {
+                        pendingPassAvatarUri = null
+                        pendingPassRemoveAvatar = true
+                    },
+                    onSave = { updatedProfile, pickedUri, removeAvatar ->
+                        viewModel.saveListenerProfile(
+                            profile = updatedProfile,
+                            pickedAvatarUri = pickedUri,
+                            removeAvatar = removeAvatar
+                        )
+                    },
+                    onDismiss = {
+                        pendingPassAvatarUri = null
+                        pendingPassRemoveAvatar = false
+                        showListenerPassSheet = false
+                    }
+                )
+            }
+
             uiState.hotSeeAllShelfKey?.let { shelfKey ->
                 val cat = uiState.hotCatalog
                 val trackShelf = cat.findTrackShelf(shelfKey)
@@ -1387,6 +1528,55 @@ fun KissaApp(
                         onNotRecommended = viewModel::markNotRecommended
                     )
                 }
+            }
+
+            if (uiState.playlistMigration.isSheetOpen) {
+                PlaylistImportSheet(
+                    state = uiState.playlistMigration,
+                    onDismiss = viewModel::closeImportPlaylistSheet,
+                    onReadLink = viewModel::readPlaylistLinkForImport,
+                    onPickFile = {
+                        importPlaylistLauncher.launch(
+                            arrayOf(
+                                "text/csv",
+                                "text/comma-separated-values",
+                                "application/json",
+                                "audio/x-mpegurl",
+                                "text/*",
+                                "*/*"
+                            )
+                        )
+                    },
+                    onReadPlainText = viewModel::readPlainTextForImport,
+                    onUpdateEditableName = viewModel::updateImportPlaylistName,
+                    onConfirmImport = viewModel::confirmPlaylistMigration,
+                    onCancelImport = viewModel::cancelPlaylistMigration,
+                    onResetToInput = viewModel::resetImportPlaylistState,
+                    onOpenImportedPlaylist = { playlistId ->
+                        viewModel.closeImportPlaylistSheet()
+                        viewModel.selectTab(MainDestination.CRATE)
+                        viewModel.setCrateViewMode(CrateViewMode.PLAYLISTS)
+                        requestedPlaylistId = playlistId
+                    }
+                )
+            }
+
+            if (uiState.isManageImportsOpen) {
+                ManageImportsSheet(
+                    playlists = uiState.playlists,
+                    batches = uiState.importBatches,
+                    resyncingPlaylistId = uiState.resyncingPlaylistId,
+                    onDismiss = viewModel::closeManageImports,
+                    onResyncPlaylist = viewModel::resyncImportedPlaylist,
+                    onResyncAll = viewModel::resyncAllImportedPlaylists,
+                    onUndoLastImport = viewModel::undoLastImport,
+                    onDeletePlatformImports = viewModel::deleteImportsByPlatform,
+                    onDeleteAllImports = viewModel::deleteAllImports,
+                    onOpenImportSheet = {
+                        viewModel.closeManageImports()
+                        viewModel.openImportPlaylistSheet()
+                    }
+                )
             }
 
             AppUpdateOverlay(

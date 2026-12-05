@@ -29,9 +29,50 @@ object CrashReporter {
     private const val CRASH_FILE = "last_crash_report.txt"
     private const val SHARE_FILE = "shabeki-crash-report.txt"
     private const val MAX_REPORT_CHARS = 32_000
+    private const val REDACTED = "[REDACTED]"
+
+    private val URL_USERINFO_REGEX = Regex("""(https?://)[^:\s/@]+:[^@\s/]+@""", RegexOption.IGNORE_CASE)
+    private val AUTH_JSON_REGEX = Regex("""(?i)"(authorization)"\s*:\s*"[^"\r\n]*"""")
+    private val AUTH_HEADER_REGEX = Regex(
+        """(?i)\b(authorization)\s*([:=])\s*(?:"[^"\r\n]*"|(?:(?:bearer|basic|token|digest|hmac|oauth)\s+)?[^\s,;\r\n"'\]})]+)"""
+    )
+    private val SECRET_QUERY_OR_KV_REGEX = Regex(
+        """(?i)(?<![A-Za-z0-9_])(t|s|p|sk|api_key|api_sig|sig|token|access_token|auth_token|refresh_token|session_key|password|passwd|secret)=([^&\s"'<>)\],}#]+)"""
+    )
+    private val SECRET_JSON_OR_COLON_REGEX = Regex(
+        """(?i)"(sk|api_key|api_sig|sig|token|access_token|auth_token|refresh_token|session_key|password|passwd|secret)"\s*:\s*"[^"\r\n]*"|(?<![A-Za-z0-9_])(sk|api_key|api_sig|sig|token|access_token|auth_token|refresh_token|session_key|password|passwd|secret)\s*:\s*([^\s,;\r\n"'\]})]+)"""
+    )
 
     @Volatile
     private var installed = false
+
+    /**
+     * Scrubs sensitive query parameters (`t=`, `s=`, `p=`, `sk=`, `api_key=`, `sig=`,
+     * `token=`, `password=`, etc.), URL credentials, and `Authorization` headers before
+     * saving, displaying, or sharing crash logs.
+     */
+    fun scrubSensitiveData(raw: String): String {
+        if (raw.isEmpty()) return raw
+        var cleaned = URL_USERINFO_REGEX.replace(raw) { mr -> "${mr.groupValues[1]}$REDACTED@" }
+        cleaned = AUTH_JSON_REGEX.replace(cleaned) { mr -> "\"${mr.groupValues[1]}\": \"$REDACTED\"" }
+        cleaned = AUTH_HEADER_REGEX.replace(cleaned) { mr ->
+            val key = mr.groupValues[1]
+            val sep = mr.groupValues[2]
+            if (sep == ":") "$key: $REDACTED" else "$key=$REDACTED"
+        }
+        cleaned = SECRET_QUERY_OR_KV_REGEX.replace(cleaned) { mr ->
+            "${mr.groupValues[1]}=$REDACTED"
+        }
+        cleaned = SECRET_JSON_OR_COLON_REGEX.replace(cleaned) { mr ->
+            val jsonKey = mr.groupValues[1]
+            if (jsonKey.isNotEmpty()) {
+                "\"$jsonKey\": \"$REDACTED\""
+            } else {
+                "${mr.groupValues[2]}: $REDACTED"
+            }
+        }
+        return cleaned
+    }
 
     fun install(context: Context) {
         if (installed) return
@@ -59,7 +100,8 @@ object CrashReporter {
 
     fun saveCrashReportToFile(file: File, reportText: String) {
         file.parentFile?.mkdirs()
-        file.writeText(reportText.take(MAX_REPORT_CHARS), Charsets.UTF_8)
+        val scrubbed = scrubSensitiveData(reportText).take(MAX_REPORT_CHARS)
+        file.writeText(scrubbed, Charsets.UTF_8)
     }
 
     fun formatCrashReport(
@@ -73,7 +115,7 @@ object CrashReporter {
     ): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(timestampMs))
         val trace = throwable.stackTraceToString()
-        return buildString {
+        val raw = buildString {
             appendLine("Shabeki Crash Report")
             appendLine("Timestamp: $stamp")
             appendLine("App: $versionName ($versionCode)")
@@ -82,12 +124,15 @@ object CrashReporter {
             appendLine("Exception: ${throwable::class.java.name}: ${throwable.message.orEmpty()}")
             appendLine()
             append(trace)
-        }.take(MAX_REPORT_CHARS)
+        }
+        return scrubSensitiveData(raw).take(MAX_REPORT_CHARS)
     }
 
     fun readSummary(file: File): CrashReportSummary? {
         if (!file.exists() || file.length() <= 0L) return null
-        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()?.takeIf { it.isNotBlank() }
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+            ?.let(::scrubSensitiveData)
+            ?.takeIf { it.isNotBlank() }
             ?: return null
         val lines = text.lineSequence().toList()
         val stampLine = lines.firstOrNull { it.startsWith("Timestamp:") }
@@ -132,7 +177,8 @@ object CrashReporter {
         }
         val shareDir = File(context.cacheDir, CRASH_DIR).apply { mkdirs() }
         val shareFile = File(shareDir, SHARE_FILE)
-        src.copyTo(shareFile, overwrite = true)
+        val scrubbedText = scrubSensitiveData(src.readText(Charsets.UTF_8)).take(MAX_REPORT_CHARS)
+        shareFile.writeText(scrubbedText, Charsets.UTF_8)
 
         val uri = FileProvider.getUriForFile(
             context,

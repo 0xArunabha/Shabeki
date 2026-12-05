@@ -1,6 +1,7 @@
 package com.kissa.player.ui.components
 
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -12,11 +13,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +42,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -59,6 +69,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 @Volatile
@@ -383,4 +394,319 @@ fun AnimatedHeartIcon(
                 scaleY = popScale.value
             }
     )
+}
+
+private enum class PlayPauseVisualState {
+    BUFFERING,
+    PLAYING,
+    PAUSED
+}
+
+/**
+ * Shared Play / Pause / Buffering glyph with spring-elastic icon morphs, a subtle "needle-drop"
+ * settle bounce when playback locks in, and the signature twin-groove vinyl cue loader.
+ */
+@Composable
+fun KissaPlayPauseIcon(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+    labelPrefix: String? = null
+) {
+    val reduceMotion = rememberReduceMotion()
+    val visualState = when {
+        isBuffering -> PlayPauseVisualState.BUFFERING
+        isPlaying -> PlayPauseVisualState.PLAYING
+        else -> PlayPauseVisualState.PAUSED
+    }
+
+    var wasBuffering by remember { mutableStateOf(false) }
+    val settleScale = remember { Animatable(1f) }
+
+    LaunchedEffect(isBuffering, isPlaying, reduceMotion) {
+        if (!reduceMotion && wasBuffering && !isBuffering && isPlaying) {
+            settleScale.snapTo(0.84f)
+            settleScale.animateTo(
+                targetValue = 1.12f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            settleScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } else if (settleScale.value != 1f) {
+            settleScale.snapTo(1f)
+        }
+        wasBuffering = isBuffering
+    }
+
+    AnimatedContent(
+        targetState = visualState,
+        transitionSpec = {
+            if (reduceMotion) {
+                fadeIn(tween(120)) togetherWith fadeOut(tween(100))
+            } else {
+                (scaleIn(
+                    initialScale = 0.68f,
+                    animationSpec = spring(
+                        dampingRatio = 0.68f,
+                        stiffness = 480f
+                    )
+                ) + fadeIn(tween(160))) togetherWith
+                    (scaleOut(targetScale = 0.72f, animationSpec = tween(110)) + fadeOut(tween(110)))
+            }
+        },
+        modifier = modifier.graphicsLayer {
+            scaleX = settleScale.value
+            scaleY = settleScale.value
+        },
+        label = labelPrefix ?: "kissaPlayPauseMorph"
+    ) { state ->
+        when (state) {
+            PlayPauseVisualState.BUFFERING -> KissaVinylCueLoader(
+                color = tint,
+                modifier = Modifier.size((size * 0.90f).coerceAtLeast(15.dp))
+            )
+            PlayPauseVisualState.PLAYING -> Icon(
+                imageVector = Icons.Rounded.Pause,
+                contentDescription = "Pause",
+                tint = tint,
+                modifier = Modifier.size(size)
+            )
+            PlayPauseVisualState.PAUSED -> Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "Play",
+                tint = tint,
+                modifier = Modifier.size(size)
+            )
+        }
+    }
+}
+
+/**
+ * Handcrafted Shabeki buffering animation: tapered clockwise groove with strobe-lit rim dots,
+ * orbiting stylus jewel, counter-rotating inner groove, expanding acoustic ripple, and breathing
+ * turntable spindle.
+ */
+@Composable
+fun KissaVinylCueLoader(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val reduceMotion = rememberReduceMotion()
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceAtMost(0.05f)
+                    elapsedSec = (elapsedSec + dt) % 600f
+                }
+                lastNanos = now
+            }
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val minDim = size.minDimension.coerceAtLeast(1f)
+        val strokeOuter = (minDim * 0.092f).coerceIn(1.5.dp.toPx(), 2.5.dp.toPx())
+        val strokeInner = (strokeOuter * 0.76f).coerceAtLeast(1.15.dp.toPx())
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        val outerRadius = (minDim / 2f) - strokeOuter
+        val innerRadius = (outerRadius * 0.56f).coerceAtLeast(strokeInner * 1.4f)
+
+        // Faint platter bed ring
+        drawCircle(
+            color = color.copy(alpha = 0.14f),
+            radius = outerRadius,
+            center = center,
+            style = Stroke(width = (strokeOuter * 0.50f).coerceAtLeast(0.9.dp.toPx()))
+        )
+
+        val breath = if (reduceMotion) 0.85f else 0.5f + 0.5f * sin(elapsedSec * 5.0f)
+        val outerAngle = if (reduceMotion) -90f else (elapsedSec * 225f) % 360f
+        val outerSweep = if (reduceMotion) 200f else 148f + 62f * (0.5f + 0.5f * sin(elapsedSec * 2.9f))
+        val innerAngle = if (reduceMotion) 110f else (360f - (elapsedSec * 162f) % 360f)
+        val stylusAngleDeg = (outerAngle + outerSweep + 14f) % 360f
+
+        // Direct-drive strobe dots illuminated as the stylus jewel sweeps past (hidden on tiny <=18dp icons)
+        if (minDim >= 20.dp.toPx()) {
+            val tickCount = 10
+            val dotRadius = (strokeOuter * 0.34f).coerceAtLeast(0.85.dp.toPx())
+            for (i in 0 until tickCount) {
+                val deg = i * (360f / tickCount)
+                val rawDiff = abs(((deg - stylusAngleDeg + 540f) % 360f) - 180f)
+                val proximity = (1f - (rawDiff / 48f)).coerceIn(0f, 1f)
+                val rad = Math.toRadians(deg.toDouble())
+                drawCircle(
+                    color = color.copy(alpha = 0.15f + 0.58f * proximity),
+                    radius = dotRadius * (1f + 0.45f * proximity),
+                    center = Offset(
+                        x = center.x + (outerRadius * cos(rad)).toFloat(),
+                        y = center.y + (outerRadius * sin(rad)).toFloat()
+                    )
+                )
+            }
+        }
+
+        // Expanding subtle acoustic groove ripple from the center spindle
+        if (!reduceMotion && minDim >= 18.dp.toPx()) {
+            val rippleT = (elapsedSec * 0.78f) % 1f
+            val eased = 1f - (1f - rippleT) * (1f - rippleT)
+            val rippleRadius = outerRadius * (0.24f + 0.72f * eased)
+            val rippleAlpha = (1f - rippleT) * (1f - rippleT) * 0.30f
+            if (rippleAlpha > 0.01f) {
+                drawCircle(
+                    color = color.copy(alpha = rippleAlpha),
+                    radius = rippleRadius,
+                    center = center,
+                    style = Stroke(width = (strokeInner * 0.65f).coerceAtLeast(0.9.dp.toPx()))
+                )
+            }
+        }
+
+        // Tapered outer clockwise groove arc (trailing wake + bright leading segment)
+        val tailSweep = outerSweep * 0.48f
+        val headStart = outerAngle + (outerSweep * 0.35f)
+        val headSweep = outerSweep * 0.65f
+        drawArc(
+            color = color.copy(alpha = 0.34f),
+            startAngle = outerAngle,
+            sweepAngle = tailSweep,
+            useCenter = false,
+            topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+            size = Size(outerRadius * 2f, outerRadius * 2f),
+            style = Stroke(width = strokeOuter * 0.85f, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = color.copy(alpha = 0.96f),
+            startAngle = headStart,
+            sweepAngle = headSweep,
+            useCenter = false,
+            topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+            size = Size(outerRadius * 2f, outerRadius * 2f),
+            style = Stroke(width = strokeOuter, cap = StrokeCap.Round)
+        )
+
+        // Orbiting glowing stylus-tip jewel riding just ahead of the outer groove
+        val stylusAngleRad = Math.toRadians(stylusAngleDeg.toDouble())
+        val stylusPos = Offset(
+            x = center.x + (outerRadius * cos(stylusAngleRad)).toFloat(),
+            y = center.y + (outerRadius * sin(stylusAngleRad)).toFloat()
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.24f),
+            radius = (strokeOuter * 1.45f).coerceAtLeast(2.2.dp.toPx()),
+            center = stylusPos
+        )
+        drawCircle(
+            color = color,
+            radius = (strokeOuter * 0.76f).coerceAtLeast(1.3.dp.toPx()),
+            center = stylusPos
+        )
+
+        // Inner counter-rotating harmonic groove arc
+        drawArc(
+            color = color.copy(alpha = 0.60f),
+            startAngle = innerAngle,
+            sweepAngle = 118f,
+            useCenter = false,
+            topLeft = Offset(center.x - innerRadius, center.y - innerRadius),
+            size = Size(innerRadius * 2f, innerRadius * 2f),
+            style = Stroke(width = strokeInner, cap = StrokeCap.Round)
+        )
+
+        // Warm breathing turntable center spindle with subtle halo
+        val spindleBase = (minDim * 0.088f).coerceIn(1.3.dp.toPx(), 2.3.dp.toPx())
+        drawCircle(
+            color = color.copy(alpha = 0.18f * breath),
+            radius = spindleBase * (1.55f + 0.35f * breath),
+            center = center
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.56f + 0.44f * breath),
+            radius = spindleBase * (0.78f + 0.30f * breath),
+            center = center
+        )
+    }
+}
+
+/**
+ * Dual-wave outward acoustic halo rendered behind Play/Pause buttons while buffering so the
+ * control itself breathes cleanly without allocating frames when playback is steady.
+ * Place before `.clip(...)` in the modifier chain so the halo expands outside the button edge.
+ */
+fun Modifier.kissaBufferingAura(
+    isBuffering: Boolean,
+    color: Color,
+    cornerRadius: Dp
+): Modifier = composed {
+    if (!isBuffering) return@composed this
+    val reduceMotion = rememberReduceMotion()
+    if (reduceMotion) {
+        return@composed drawBehind {
+            val spread = 2.dp.toPx()
+            val r = cornerRadius.toPx() + spread
+            drawRoundRect(
+                color = color.copy(alpha = 0.22f),
+                topLeft = Offset(-spread, -spread),
+                size = Size(size.width + spread * 2f, size.height + spread * 2f),
+                cornerRadius = CornerRadius(r, r),
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+        }
+    }
+
+    var pulseTime by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceAtMost(0.05f)
+                    pulseTime = (pulseTime + dt) % 600f
+                }
+                lastNanos = now
+            }
+        }
+    }
+
+    val breathe = 1f + 0.025f * sin(pulseTime * 4.2f)
+    this
+        .drawBehind {
+            val baseCorner = cornerRadius.toPx()
+            val strokeW = 1.5.dp.toPx()
+            for (waveIdx in 0..1) {
+                val t = ((pulseTime * 0.72f) + waveIdx * 0.5f) % 1f
+                val eased = 1f - (1f - t) * (1f - t)
+                val spread = (1.dp + 7.dp * eased).toPx()
+                val alpha = (1f - t) * (1f - t) * 0.36f
+                if (alpha > 0.01f) {
+                    val r = baseCorner + spread
+                    drawRoundRect(
+                        color = color.copy(alpha = alpha),
+                        topLeft = Offset(-spread, -spread),
+                        size = Size(size.width + spread * 2f, size.height + spread * 2f),
+                        cornerRadius = CornerRadius(r, r),
+                        style = Stroke(width = strokeW)
+                    )
+                }
+            }
+        }
+        .graphicsLayer {
+            scaleX = breathe
+            scaleY = breathe
+        }
 }

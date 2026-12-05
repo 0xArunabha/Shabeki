@@ -35,6 +35,7 @@ import com.kissa.player.data.source.ModernBooksProvider
 import com.kissa.player.data.source.NavidromeCoverFetcher
 import com.kissa.player.data.source.NavidromeProvider
 import com.kissa.player.data.source.OpdsBooksProvider
+import com.kissa.player.data.source.PlaylistMigrationEngine
 import com.kissa.player.data.source.RadioBrowserProvider
 import com.kissa.player.data.source.ScrobbleClient
 import com.kissa.player.data.source.UnifiedCacheManager
@@ -43,6 +44,8 @@ import com.kissa.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -112,6 +115,7 @@ class AppContainer(private val app: Application) {
 
     val localProvider = LocalMediaProvider(app)
     val ytmProvider = YouTubeMusicProvider(httpClient)
+    val playlistMigrationEngine = PlaylistMigrationEngine(httpClient, ytmProvider)
     val archiveOrgProvider = ArchiveOrgProvider(httpClient)
     val archiveBooksProvider = ArchiveBooksProvider(httpClient)
     val modernBooksProvider = ModernBooksProvider(httpClient)
@@ -193,6 +197,24 @@ class AppContainer(private val app: Application) {
     }
 
     init {
+        acousticsEngine.onGearProfileAutoApplied = { _ ->
+            appScope.launch {
+                repository.saveAcousticsSnapshot(acousticsEngine.state.value.toSnapshot())
+            }
+        }
+        appScope.launch {
+            val initialAcoustics = runCatching { repository.acousticsSnapshotFlow.first() }.getOrNull()
+            if (initialAcoustics != null) {
+                acousticsEngine.applyBackupSnapshot(initialAcoustics)
+            } else {
+                acousticsEngine.refreshOutputDevice()
+            }
+        }
+        appScope.launch {
+            repository.audioGearProfilesFlow.collect { profiles ->
+                acousticsEngine.setAvailableGearProfiles(profiles)
+            }
+        }
         appScope.launch {
             repository.migrateSensitiveCredentialsToDeviceOnlyStore()
         }
@@ -203,7 +225,11 @@ class AppContainer(private val app: Application) {
             repository.navidromeConfigFlow.collect { cfg -> currentNavidromeConfig = cfg }
         }
         appScope.launch {
-            repository.replayGainModeFlow.collect { mode -> acousticsEngine.setReplayGainMode(mode) }
+            repository.replayGainModeFlow.distinctUntilChanged().collect { mode ->
+                if (acousticsEngine.state.value.replayGainMode != mode) {
+                    acousticsEngine.setReplayGainMode(mode)
+                }
+            }
         }
         appScope.launch {
             repository.streamCacheLimitMbFlow.collect { limitMb ->
@@ -222,8 +248,11 @@ class AppContainer(private val app: Application) {
             kotlinx.coroutines.flow.combine(
                 repository.vinylCrackleEnabledFlow,
                 repository.vinylCrackleVolumeFlow
-            ) { en, vol -> en to vol }.collect { (en, vol) ->
-                acousticsEngine.setVinylCrackle(en, vol)
+            ) { en, vol -> en to vol }.distinctUntilChanged().collect { (en, vol) ->
+                val cur = acousticsEngine.state.value
+                if (cur.vinylCrackleEnabled != en || kotlin.math.abs(cur.vinylCrackleVolume - vol) > 0.001f) {
+                    acousticsEngine.setVinylCrackle(en, vol)
+                }
             }
         }
     }
