@@ -26,12 +26,17 @@ data class NavidromeSearchResult(
  * lossless streaming/downloading, and server ReplayGain metadata).
  */
 class NavidromeProvider(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build(),
     @Volatile var configProvider: () -> NavidromeConfig = { NavidromeConfig() }
 ) : MusicProvider {
+
+    private val httpClient: OkHttpClient = httpClient.newBuilder()
+        .cache(null)
+        .followSslRedirects(false)
+        .build()
 
     override val sourceType: SourceType = SourceType.NAVIDROME
 
@@ -249,10 +254,11 @@ class NavidromeProvider(
                 isPrivateOrLoopbackIp(host)
         }
 
-        fun generateSalt(length: Int = 8): String {
-            val bytes = ByteArray(length)
+        fun generateSalt(length: Int = 16): String {
+            val hexChars = length.coerceAtLeast(12)
+            val bytes = ByteArray((hexChars + 1) / 2)
             random.nextBytes(bytes)
-            return bytes.joinToString("") { "%02x".format(it) }.take(length)
+            return bytes.joinToString("") { "%02x".format(it) }.take(hexChars)
         }
 
         fun md5Hex(input: String): String {

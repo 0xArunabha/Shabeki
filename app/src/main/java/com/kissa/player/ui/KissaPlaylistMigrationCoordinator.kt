@@ -284,15 +284,8 @@ internal class KissaPlaylistMigrationCoordinator(
                         }
                     )
                 }
-            } catch (_: CancellationException) {
-                uiState.update { state ->
-                    state.copy(
-                        playlistMigration = state.playlistMigration.copy(
-                            phase = MigrationPhase.ERROR,
-                            errorMessage = "Import stopped."
-                        )
-                    )
-                }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 uiState.update { state ->
                     state.copy(
@@ -359,6 +352,7 @@ internal class KissaPlaylistMigrationCoordinator(
                     )
                 }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 uiState.update {
                     it.copy(
                         resyncingPlaylistId = null,
@@ -370,6 +364,7 @@ internal class KissaPlaylistMigrationCoordinator(
     }
 
     fun resyncAllImportedPlaylists() {
+        if (uiState.value.resyncingPlaylistId != null) return
         val syncable = uiState.value.playlists.filter { it.canResync }
         if (syncable.isEmpty()) {
             uiState.update { it.copy(statusBanner = "No link-imported playlists to re-sync") }
@@ -378,25 +373,34 @@ internal class KissaPlaylistMigrationCoordinator(
         scope.launch {
             var totalAdded = 0
             var syncedCount = 0
-            syncable.forEach { pl ->
-                uiState.update { it.copy(resyncingPlaylistId = pl.id) }
-                runCatching {
-                    val parsed = migrationEngine.readPlaylistFromLink(pl.sourceUrl).getOrThrow().firstOrNull() ?: return@runCatching
-                    val summary = migrationEngine.matchAndResolvePlaylist(parsed, uiState.value.allTracks)
-                    val added = repository.appendMigratedTracks(pl.id, summary.resolvedTracks, pl.sourceUrl)
-                    totalAdded += added
-                    syncedCount++
-                }
-            }
-            uiState.update {
-                it.copy(
-                    resyncingPlaylistId = null,
-                    statusBanner = if (totalAdded > 0) {
-                        "Updated $syncedCount playlists, added $totalAdded songs"
-                    } else {
-                        "All $syncedCount playlists are up to date"
+            try {
+                syncable.forEach { pl ->
+                    uiState.update { it.copy(resyncingPlaylistId = pl.id) }
+                    try {
+                        val parsed = migrationEngine.readPlaylistFromLink(pl.sourceUrl).getOrThrow().firstOrNull()
+                        if (parsed != null) {
+                            val summary = migrationEngine.matchAndResolvePlaylist(parsed, uiState.value.allTracks)
+                            val added = repository.appendMigratedTracks(pl.id, summary.resolvedTracks, pl.sourceUrl)
+                            totalAdded += added
+                            syncedCount++
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
                     }
-                )
+                }
+                uiState.update {
+                    it.copy(
+                        resyncingPlaylistId = null,
+                        statusBanner = if (totalAdded > 0) {
+                            "Updated $syncedCount playlists, added $totalAdded songs"
+                        } else {
+                            "All $syncedCount playlists are up to date"
+                        }
+                    )
+                }
+            } finally {
+                uiState.update { it.copy(resyncingPlaylistId = null) }
             }
         }
     }

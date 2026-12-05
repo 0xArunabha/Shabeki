@@ -939,6 +939,9 @@ private fun TextPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = margin.dp)
             .pointerInput(page, chapterHighlights, leftHandedTapZones) {
                 detectTapGestures { tap ->
                     if (latestSelection != null) {
@@ -968,9 +971,6 @@ private fun TextPage(
                     }
                 }
             }
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = margin.dp)
     ) {
         Box(Modifier.fillMaxWidth().height(RUNNING_LINE_HEIGHT), contentAlignment = Alignment.Center) {
             Text(heading, style = runningStyleFor(heading), color = palette.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -5,7 +5,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kissa.player.BuildConfig
@@ -22,6 +25,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -94,6 +98,7 @@ class AppUpdateManager(
     private val downloadClient: OkHttpClient by lazy {
         httpClient.newBuilder()
             .cache(null)
+            .followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -138,6 +143,11 @@ class AppUpdateManager(
         launchInstallerWithReason(apkFile, launcherContext) is InstallerLaunchOutcome.Launched
 
     fun launchInstallerWithReason(apkFile: File, launcherContext: Context? = null): InstallerLaunchOutcome {
+        val signatureError = verifyDownloadedApk(apkFile)
+        if (signatureError != null) {
+            runCatching { apkFile.delete() }
+            return InstallerLaunchOutcome.Failed(signatureError)
+        }
         return try {
             val uri = FileProvider.getUriForFile(
                 context,
@@ -168,6 +178,61 @@ class AppUpdateManager(
                 "Couldn't open the installer (${err.javaClass.simpleName}). Tap Try Again, or use Download in Browser below."
             )
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyDownloadedApk(apkFile: File): String? {
+        if (!apkFile.exists() || !hasZipMagicHeader(apkFile)) {
+            return "Downloaded update file is damaged. Try again."
+        }
+        val pm = context.packageManager
+        val archiveInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                )
+            } else {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull() ?: return "Could not verify the update file. Download it again."
+
+        if (archiveInfo.packageName != context.packageName) {
+            return "Update package does not match Shabeki."
+        }
+
+        val isDebugApp = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebugApp) {
+            val installedDigests = installedSignatureDigests(pm, context.packageName)
+            val archiveDigests = packageInfoSignatureDigests(archiveInfo)
+            if (installedDigests.isEmpty() || archiveDigests.isEmpty() || installedDigests.intersect(archiveDigests).isEmpty()) {
+                return "Update signature could not be verified. Download from GitHub instead."
+            }
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedSignatureDigests(pm: PackageManager, pkg: String): Set<String> = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+        }
+        packageInfoSignatureDigests(info)
+    }.getOrDefault(emptySet())
+
+    @Suppress("DEPRECATION")
+    private fun packageInfoSignatureDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners ?: info.signatures
+        } else {
+            info.signatures
+        } ?: return emptySet()
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun openReleaseInBrowser(release: AppUpdateRelease?, launcherContext: Context? = null): Boolean {
@@ -588,9 +653,7 @@ class AppUpdateManager(
                 val url = asset.optString("browser_download_url").trim()
                 val size = asset.optLong("size", 0L).coerceAtLeast(0L)
                 if (!name.endsWith(".apk", ignoreCase = true)) continue
-                if (!url.startsWith("https://", ignoreCase = true) &&
-                    !url.startsWith("http://", ignoreCase = true)
-                ) continue
+                if (!url.startsWith("https://", ignoreCase = true)) continue
 
                 if (fallbackApkUrl.isBlank()) {
                     fallbackApkName = name

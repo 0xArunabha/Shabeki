@@ -345,7 +345,7 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                         if (snap.repeatMode == 0 && !snap.repeatOne && snap.queue.isNotEmpty() && idx >= snap.queue.lastIndex - 1) {
                             musicCoordinator.extendQueueWithAutoplayIfNeeded(snap.queue, idx)
                         }
-                    }
+                    } ?: musicCoordinator.onQueueCleared()
                     _uiState.update { it.copy(streamCacheUsedBytes = container.currentStreamCacheUsedBytes()) }
                 }
         }
@@ -723,6 +723,8 @@ class KissaViewModel(application: Application) : AndroidViewModel(application) {
                         lastTickWallMs = now
                     } else if (lastTickWallMs > 0L) {
                         accumulatedPlayMs += (now - lastTickWallMs).coerceIn(0L, 2000L)
+                        lastTickWallMs = now
+                    } else {
                         lastTickWallMs = now
                     }
                     if (track.sourceType != SourceType.AUDIOBOOK && !track.isLiveStream) {

@@ -134,7 +134,7 @@ private fun computeSweepHeadMetrics(
     val visualLine = layout.getLineForOffset(idx0).coerceIn(0, layout.lineCount - 1)
     val isRtl = layout.getParagraphDirection(visualLine) == ResolvedTextDirection.Rtl
     val leftX = layout.getHorizontalPosition(idx0, usePrimaryDirection = true)
-    val rightX = if (idx0 + 1 < textLength) {
+    val rightX = if (idx0 + 1 < textLength && layout.getLineForOffset(idx0 + 1) == visualLine) {
         layout.getHorizontalPosition(idx0 + 1, usePrimaryDirection = true)
     } else {
         if (isRtl) layout.getLineLeft(visualLine) else layout.getLineRight(visualLine)

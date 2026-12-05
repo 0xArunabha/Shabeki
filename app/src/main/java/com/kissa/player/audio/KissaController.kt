@@ -929,6 +929,11 @@ class KissaController(
             val cacheKey = when {
                 track.isLiveStream || track.sourceType == SourceType.RADIO -> "live_${track.id}"
                 !track.ytmVideoId.isNullOrBlank() -> "ytm_${track.ytmVideoId}"
+                track.sourceType == SourceType.NAVIDROME -> {
+                    val songId = com.kissa.player.data.source.NavidromeProvider.parseSongIdFromSymbolicUri(track.mediaUri)
+                        ?: track.id.removePrefix("nd_")
+                    "nd_$songId"
+                }
                 track.mediaUri.startsWith("http", true) -> "stream_${track.id}"
                 else -> null
             }

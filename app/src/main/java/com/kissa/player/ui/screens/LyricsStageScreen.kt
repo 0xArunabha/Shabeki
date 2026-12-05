@@ -138,13 +138,13 @@ fun LyricsStageScreen(
     onRefreshLyrics: () -> Unit,
     onSaveEditedLyrics: (List<LyricLine>, Long) -> Unit,
     onResetEditedLyrics: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
     onShareLyricLines: ((List<String>) -> Unit)? = null,
     floatingLyricsEnabled: Boolean = false,
     onToggleFloatingLyrics: ((Boolean) -> Unit)? = null,
     autoSyncStatus: AutoSyncStatus = AutoSyncStatus.Idle,
-    onAutoSync: (() -> Unit)? = null,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    onAutoSync: (() -> Unit)? = null
 ) {
     val colors = LocalKissaColors.current
     val typo = LocalKissaTypography.current
@@ -162,7 +162,7 @@ fun LyricsStageScreen(
     var isShareSelectionMode by remember(track?.id) { mutableStateOf(false) }
     var selectedIndices by remember(track?.id) { mutableStateOf<Set<Int>>(emptySet()) }
     var showMoreMenu by remember { mutableStateOf(false) }
-    var showRawTextEditor by remember { mutableStateOf(false) }
+    var showRawTextEditor by remember(track?.id) { mutableStateOf(false) }
 
     val ambientSeed = albumSeedColor ?: colors.primary
     val stageWash = lerp(colors.primary, ambientSeed, 0.56f)
@@ -805,7 +805,7 @@ fun LyricsStageScreen(
             },
             onDismiss = { showRawTextEditor = false },
             onSave = { rawInput ->
-                val (parsed, _) = LyricsParsers.parseAutoDetect(rawInput)
+                val parsed = LyricsParsers.parseMixedLrcOrPlain(rawInput)
                 if (parsed.isNotEmpty()) {
                     onSaveEditedLyrics(parsed, lyricOffsetMs)
                 }

@@ -1,6 +1,8 @@
 package com.kissa.player
 
+import com.kissa.player.data.lyrics.FloatSampleBuffer
 import com.kissa.player.data.lyrics.LyricsAutoSyncDsp
+import com.kissa.player.data.lyrics.ResampleCursor
 import com.kissa.player.data.model.LyricLine
 import com.kissa.player.data.model.LyricWord
 import org.junit.Assert.assertEquals
@@ -95,6 +97,50 @@ class LyricsAutoSyncDspTest {
         assertEquals(12_000L, adjusted[0].endTimeMs)
         assertEquals(10_000L, adjusted[0].words[0].startMs)
         assertEquals(11_000L, adjusted[0].words[1].startMs)
+    }
+
+    @Test
+    fun appendMonoChunkToMono16kPreservesExactPhaseAcrossOddPacketSizes() {
+        val packetFrames = 1024
+        val packetCount = 8_437 // ~180s of 48 kHz AAC frames where 1024 % 3 != 0
+        val expectedSamples = (((packetFrames.toLong() * packetCount - 1) * 16_000L) / 48_000L).toInt() + 1
+        val cursor = ResampleCursor()
+        val buffer = FloatSampleBuffer(expectedSamples + 32)
+        val chunk = FloatArray(packetFrames) { 0.25f }
+
+        repeat(packetCount) {
+            LyricsAutoSyncDsp.appendMonoChunkToMono16k(
+                monoFrames = chunk,
+                frameCount = packetFrames,
+                sourceSampleRate = 48_000,
+                cursor = cursor,
+                outBuffer = buffer
+            )
+        }
+
+        assertTrue(
+            "Expected continuous resampled length ~$expectedSamples, got ${buffer.size}",
+            abs(buffer.size - expectedSamples) <= 2
+        )
+    }
+
+    @Test
+    fun analyzeAlignmentRecoversRealLinearDriftOverLongSpan() {
+        val lyricStartsMs = (6..78 step 4).map { it * 1_000L }
+        val trueOffsetMs = 1_200L
+        val trueScale = 1.0075f
+        val audioStartsMs = lyricStartsMs.map { t ->
+            ((t - trueOffsetMs) / trueScale).toLong()
+        }
+        val mono16k = synthesizeVocalPhraseAudio(durationSec = 84, phraseStartsMs = audioStartsMs)
+        val driftedLyrics = lyricStartsMs.mapIndexed { idx, t ->
+            LyricLine(timeMs = t, text = "Phrase line ${idx + 1}", endTimeMs = t + 2_500L)
+        }
+
+        val res = LyricsAutoSyncDsp.analyzeAlignment(mono16k, driftedLyrics)
+        assertTrue("Expected confident drift alignment, got $res", res.isConfident)
+        assertTrue("Expected driftScale near $trueScale, got ${res.driftScale}", abs(res.driftScale - trueScale) <= 0.002f)
+        assertTrue("Expected requiresDriftAdjustment == true, got $res", res.requiresDriftAdjustment)
     }
 
     private fun synthesizeVocalPhraseAudio(

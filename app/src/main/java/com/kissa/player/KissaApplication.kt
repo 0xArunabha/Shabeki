@@ -159,6 +159,7 @@ class AppContainer(private val app: Application) {
         onCacheMutated = { protectedKey ->
             enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
         },
+        evictionLock = cacheTrimMutex,
         resolveRemoteStreamUrl = { track ->
             if (track.sourceType == com.kissa.player.data.model.SourceType.NAVIDROME ||
                 track.mediaUri.startsWith("${NavidromeProvider.SYMBOLIC_STREAM_SCHEME}://")
@@ -315,7 +316,9 @@ class AppContainer(private val app: Application) {
             allEntries += ytmCacheManager.getOldestFirstCacheRecords()
             allEntries += UnifiedCacheManager.collectBookCacheRecords(bookCacheManager.cacheDirectory)
 
-            val protectedSet = protectedKey?.let { setOf(it) } ?: emptySet()
+            val protectedSet = protectedKey?.let {
+                setOf(it, com.kissa.player.data.source.BookCacheManager.safeFileKey(it))
+            } ?: emptySet()
             val plan = UnifiedCacheManager.planOldestFirstEviction(allEntries, capBytes, protectedSet)
             plan.evictEntries.forEach { target ->
                 when (target.category) {

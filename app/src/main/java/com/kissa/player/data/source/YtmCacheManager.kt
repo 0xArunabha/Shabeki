@@ -41,6 +41,7 @@ class YtmCacheManager(
     private val dao: CachedYtmAudioDao,
     private val canDownloadNow: () -> String? = { null },
     private val onCacheMutated: suspend (String?) -> Unit = {},
+    private val evictionLock: Mutex? = null,
     private val resolveRemoteStreamUrl: suspend (Track) -> String? = { track ->
         track.mediaUri.takeIf { it.startsWith("http", true) }
     }
@@ -234,7 +235,7 @@ class YtmCacheManager(
                 if (myToken.cancelled) return@withContext DownloadResult.Cancelled
 
                 val ext = if (resolved.isWebmContainer) "webm" else "m4a"
-                val finalFile = File(cacheDir, "$videoId.$ext")
+                val finalFile = File(cacheDir, "${safeFileKey(videoId)}.$ext")
 
                 try {
                     partFile.delete()
@@ -330,7 +331,7 @@ class YtmCacheManager(
         dao.deleteByVideoId(videoId)
     }
 
-    private fun safeFileKey(raw: String): String =
+    internal fun safeFileKey(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {
@@ -353,6 +354,15 @@ class YtmCacheManager(
     }
 
     private suspend fun evictIfOverLimit(excludeVideoId: String) {
+        val lock = evictionLock
+        if (lock != null && !lock.holdsLock(Unit)) {
+            lock.withLock { evictIfOverLimitLocked(excludeVideoId) }
+        } else {
+            evictIfOverLimitLocked(excludeVideoId)
+        }
+    }
+
+    private suspend fun evictIfOverLimitLocked(excludeVideoId: String) {
         if (dynamicLimitBytes >= CacheLimitPolicy.UNLIMITED_SENTINEL_BYTES) return
         val entries = dao.getAllOldestFirstOnce().toMutableList()
         var total = entries.sumOf { it.fileSizeBytes }

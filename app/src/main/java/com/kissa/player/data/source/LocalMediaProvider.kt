@@ -173,42 +173,45 @@ class LocalMediaProvider(private val context: Context) : MusicProvider {
 
         return runCatching {
             val extractor = MediaExtractor()
-            extractor.setDataSource(context, Uri.parse(uriString), null)
-            var label: String? = null
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-                if (mime.startsWith("audio/")) {
-                    val sampleRateHz = headerInfo?.sampleRateHz
-                        ?: if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        } else 44_100
-                    val sampleRate = sampleRateHz / 1000.0
-                    val bitDepth = headerInfo?.bitDepth
-                        ?: if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                            when (format.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
-                                AudioFormat.ENCODING_PCM_FLOAT -> 32
-                                AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
-                                AudioFormat.ENCODING_PCM_32BIT -> 32
-                                AudioFormat.ENCODING_PCM_16BIT -> 16
-                                else -> null
-                            }
+            try {
+                extractor.setDataSource(context, Uri.parse(uriString), null)
+                var label: String? = null
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                    if (mime.startsWith("audio/")) {
+                        val sampleRateHz = headerInfo?.sampleRateHz
+                            ?: if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                                format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            } else 44_100
+                        val sampleRate = sampleRateHz / 1000.0
+                        val bitDepth = headerInfo?.bitDepth
+                            ?: if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                                when (format.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
+                                    AudioFormat.ENCODING_PCM_FLOAT -> 32
+                                    AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+                                    AudioFormat.ENCODING_PCM_32BIT -> 32
+                                    AudioFormat.ENCODING_PCM_16BIT -> 16
+                                    else -> null
+                                }
+                            } else null
+                        val bitrate = if (bitDepth == null && format.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                            "${format.getInteger(MediaFormat.KEY_BIT_RATE) / 1000} KBPS"
                         } else null
-                    val bitrate = if (bitDepth == null && format.containsKey(MediaFormat.KEY_BIT_RATE)) {
-                        "${format.getInteger(MediaFormat.KEY_BIT_RATE) / 1000} KBPS"
-                    } else null
-                    val srText = if (sampleRate % 1.0 == 0.0) {
-                        "${sampleRate.toInt()} KHZ"
-                    } else {
-                        "${"%.1f".format(sampleRate)} KHZ"
+                        val srText = if (sampleRate % 1.0 == 0.0) {
+                            "${sampleRate.toInt()} KHZ"
+                        } else {
+                            "${"%.1f".format(sampleRate)} KHZ"
+                        }
+                        val depthText = bitDepth?.let { "$it-BIT" }
+                        label = listOfNotNull(codecLabelFromMime(mime), depthText, srText, bitrate).joinToString(" · ")
+                        break
                     }
-                    val depthText = bitDepth?.let { "$it-BIT" }
-                    label = listOfNotNull(codecLabelFromMime(mime), depthText, srText, bitrate).joinToString(" · ")
-                    break
                 }
+                label
+            } finally {
+                runCatching { extractor.release() }
             }
-            extractor.release()
-            label
         }.getOrNull() ?: headerInfo?.let { info ->
             val sr = info.sampleRateHz / 1000.0
             val srText = if (sr % 1.0 == 0.0) "${sr.toInt()} KHZ" else "${"%.1f".format(sr)} KHZ"

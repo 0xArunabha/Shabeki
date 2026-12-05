@@ -9,6 +9,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 data class DictionaryDefinition(
     val definition: String,
@@ -41,7 +42,7 @@ sealed interface DictionaryResult {
 class DictionaryProvider(
     private val httpClient: OkHttpClient
 ) {
-    private val memoryCache = HashMap<String, DictionaryEntry>()
+    private val memoryCache = ConcurrentHashMap<String, DictionaryEntry>()
 
     suspend fun lookupWord(rawSelected: String): DictionaryResult = withContext(Dispatchers.IO) {
         val word = normalizeWordForLookup(rawSelected)

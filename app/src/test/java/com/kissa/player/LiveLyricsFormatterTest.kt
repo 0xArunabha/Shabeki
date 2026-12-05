@@ -66,8 +66,8 @@ class LiveLyricsFormatterTest {
     @Test
     fun formatShortChipPreservesShortTextAndTruncatesLongText() {
         assertEquals("Short line", LiveLyricsFormatter.formatShortChip("  Short\nline "))
-        val truncated = LiveLyricsFormatter.formatShortChip("This is an extraordinarily long lyric line", maxChars = 20)
-        assertTrue(truncated.length <= 20)
+        val truncated = LiveLyricsFormatter.formatShortChip("This is an extraordinarily long lyric line", maxChars = 12)
+        assertTrue(truncated.length <= 12)
         assertTrue(truncated.endsWith("…"))
     }
 }

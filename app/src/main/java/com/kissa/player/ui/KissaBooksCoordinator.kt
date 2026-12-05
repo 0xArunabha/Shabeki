@@ -856,6 +856,7 @@ internal class KissaBooksCoordinator(
                     maybeStartPairedAmbientPlaylist(updatedBook.id)
                 }
             }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
                 uiState.update {
                     it.copy(
                         showCoverTitlePage = false,

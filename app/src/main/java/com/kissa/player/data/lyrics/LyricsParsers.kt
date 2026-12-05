@@ -398,6 +398,31 @@ object LyricsParsers {
         return plain to false
     }
 
+    /**
+     * Parses editor text where `[mm:ss.xx]` timed lines and plain untimed lines may coexist
+     * (e.g. partially tap-synced lyrics), preserving untimed lines instead of dropping them.
+     */
+    fun parseMixedLrcOrPlain(rawInput: String): List<LyricLine> {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.contains("<tt", ignoreCase = true) || trimmed.contains("<p begin=", ignoreCase = true)) {
+            val (ttml, _) = parseAutoDetect(trimmed)
+            if (ttml.isNotEmpty()) return ttml
+        }
+        val out = mutableListOf<LyricLine>()
+        for (rawLine in rawInput.lines()) {
+            val clean = rawLine.trim()
+            if (clean.isEmpty()) continue
+            val lrcLine = parseLrc(clean)
+            if (lrcLine.isNotEmpty()) {
+                out += lrcLine
+            } else {
+                out += LyricLine(timeMs = -1L, text = clean)
+            }
+        }
+        return out
+    }
+
     fun encodeLinesJson(lines: List<LyricLine>): String {
         val arr = JSONArray()
         for (line in lines) {

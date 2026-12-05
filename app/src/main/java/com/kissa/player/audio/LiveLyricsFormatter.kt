@@ -27,7 +27,7 @@ object LiveLyricsFormatter {
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-    fun formatShortChip(lineText: String, maxChars: Int = 26): String {
+    fun formatShortChip(lineText: String, maxChars: Int = 12): String {
         val clean = formatLineText(lineText)
         if (clean.length <= maxChars) return clean
         val slice = clean.take((maxChars - 1).coerceAtLeast(1)).trimEnd()

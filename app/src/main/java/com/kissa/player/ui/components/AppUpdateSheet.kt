@@ -246,7 +246,7 @@ fun AppUpdateOverlay(
                         )
                         if (release != null && state.phase != AppUpdatePhase.UP_TO_DATE) {
                             Text(
-                                text = "→",
+                                text = "to",
                                 style = typo.monoMicro,
                                 color = colors.outline
                             )

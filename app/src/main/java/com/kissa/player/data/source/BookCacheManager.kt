@@ -109,7 +109,7 @@ class BookCacheManager(
             f.exists() && f.length() > 0L && (!f.extension.equals("epub", true) || hasZipMagicHeader(f))
         } else {
             val dir = File(booksDir, safeFileKey(book.id))
-            dir.exists() && (dir.listFiles()?.isNotEmpty() == true)
+            dir.exists() && (dir.listFiles()?.any { it.isFile && !it.name.endsWith(".part") && it.length() > 1024L } == true)
         }
     }
 
@@ -168,13 +168,16 @@ class BookCacheManager(
         val extractor = epubImageExtractor(book.id)
         val localUri = book.localFilePath
         if (!localUri.isNullOrBlank() && localUri.startsWith("content://")) {
-            context.contentResolver.openInputStream(Uri.parse(localUri))?.use { inp ->
-                return@withContext if (book.sourceFormat.equals("EPUB", true)) {
-                    EpubTextParser.parseEpub(inp, book.title, extractor)
-                } else {
-                    EpubTextParser.parsePlainTextBook(inp.bufferedReader().readText(), book.title)
+            val parsedFromContent = runCatching {
+                context.contentResolver.openInputStream(Uri.parse(localUri))?.use { inp ->
+                    if (book.sourceFormat.equals("EPUB", true)) {
+                        EpubTextParser.parseEpub(inp, book.title, extractor)
+                    } else {
+                        EpubTextParser.parsePlainTextBook(readBoundedUtf8Text(inp), book.title)
+                    }
                 }
-            }
+            }.getOrNull()
+            if (parsedFromContent != null) return@withContext parsedFromContent
         }
 
         val file = cacheEbookIfNeeded(book)
@@ -186,7 +189,7 @@ class BookCacheManager(
                 EpubTextParser.parseEpub(inp, book.title, extractor)
             }
         } else {
-            val raw = file.readText(Charsets.UTF_8)
+            val raw = FileInputStream(file).use { inp -> readBoundedUtf8Text(inp) }
             EpubTextParser.parsePlainTextBook(raw, book.title)
         }
     }
@@ -252,52 +255,68 @@ class BookCacheManager(
     ): BookItem? = withContext(Dispatchers.IO) {
         if (files.isEmpty()) return@withContext null
         val audioDir = File(booksDir, safeFileKey(book.id))
-        if (audioDir.exists()) audioDir.deleteRecursively()
-        audioDir.mkdirs()
+        val stagingDir = File(booksDir, "${safeFileKey(book.id)}.staging_${System.currentTimeMillis()}")
+        stagingDir.mkdirs()
 
-        val sortedInputs = files.sortedBy { (uri, name) ->
-            (name ?: uri.lastPathSegment.orEmpty()).lowercase()
-        }
-
-        val chapters = mutableListOf<AudiobookChapter>()
-        var primaryFormat = "AUDIO"
-        sortedInputs.forEachIndexed { idx, (uri, rawName) ->
-            val name = rawName?.ifBlank { null }
-                ?: uri.lastPathSegment?.substringAfterLast('/')
-                ?: "Chapter ${idx + 1}"
-            val ext = detectAudioExtension(name) ?: "mp3"
-            if (idx == 0) primaryFormat = ext.uppercase()
-            val outFile = File(audioDir, "ch_${idx.toString().padStart(3, '0')}.$ext")
-            val copied = context.contentResolver.openInputStream(uri)?.use { inp ->
-                FileOutputStream(outFile).use { out -> inp.copyTo(out) }
-                true
-            } ?: false
-            if (copied && outFile.length() > 0L) {
-                val durMs = readAudioDurationMs(outFile)
-                val cleanTitle = name.substringBeforeLast('.').replace('_', ' ').trim()
-                    .ifBlank { "Chapter ${idx + 1}" }
-                chapters += AudiobookChapter(
-                    index = chapters.size,
-                    title = cleanTitle,
-                    streamUrl = Uri.fromFile(outFile).toString(),
-                    durationMs = durMs,
-                    sizeBytes = outFile.length()
-                )
+        try {
+            val sortedInputs = files.sortedBy { (uri, name) ->
+                (name ?: uri.lastPathSegment.orEmpty()).lowercase()
             }
-        }
-        if (chapters.isEmpty()) return@withContext null
 
-        book.copy(
-            mediaType = BookMediaType.AUDIOBOOK,
-            sourceFormat = primaryFormat,
-            localFilePath = audioDir.absolutePath,
-            availabilityNote = "",
-            chapterCount = chapters.size,
-            totalDurationMs = chapters.sumOf { it.durationMs },
-            fileSizeBytes = chapters.sumOf { it.sizeBytes },
-            chapters = chapters,
-            addedAtMs = System.currentTimeMillis()
-        )
+            val stagedChapters = mutableListOf<AudiobookChapter>()
+            var primaryFormat = "AUDIO"
+            sortedInputs.forEachIndexed { idx, (uri, rawName) ->
+                val name = rawName?.ifBlank { null }
+                    ?: uri.lastPathSegment?.substringAfterLast('/')
+                    ?: "Chapter ${idx + 1}"
+                val ext = detectAudioExtension(name) ?: "mp3"
+                if (idx == 0) primaryFormat = ext.uppercase()
+                val stagedFile = File(stagingDir, "ch_${idx.toString().padStart(3, '0')}.$ext")
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { inp ->
+                        FileOutputStream(stagedFile).use { out -> inp.copyTo(out) }
+                        true
+                    } ?: false
+                }.getOrDefault(false)
+                if (copied && stagedFile.length() > 0L) {
+                    val durMs = readAudioDurationMs(stagedFile)
+                    val cleanTitle = name.substringBeforeLast('.').replace('_', ' ').trim()
+                        .ifBlank { "Chapter ${idx + 1}" }
+                    val finalFile = File(audioDir, stagedFile.name)
+                    stagedChapters += AudiobookChapter(
+                        index = stagedChapters.size,
+                        title = cleanTitle,
+                        streamUrl = Uri.fromFile(finalFile).toString(),
+                        durationMs = durMs,
+                        sizeBytes = stagedFile.length()
+                    )
+                }
+            }
+            if (stagedChapters.isEmpty()) return@withContext null
+
+            if (audioDir.exists()) audioDir.deleteRecursively()
+            if (!stagingDir.renameTo(audioDir)) {
+                audioDir.mkdirs()
+                stagingDir.listFiles()?.forEach { f ->
+                    f.copyTo(File(audioDir, f.name), overwrite = true)
+                }
+                stagingDir.deleteRecursively()
+            }
+
+            book.copy(
+                mediaType = BookMediaType.AUDIOBOOK,
+                sourceFormat = primaryFormat,
+                localFilePath = audioDir.absolutePath,
+                availabilityNote = "",
+                chapterCount = stagedChapters.size,
+                totalDurationMs = stagedChapters.sumOf { it.durationMs },
+                fileSizeBytes = stagedChapters.sumOf { it.sizeBytes },
+                chapters = stagedChapters,
+                addedAtMs = System.currentTimeMillis()
+            )
+        } finally {
+            if (stagingDir.exists()) stagingDir.deleteRecursively()
+        }
     }
 
     private fun resolveEbookFormat(uri: Uri, name: String): String? {
@@ -387,27 +406,29 @@ class BookCacheManager(
     private fun downloadUrlToFile(url: String, dest: File) {
         dest.parentFile?.mkdirs()
         val tmp = File(dest.parentFile, "${dest.name}.part")
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", SHABEKI_USER_AGENT)
-            .build()
-        downloadClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val body = resp.body ?: error("Empty download body")
-            body.byteStream().use { inp ->
-                FileOutputStream(tmp).use { out ->
-                    inp.copyTo(out)
+        try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", SHABEKI_USER_AGENT)
+                .build()
+            downloadClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val body = resp.body ?: error("Empty download body")
+                body.byteStream().use { inp ->
+                    FileOutputStream(tmp).use { out ->
+                        inp.copyTo(out)
+                    }
                 }
             }
-        }
-        if (dest.extension.equals("epub", ignoreCase = true) && !hasZipMagicHeader(tmp)) {
-            runCatching { tmp.delete() }
-            error("Server did not return a valid EPUB package.")
-        }
-        if (dest.exists()) dest.delete()
-        if (!tmp.renameTo(dest)) {
-            tmp.copyTo(dest, overwrite = true)
-            tmp.delete()
+            if (dest.extension.equals("epub", ignoreCase = true) && !hasZipMagicHeader(tmp)) {
+                error("Server did not return a valid EPUB package.")
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+            }
+        } finally {
+            runCatching { if (tmp.exists()) tmp.delete() }
         }
     }
 
@@ -419,8 +440,27 @@ class BookCacheManager(
         return if (local != null) Uri.fromFile(local).toString() else chapter.streamUrl
     }
 
+    private fun readBoundedUtf8Text(input: InputStream, maxBytes: Int = 16 * 1024 * 1024): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (total < maxBytes) {
+            val toRead = minOf(buffer.size, maxBytes - total)
+            val n = input.read(buffer, 0, toRead)
+            if (n <= 0) break
+            out.write(buffer, 0, n)
+            total += n
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     private fun safeFileKey(raw: String): String =
-        raw.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        Companion.safeFileKey(raw)
+
+    companion object {
+        fun safeFileKey(raw: String): String =
+            raw.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+    }
 }
 
 internal fun inferLocalBookFormat(

@@ -7,7 +7,9 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -98,6 +100,7 @@ class KissaPlaybackService : MediaLibraryService() {
     private var floatingSuppressedByStage = false
     private var activeSurfaceTrack: Track? = null
     private var activeSurfaceLyrics: LyricsResult? = null
+    private var lastRetriedYtmMediaId: String? = null
     private var surfaceLyricsLoadJob: Job? = null
     private var surfaceTickerJob: Job? = null
 
@@ -218,6 +221,7 @@ class KissaPlaybackService : MediaLibraryService() {
                     if (resolvedUrl != null) {
                         dataSpec.buildUpon()
                             .setUri(Uri.parse(resolvedUrl))
+                            .setKey(offlineKey)
                             .build()
                     } else {
                         throw IOException("Navidrome stream unavailable ($songId)")
@@ -251,7 +255,10 @@ class KissaPlaybackService : MediaLibraryService() {
                         )
                         val resigned = runBlocking { appContainer.navidromeProvider.resolveStreamUri(stub) }
                         if (resigned != null) {
-                            return@Factory dataSpec.buildUpon().setUri(Uri.parse(resigned)).build()
+                            return@Factory dataSpec.buildUpon()
+                                .setUri(Uri.parse(resigned))
+                                .setKey("nd_$legacySongId")
+                                .build()
                         }
                     }
                     dataSpec
@@ -387,11 +394,22 @@ class KissaPlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val uri = player.currentMediaItem?.localConfiguration?.uri
+                val item = player.currentMediaItem ?: return
+                val uri = item.localConfiguration?.uri
                 if (uri?.scheme == "ytm") {
                     val vid = uri.host ?: uri.schemeSpecificPart.trimStart('/')
                     if (vid.isNotBlank()) {
                         appContainer.ytmProvider.invalidateCachedStream(vid)
+                        if (lastRetriedYtmMediaId != item.mediaId) {
+                            lastRetriedYtmMediaId = item.mediaId
+                            val resumePos = player.currentPosition.coerceAtLeast(0L)
+                            serviceScope.launch {
+                                appContainer.ytmProvider.invalidateCachedStream(vid)
+                                player.seekTo(player.currentMediaItemIndex, resumePos)
+                                player.prepare()
+                                player.playWhenReady = true
+                            }
+                        }
                     }
                 }
             }
@@ -457,6 +475,16 @@ class KissaPlaybackService : MediaLibraryService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
+                val trustedCaller = controller.uid == Process.myUid() ||
+                    controller.packageName == packageName ||
+                    controller.isTrusted ||
+                    session.isMediaNotificationController(controller) ||
+                    session.isAutomotiveController(controller) ||
+                    session.isAutoCompanionController(controller) ||
+                    controller.packageName == ANDROID_AUTO_PACKAGE
+                if (!trustedCaller) {
+                    return MediaSession.ConnectionResult.reject()
+                }
                 val baseCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                     .add(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
@@ -1070,6 +1098,7 @@ class KissaPlaybackService : MediaLibraryService() {
     companion object {
         const val CMD_TOGGLE_FAVORITE = "com.sabeki.player.CMD_TOGGLE_FAVORITE"
         const val CMD_CYCLE_REPEAT = "com.sabeki.player.CMD_CYCLE_REPEAT"
+        private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
     }
 }
 
@@ -1478,13 +1507,17 @@ private class KissaDspAudioSink(
     }
 
     override fun setOffloadMode(offloadMode: Int) {
-        intSink.setOffloadMode(offloadMode)
-        floatSink.setOffloadMode(offloadMode)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            intSink.setOffloadMode(offloadMode)
+            floatSink.setOffloadMode(offloadMode)
+        }
     }
 
     override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {
-        intSink.setOffloadDelayPadding(delayInFrames, paddingInFrames)
-        floatSink.setOffloadDelayPadding(delayInFrames, paddingInFrames)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            intSink.setOffloadDelayPadding(delayInFrames, paddingInFrames)
+            floatSink.setOffloadDelayPadding(delayInFrames, paddingInFrames)
+        }
     }
 
     override fun setVolume(volume: Float) {

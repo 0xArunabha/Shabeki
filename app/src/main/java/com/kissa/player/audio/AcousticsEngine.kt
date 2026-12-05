@@ -46,12 +46,19 @@ data class ResolvedTrackAudioSpec(
 @OptIn(UnstableApi::class)
 class AcousticsEngine(private val context: Context) {
 
+    @Volatile
     private var currentSessionId: Int = 0
+    @Volatile
     private var currentTelemetryTrackId: String? = null
+    @Volatile
     private var currentSourceSampleRateHz: Int = 0
+    @Volatile
     private var currentSourceBitDepth: Int? = null
+    @Volatile
     private var currentReplayGainInfo: ReplayGainInfo? = null
+    @Volatile
     private var isAudiobookPlaybackActive: Boolean = false
+    @Volatile
     private var lastConnectedOutputDeviceType: String? = null
     private var lastAppliedStage3DConfig: Stage3DConfig? = null
 

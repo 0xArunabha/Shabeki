@@ -1570,7 +1570,7 @@ private fun SettingsBackupBody(
             ) {
                 Text("Backup file", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                 Text(
-                    text = "$playlistCount playlists, $favoriteCount favorites, $logsCount history items and saved books.",
+                    text = "$playlistCount playlists, $favoriteCount favorites, $logsCount history items and book notes.",
                     style = typo.body,
                     color = colors.onSurfaceVariant
                 )
@@ -1904,7 +1904,7 @@ private fun SettingsAboutBody(
                     Icon(Icons.Rounded.Replay, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                     Column {
                         Text("Welcome guide", style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
-                        Text("See how rooms, imports and backups work.", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                        Text("See how rooms, imports and backup work.", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
                     }
                 }
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))

@@ -64,6 +64,8 @@ internal class KissaMusicCoordinator(
     private var lastLoggedTrackId: String? = null
     private var currentLogRowId: Long = 0L
     private var lastScrobbledTrackId: String? = null
+    private var reloadCratesJob: Job? = null
+    private var offsetSaveJob: Job? = null
     private var ytmSearchJob: Job? = null
     private var activeTrackJob: Job? = null
     private var lyricsRefreshJob: Job? = null
@@ -87,7 +89,8 @@ internal class KissaMusicCoordinator(
         savedYtm: List<Track> = emptyList(),
         savedHiRes: List<Track> = emptyList()
     ) {
-        scope.launch {
+        reloadCratesJob?.cancel()
+        reloadCratesJob = scope.launch {
             val enrichedHiRes = repository.archiveOrgProvider.attachCachedSpecs(savedHiRes)
             val crates = repository.loadLocalAndSampleCrates(savedYtm, enrichedHiRes)
             val flattened = withContext(Dispatchers.Default) {
@@ -1003,15 +1006,22 @@ internal class KissaMusicCoordinator(
 
         activeTrackJob?.cancel()
         lyricsRefreshJob?.cancel()
+        autoSyncJob?.cancel()
+        uiState.update {
+            it.copy(
+                lyrics = emptyList(),
+                lyricsSynced = false,
+                lyricsSourceLabel = "",
+                lyricOffsetMs = 0L,
+                isLoadingLyrics = true,
+                autoSyncStatus = AutoSyncStatus.Idle
+            )
+        }
         activeTrackJob = scope.launch {
             val seed = repository.extractAlbumSeedColor(track)
             if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
-                it.copy(
-                    albumSeedColor = seed,
-                    autoSyncStatus = AutoSyncStatus.Idle,
-                    isLoadingLyrics = true
-                )
+                it.copy(albumSeedColor = seed)
             }
 
             if (track.sourceType == SourceType.ARCHIVE_ORG) {
@@ -1242,6 +1252,22 @@ internal class KissaMusicCoordinator(
         }
     }
 
+    fun onQueueCleared() {
+        activeTrackJob?.cancel()
+        lyricsRefreshJob?.cancel()
+        autoSyncJob?.cancel()
+        uiState.update {
+            it.copy(
+                lyrics = emptyList(),
+                lyricsSynced = false,
+                lyricsSourceLabel = "",
+                lyricOffsetMs = 0L,
+                isLoadingLyrics = false,
+                autoSyncStatus = AutoSyncStatus.Idle
+            )
+        }
+    }
+
     private fun persistLyricOffset(offsetMs: Long) {
         val track = playback.value.currentTrack ?: return
         if (track.sourceType == SourceType.AUDIOBOOK) return
@@ -1256,7 +1282,8 @@ internal class KissaMusicCoordinator(
         } else {
             null
         }
-        scope.launch {
+        offsetSaveJob?.cancel()
+        offsetSaveJob = scope.launch {
             lyricsRepository.saveOffset(track, currentResult, offsetMs)
         }
     }

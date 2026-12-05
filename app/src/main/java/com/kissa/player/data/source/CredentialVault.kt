@@ -102,8 +102,15 @@ class CredentialVault(
 
     private val credentialsFile = File(noBackupDir, FILE_NAME)
     private val lock = Any()
-    private val _credentials = MutableStateFlow(readFromDisk())
+    private val _credentials = MutableStateFlow(SecretCredentials())
     val credentialsFlow: StateFlow<SecretCredentials> = _credentials.asStateFlow()
+
+    @Volatile
+    private var ciphertextUnreadable: Boolean = false
+
+    init {
+        _credentials.value = readFromDisk()
+    }
 
     fun current(): SecretCredentials = _credentials.value
 
@@ -159,19 +166,28 @@ class CredentialVault(
             val raw = credentialsFile.readText(Charsets.UTF_8)
             val isEncryptedEnvelope = raw.startsWith(ENCRYPTED_PREFIX)
             val jsonText = if (isEncryptedEnvelope) {
-                val activeCipher = cipher ?: return@runCatching SecretCredentials()
+                val activeCipher = cipher ?: run {
+                    ciphertextUnreadable = true
+                    return@runCatching SecretCredentials()
+                }
                 val cipherBytes = Base64.getDecoder().decode(raw.removePrefix(ENCRYPTED_PREFIX).trim())
                 activeCipher.decrypt(cipherBytes)
             } else {
                 raw
             }
             val parsed = parseJson(jsonText)
+            ciphertextUnreadable = false
             if (!isEncryptedEnvelope && cipher != null) {
                 // Transparently upgrade legacy plaintext files to Keystore AES-GCM ciphertext
                 writeToDisk(parsed)
             }
             parsed
-        }.getOrDefault(SecretCredentials())
+        }.getOrElse {
+            if (credentialsFile.exists() && credentialsFile.length() > 0L) {
+                ciphertextUnreadable = true
+            }
+            SecretCredentials()
+        }
     }
 
     private fun parseJson(jsonText: String): SecretCredentials {
@@ -186,6 +202,10 @@ class CredentialVault(
     }
 
     private fun writeToDisk(value: SecretCredentials) {
+        if (ciphertextUnreadable) {
+            // Preserve existing unreadable ciphertext rather than overwriting with empty credentials
+            return
+        }
         runCatching {
             credentialsFile.parentFile?.mkdirs()
             val jsonPayload = JSONObject().apply {
@@ -195,8 +215,9 @@ class CredentialVault(
                 put("lastFmSecret", value.lastFmSecret)
                 put("lastFmSessionKey", value.lastFmSessionKey)
             }.toString()
-            val persisted = if (cipher != null) {
-                ENCRYPTED_PREFIX + Base64.getEncoder().encodeToString(cipher.encrypt(jsonPayload))
+            val activeCipher = cipher
+            val persisted = if (activeCipher != null) {
+                ENCRYPTED_PREFIX + Base64.getEncoder().encodeToString(activeCipher.encrypt(jsonPayload))
             } else {
                 jsonPayload
             }

@@ -80,15 +80,21 @@ class AudioPcmDecoder(
             created.configure(audioFormat, null, null, 0)
             created.start()
 
-            val monoOut = ArrayList<Float>(16_000 * 60)
             val maxSamples = ((maxDurationMs / 1000.0) * LyricsAutoSyncDsp.TARGET_SAMPLE_RATE).toInt()
+            val monoBuffer = FloatSampleBuffer(initialCapacity = 16_000 * 60)
+            val resampleCursor = ResampleCursor()
+            var scratchMonoChunk = FloatArray(4096)
             val bufferInfo = MediaCodec.BufferInfo()
             var sawInputEos = false
             var sawOutputEos = false
-            var maxDecodedPtsUs = 0L
+            var consecutiveEmptySpins = 0
+            val startedWallMs = System.currentTimeMillis()
 
-            while (!sawOutputEos && monoOut.size < maxSamples) {
+            while (!sawOutputEos && monoBuffer.size < maxSamples) {
                 coroutineContext.ensureActive()
+                if (System.currentTimeMillis() - startedWallMs > MAX_DECODE_WALL_MS) {
+                    return@withContext null
+                }
 
                 if (!sawInputEos) {
                     val inIdx = created.dequeueInputBuffer(TIMEOUT_US)
@@ -123,53 +129,55 @@ class AudioPcmDecoder(
                     }
 
                     outIdx >= 0 -> {
+                        consecutiveEmptySpins = 0
                         val outBuf = created.getOutputBuffer(outIdx)
                         if (outBuf != null && bufferInfo.size > 0 && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
                             val chunk = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
-
-                            if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                                val floatBuf = chunk.asFloatBuffer()
-                                val count = floatBuf.remaining()
-                                val shorts = ShortArray(count)
-                                for (k in 0 until count) {
-                                    shorts[k] = (floatBuf.get(k).coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                                }
-                                LyricsAutoSyncDsp.downsampleInterleavedPcm16ToMono16k(
-                                    shorts,
-                                    count,
-                                    sampleRate,
-                                    channelCount,
-                                    monoOut
-                                )
-                            } else {
-                                val shortBuf = chunk.asShortBuffer()
-                                val count = shortBuf.remaining()
-                                val shorts = ShortArray(count)
-                                shortBuf.get(shorts)
-                                LyricsAutoSyncDsp.downsampleInterleavedPcm16ToMono16k(
-                                    shorts,
-                                    count,
-                                    sampleRate,
-                                    channelCount,
-                                    monoOut
-                                )
+                            val bytesPerSample = when (pcmEncoding) {
+                                AudioFormat.ENCODING_PCM_FLOAT -> 4
+                                AudioFormat.ENCODING_PCM_32BIT -> 4
+                                AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                                else -> 2
                             }
-                            if (bufferInfo.presentationTimeUs > maxDecodedPtsUs) {
-                                maxDecodedPtsUs = bufferInfo.presentationTimeUs
+                            val frameCount = bufferInfo.size / (bytesPerSample * channelCount)
+                            if (frameCount > 0) {
+                                if (scratchMonoChunk.size < frameCount) {
+                                    scratchMonoChunk = FloatArray(frameCount)
+                                }
+                                mixChunkToMono(
+                                    chunk = chunk,
+                                    pcmEncoding = pcmEncoding,
+                                    channelCount = channelCount,
+                                    frameCount = frameCount,
+                                    outMono = scratchMonoChunk
+                                )
+                                LyricsAutoSyncDsp.appendMonoChunkToMono16k(
+                                    monoFrames = scratchMonoChunk,
+                                    frameCount = frameCount,
+                                    sourceSampleRate = sampleRate,
+                                    cursor = resampleCursor,
+                                    outBuffer = monoBuffer
+                                )
                             }
                         }
                         val eos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         created.releaseOutputBuffer(outIdx, false)
                         if (eos) sawOutputEos = true
                     }
+                    else -> {
+                        consecutiveEmptySpins++
+                        if (sawInputEos && consecutiveEmptySpins > MAX_EMPTY_OUTPUT_SPINS_AFTER_EOS) {
+                            break
+                        }
+                    }
                 }
             }
 
-            if (monoOut.size < LyricsAutoSyncDsp.TARGET_SAMPLE_RATE * 5) return@withContext null
-            val finalSize = monoOut.size.coerceAtMost(maxSamples)
-            val resultArr = FloatArray(finalSize) { monoOut[it] }
+            if (monoBuffer.size < LyricsAutoSyncDsp.TARGET_SAMPLE_RATE * 5) return@withContext null
+            val finalSize = monoBuffer.size.coerceAtMost(maxSamples)
+            val resultArr = monoBuffer.toFloatArray(maxSamples = finalSize)
             DecodedAudioSource(
                 mono16kSamples = resultArr,
                 decodedDurationMs = (finalSize.toLong() * 1000L) / LyricsAutoSyncDsp.TARGET_SAMPLE_RATE
@@ -217,6 +225,35 @@ class AudioPcmDecoder(
         return null
     }
 
+    private fun mixChunkToMono(
+        chunk: java.nio.ByteBuffer,
+        pcmEncoding: Int,
+        channelCount: Int,
+        frameCount: Int,
+        outMono: FloatArray
+    ) {
+        val invCh = 1f / channelCount.toFloat()
+        for (f in 0 until frameCount) {
+            var acc = 0f
+            for (c in 0 until channelCount) {
+                val sample = when (pcmEncoding) {
+                    AudioFormat.ENCODING_PCM_FLOAT -> chunk.getFloat().coerceIn(-1f, 1f)
+                    AudioFormat.ENCODING_PCM_32BIT -> (chunk.getInt().toDouble() / 2147483648.0).toFloat()
+                    AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                        val b0 = chunk.get().toInt() and 0xFF
+                        val b1 = chunk.get().toInt() and 0xFF
+                        val b2 = chunk.get().toInt()
+                        val s24 = (b2 shl 16) or (b1 shl 8) or b0
+                        s24 / 8388608f
+                    }
+                    else -> chunk.getShort() / 32768f
+                }
+                acc += sample
+            }
+            outMono[f] = acc * invCh
+        }
+    }
+
     private fun MediaFormat.getIntegerOrDefault(key: String, defaultVal: Int): Int =
         if (containsKey(key)) getInteger(key) else defaultVal
 
@@ -229,5 +266,7 @@ class AudioPcmDecoder(
     companion object {
         const val DEFAULT_MAX_DECODE_MS = 180_000L
         private const val TIMEOUT_US = 10_000L
+        private const val MAX_EMPTY_OUTPUT_SPINS_AFTER_EOS = 400
+        private const val MAX_DECODE_WALL_MS = 45_000L
     }
 }

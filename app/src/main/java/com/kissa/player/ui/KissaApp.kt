@@ -43,7 +43,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -373,11 +375,30 @@ fun KissaApp(
     var hasOverlayPermission by remember {
         mutableStateOf(FloatingLyricsOverlayManager.canDrawOverlays(context))
     }
+    var hasPostNotificationPermission by remember {
+        mutableStateOf(LiveLyricsNotificationManager.hasPostNotificationPermission(context))
+    }
     var canPostPromotedNotifications by remember {
         mutableStateOf(LiveLyricsNotificationManager.canPostPromoted(context))
     }
     var pendingEnableFloatingAfterSettings by remember { mutableStateOf(false) }
     var pendingEnableLivePillAfterSettings by remember { mutableStateOf(false) }
+
+    val postNotificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPostNotificationPermission = granted
+        val promotedNow = LiveLyricsNotificationManager.canPostPromoted(context)
+        canPostPromotedNotifications = promotedNow
+        if (granted) {
+            if (promotedNow) {
+                viewModel.setLiveLyricsPillEnabled(true)
+            } else {
+                pendingEnableLivePillAfterSettings = true
+                LiveLyricsNotificationManager.openPromotionSettings(context)
+            }
+        }
+    }
 
     val handleToggleFloatingLyrics: (Boolean) -> Unit = { enable ->
         if (!enable) {
@@ -396,7 +417,12 @@ fun KissaApp(
         if (!enable) {
             pendingEnableLivePillAfterSettings = false
             viewModel.setLiveLyricsPillEnabled(false)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !LiveLyricsNotificationManager.hasPostNotificationPermission(context)
+        ) {
+            postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else if (LiveLyricsNotificationManager.canPostPromoted(context)) {
+            hasPostNotificationPermission = true
             canPostPromotedNotifications = true
             viewModel.setLiveLyricsPillEnabled(true)
         } else {
@@ -419,9 +445,11 @@ fun KissaApp(
                     pendingEnableFloatingAfterSettings = false
                     viewModel.setFloatingLyricsEnabled(true)
                 }
+                val notifNow = LiveLyricsNotificationManager.hasPostNotificationPermission(context)
                 val promotedNow = LiveLyricsNotificationManager.canPostPromoted(context)
+                hasPostNotificationPermission = notifNow
                 canPostPromotedNotifications = promotedNow
-                if (pendingEnableLivePillAfterSettings && promotedNow) {
+                if (pendingEnableLivePillAfterSettings && notifNow && promotedNow) {
                     pendingEnableLivePillAfterSettings = false
                     viewModel.setLiveLyricsPillEnabled(true)
                 }
@@ -680,6 +708,7 @@ fun KissaApp(
                             onToggleOfflineBook = viewModel::toggleOfflineBook,
                             onRemoveRecentBookSearch = viewModel::removeRecentBookSearch,
                             onClearRecentBookSearches = viewModel::clearRecentBookSearches,
+                            allowBackHandling = !hasFullScreenOverlay,
                             onStartRadio = { t -> viewModel.startRadio(t) },
                             onNotRecommended = viewModel::markNotRecommended
                         )
@@ -883,63 +912,6 @@ fun KissaApp(
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    val banner = uiState.statusBanner
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !banner.isNullOrBlank() && !uiState.isPlatterExpanded,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        enter = slideInVertically(
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                        ) { it / 2 } + fadeIn(tween(180)),
-                        exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
-                    ) {
-                        val visibleBanner = banner.orEmpty()
-                        val hasUndo = uiState.undoNotRecommendedTrackId != null
-                        val typo = LocalKissaTypography.current
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.inverseSurface)
-                                .clickable { viewModel.dismissBanner() }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stylizeScriptText(visibleBanner),
-                                style = typo.uiMicro.forScript(visibleBanner),
-                                color = colors.surfaceContainerLowest,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (hasUndo) {
-                                Spacer(Modifier.width(10.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(colors.primary)
-                                        .clickable { viewModel.undoNotRecommended() }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "Undo",
-                                        style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                        color = colors.onPrimary
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss",
-                                tint = colors.surfaceContainerLowest,
-                                modifier = Modifier.size(14.dp)
-                            )
                         }
                     }
                 }
@@ -1263,7 +1235,7 @@ fun KissaApp(
                     liveLyricsPillEnabled = uiState.liveLyricsPillEnabled,
                     floatingLyricsEnabled = uiState.floatingLyricsEnabled,
                     hasOverlayPermission = hasOverlayPermission,
-                    canPostPromotedNotifications = canPostPromotedNotifications,
+                    canPostPromotedNotifications = canPostPromotedNotifications && hasPostNotificationPermission,
                     onToggleLiveLyricsPill = handleToggleLiveLyricsPill,
                     onToggleFloatingLyrics = handleToggleFloatingLyrics
                 )
@@ -1700,6 +1672,67 @@ fun KissaApp(
                 onDismiss = viewModel::dismissAppUpdateSheet,
                 onOpenInBrowser = { viewModel.openUpdateReleaseInBrowser(context) }
             )
+
+            val banner = uiState.statusBanner
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !banner.isNullOrBlank() && !uiState.isPlatterExpanded,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = if (hasFullScreenOverlay) 12.dp else 76.dp),
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+                ) { it / 2 } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
+            ) {
+                val visibleBanner = banner.orEmpty()
+                val hasUndo = uiState.undoNotRecommendedTrackId != null
+                val typo = LocalKissaTypography.current
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.inverseSurface)
+                        .clickable { viewModel.dismissBanner() }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stylizeScriptText(visibleBanner),
+                        style = typo.uiMicro.forScript(visibleBanner),
+                        color = colors.surfaceContainerLowest,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (hasUndo) {
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.primary)
+                                .clickable { viewModel.undoNotRecommended() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Undo",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = colors.onPrimary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = colors.surfaceContainerLowest,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }

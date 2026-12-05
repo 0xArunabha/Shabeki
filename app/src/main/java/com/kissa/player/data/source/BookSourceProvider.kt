@@ -64,6 +64,11 @@ internal suspend fun executePoliteHttpGet(
             .url(url)
             .header("User-Agent", SHABEKI_USER_AGENT)
             .header("Accept", "application/json, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
+        if (url.contains("/rest/", ignoreCase = true) ||
+            (url.contains("u=") && url.contains("t=") && url.contains("s="))
+        ) {
+            builder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+        }
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         val client = if (callTimeoutSec != null && callTimeoutSec > 0L) {
             httpClient.newBuilder()

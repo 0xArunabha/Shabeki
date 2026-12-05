@@ -89,12 +89,6 @@ fun LogbookScreen(
             item {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "HISTORY",
-                    style = typo.monoMicro,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
                     text = "History",
                     style = typo.crateDisplay,
                     color = colors.onSurface

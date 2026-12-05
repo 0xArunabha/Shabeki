@@ -115,8 +115,10 @@ class ReadAloudEngine(
 
         val prepareToken = generation
         scope.launch {
-            val built = withContext(Dispatchers.Default) {
-                chapters.flatMap(::splitChapterIntoSpeechSentences)
+            val (built, wordCount) = withContext(Dispatchers.Default) {
+                val sents = chapters.flatMap(::splitChapterIntoSpeechSentences)
+                val words = sents.sumOf { countWordsFast(it.text) }
+                sents to words
             }
             if (prepareToken != generation) return@launch
             if (built.isEmpty()) {
@@ -130,7 +132,7 @@ class ReadAloudEngine(
                 return@launch
             }
             sentences = built
-            totalBookWords = built.sumOf { it.text.split(Regex("\\s+")).count { w -> w.isNotEmpty() } }
+            totalBookWords = wordCount
             currentSentenceIndex = findSentenceIndexForPosition(
                 sentences = built,
                 chapterIndex = startPosition.chapter,
@@ -472,6 +474,7 @@ class ReadAloudEngine(
 
     private fun requestSpeechAudioFocus() {
         val am = audioManager ?: return
+        focusRequest?.let { am.abandonAudioFocusRequest(it) }
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -481,8 +484,27 @@ class ReadAloudEngine(
             )
             .setOnAudioFocusChangeListener(afChangeListener, mainHandler)
             .build()
-        focusRequest = req
-        am.requestAudioFocus(req)
+        val res = am.requestAudioFocus(req)
+        focusRequest = if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED || res == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+            req
+        } else {
+            null
+        }
+    }
+
+    private fun countWordsFast(text: String): Int {
+        var words = 0
+        var inWord = false
+        for (i in text.indices) {
+            val ws = text[i].isWhitespace()
+            if (!ws && !inWord) {
+                words++
+                inWord = true
+            } else if (ws) {
+                inWord = false
+            }
+        }
+        return words
     }
 
     private fun abandonSpeechAudioFocus() {

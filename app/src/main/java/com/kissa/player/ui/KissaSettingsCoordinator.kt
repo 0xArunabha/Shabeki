@@ -92,6 +92,7 @@ internal class KissaSettingsCoordinator(
                 currentTab = tab,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
+                isLyricsStageOpen = false,
                 isAudiobookDeckExpanded = false,
                 selectedBookForDetail = null
             )
@@ -110,6 +111,7 @@ internal class KissaSettingsCoordinator(
                 dostoyTab = nextDostoyTab,
                 isSettingsOpen = false,
                 isPlatterExpanded = false,
+                isLyricsStageOpen = false,
                 isAudiobookDeckExpanded = false,
                 selectedBookForDetail = null
             )
@@ -182,7 +184,8 @@ internal class KissaSettingsCoordinator(
                 crateFilter = filter,
                 crateViewMode = viewMode,
                 isSettingsOpen = false,
-                isPlatterExpanded = false
+                isPlatterExpanded = false,
+                isLyricsStageOpen = false
             )
         }
     }
@@ -760,7 +763,7 @@ internal class KissaSettingsCoordinator(
                     }
                     val extras = buildList {
                         if (summary.gearProfilesRestored > 0) add("${summary.gearProfilesRestored} gear profiles")
-                        if (summary.listenerProfileRestored) add("listener pass")
+                        if (summary.listenerProfileRestored) add("profile card")
                     }
                     val suffix = if (extras.isNotEmpty()) ", ${extras.joinToString(", ")}" else ""
                     uiState.update {

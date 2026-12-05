@@ -127,12 +127,18 @@ class ShabekiWidgetProvider : AppWidgetProvider() {
             triggerUpdateAsync(context)
         }
 
+        private val widgetScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        @Volatile
+        private var widgetUpdateJob: kotlinx.coroutines.Job? = null
+
         private fun triggerUpdateAsync(context: Context) {
-            CoroutineScope(Dispatchers.IO).launch {
-                val manager = AppWidgetManager.getInstance(context)
-                val ids = manager.getAppWidgetIds(ComponentName(context, ShabekiWidgetProvider::class.java))
+            val appCtx = context.applicationContext
+            widgetUpdateJob?.cancel()
+            widgetUpdateJob = widgetScope.launch {
+                val manager = AppWidgetManager.getInstance(appCtx)
+                val ids = manager.getAppWidgetIds(ComponentName(appCtx, ShabekiWidgetProvider::class.java))
                 if (ids.isNotEmpty()) {
-                    pushUpdates(context, manager, ids)
+                    pushUpdates(appCtx, manager, ids)
                 }
             }
         }

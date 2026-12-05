@@ -746,7 +746,7 @@ fun Stage3DRadarPanel(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Wall acoustics", style = typo.uiMicro, color = colors.onSurfaceVariant)
+                Text("Wall sound", style = typo.uiMicro, color = colors.onSurfaceVariant)
                 Text(
                     text = stage3D.wallMaterial.label,
                     style = typo.monoBold,

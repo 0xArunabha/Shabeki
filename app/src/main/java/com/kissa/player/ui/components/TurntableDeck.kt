@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -600,14 +601,18 @@ private fun TonearmOverlay(
             }
         }
 
-        // Invisible accessible tap hitbox over the top-right gimbal to lift/drop needle
+        // Invisible accessible tap hitbox over the top-right gimbal to toggle playback
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
                 .size(58.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onToggleTonearm)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Toggle playback",
+                    onClick = onToggleTonearm
+                )
         )
     }
 }

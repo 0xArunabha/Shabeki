@@ -131,7 +131,7 @@ object PlaylistShareCodec {
                     ytmVideoId?.let { "ytm_$it" } ?: "shared_${i}_${title.hashCode()}"
                 }
                 val fallbackUri = mediaUri
-                    ?: ytmVideoId?.let { "https://music.youtube.com/watch?v=$it" }
+                    ?: ytmVideoId?.let { "ytm://$it" }
                     ?: ""
                 parsedTracks += Track(
                     id = id,

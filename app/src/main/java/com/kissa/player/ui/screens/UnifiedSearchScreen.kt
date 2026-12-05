@@ -160,6 +160,7 @@ fun UnifiedSearchScreen(
     onRemoveRecentBookSearch: (String) -> Unit,
     onClearRecentBookSearches: () -> Unit,
     modifier: Modifier = Modifier,
+    allowBackHandling: Boolean = true,
     onStartRadio: ((Track) -> Unit)? = null,
     onNotRecommended: ((Track) -> Unit)? = null
 ) {
@@ -189,10 +190,10 @@ fun UnifiedSearchScreen(
     val showResults = activeTrimmed.length >= 2 || hasActiveScopeFilter
     val isFocusedVisual = isSearchFocused || showResults || activeTrimmed.isNotEmpty()
 
-    BackHandler(enabled = isSearchFocused && activeTrimmed.isEmpty()) {
+    BackHandler(enabled = allowBackHandling && isSearchFocused && activeTrimmed.isEmpty()) {
         focusManager.clearFocus()
     }
-    BackHandler(enabled = !isSearchFocused && activeTrimmed.isEmpty() && hasActiveScopeFilter) {
+    BackHandler(enabled = allowBackHandling && !isSearchFocused && activeTrimmed.isEmpty() && hasActiveScopeFilter) {
         if (isBooks) {
             if (bookSearchFilter != DostoyCatalogFilter.ALL) onSelectBookFilter(DostoyCatalogFilter.ALL)
             if (bookSearchLanguage != BookLanguageFilter.ALL) onSelectBookLanguage(BookLanguageFilter.ALL)

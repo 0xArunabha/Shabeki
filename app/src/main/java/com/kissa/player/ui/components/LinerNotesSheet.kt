@@ -497,7 +497,7 @@ private fun LyricsTabContent(
                         .kissaTactilePress(pressedScale = 0.98f)
                         .clip(RoundedCornerShape(6.dp))
                         .background(lineBg)
-                        .clickable { onSeekToMs(line.timeMs.coerceAtLeast(0L)) }
+                        .clickable { onSeekToMs((line.timeMs - lyricOffsetMs).coerceAtLeast(0L)) }
                         .padding(
                             vertical = 6.dp,
                             horizontal = if (line.isBackground) 16.dp else 6.dp

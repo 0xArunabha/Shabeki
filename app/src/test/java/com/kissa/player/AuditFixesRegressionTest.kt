@@ -1,0 +1,110 @@
+package com.kissa.player
+
+import com.kissa.player.data.lyrics.LyricsParsers
+import com.kissa.player.data.model.KissaPlaylist
+import com.kissa.player.data.model.SourceType
+import com.kissa.player.data.model.Track
+import com.kissa.player.data.source.AppUpdateManager
+import com.kissa.player.data.source.NavidromeProvider
+import com.kissa.player.data.source.PlaylistShareCodec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class AuditFixesRegressionTest {
+
+    @Test
+    fun playlistShareCodecYtmTracksRoundTripToPlayableYtmUri() {
+        val original = KissaPlaylist(
+            id = "pl_1",
+            name = "Shared Mix",
+            note = "Test",
+            tracks = listOf(
+                Track(
+                    id = "ytm_dQw4w9WgXcQ",
+                    title = "Never Gonna Give You Up",
+                    artist = "Rick Astley",
+                    album = "Whenever You Need Somebody",
+                    catalogNumber = "YTM-01",
+                    sideCode = "Y1",
+                    durationMs = 213_000L,
+                    sourceType = SourceType.YTM,
+                    mediaUri = "ytm://dQw4w9WgXcQ",
+                    ytmVideoId = "dQw4w9WgXcQ"
+                )
+            )
+        )
+
+        val encoded = PlaylistShareCodec.encodePlaylist(original, nowMs = 1_700_000_000_000L)
+        val decoded = PlaylistShareCodec.decodePlaylist(
+            rawJson = encoded,
+            localLibrary = emptyList(),
+            nowMs = 1_700_000_001_000L
+        ).getOrThrow()
+
+        assertEquals(1, decoded.playlist.tracks.size)
+        val track = decoded.playlist.tracks.single()
+        assertEquals("ytm://dQw4w9WgXcQ", track.mediaUri)
+        assertEquals("dQw4w9WgXcQ", track.ytmVideoId)
+    }
+
+    @Test
+    fun navidromeGenerateSaltProvidesAtLeast16HexChars() {
+        val salt = NavidromeProvider.generateSalt()
+        assertEquals(16, salt.length)
+        assertTrue(salt.all { it in '0'..'9' || it in 'a'..'f' })
+    }
+
+    @Test
+    fun parseMixedLrcOrPlainPreservesTimedAndUntimedLinesTogether() {
+        val raw = """
+            [00:05.00]Opening line
+            Untimed second line
+            [00:15.20]Third timed line
+        """.trimIndent()
+
+        val parsed = LyricsParsers.parseMixedLrcOrPlain(raw)
+        assertEquals(3, parsed.size)
+        assertEquals(5_000L, parsed[0].timeMs)
+        assertEquals(-1L, parsed[1].timeMs)
+        assertEquals("Untimed second line", parsed[1].text)
+        assertEquals(15_200L, parsed[2].timeMs)
+    }
+
+    @Test
+    fun appUpdateManagerRejectsCleartextHttpApkUrls() {
+        val jsonWithHttpAsset = """
+            {
+              "tag_name": "v9.9.9",
+              "name": "Shabeki 9.9.9",
+              "draft": false,
+              "prerelease": false,
+              "assets": [
+                {
+                  "name": "shabeki-v9.9.9-release.apk",
+                  "browser_download_url": "http://example.com/shabeki.apk",
+                  "size": 123456
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val release = AppUpdateManager.parseLatestReleaseJson(jsonWithHttpAsset, currentVersion = "1.4.0")
+        assertNull(release)
+    }
+
+    @Test
+    fun roomSchemaV9IncludesTrackLyricsTable() {
+        val schemaFile = File("schemas/com.kissa.player.data.db.KissaDatabase/9.json").takeIf { it.exists() }
+            ?: File("app/schemas/com.kissa.player.data.db.KissaDatabase/9.json")
+        assertTrue("Expected Room 9.json schema file", schemaFile.exists())
+        val content = schemaFile.readText()
+        assertTrue(content.contains("\"tableName\": \"track_lyrics\""))
+        assertTrue(content.contains("\"columnName\": \"offsetMs\""))
+        assertTrue(content.contains("\"columnName\": \"isUserEdited\""))
+        assertFalse(content.contains("DELETE FROM track_lyrics"))
+    }
+}

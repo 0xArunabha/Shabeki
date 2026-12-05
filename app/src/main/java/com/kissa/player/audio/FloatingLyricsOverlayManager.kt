@@ -61,6 +61,7 @@ class FloatingLyricsOverlayManager(
         }
 
         ensureAttached(wm)
+        if (rootView == null) return
         val key = "$trackTitle|$trackArtist|${snapshot.currentLine}|${snapshot.nextLine}"
         if (key == lastRenderedKey) return
         val lineChanged = currentLineView?.text?.toString() != snapshot.currentLine
@@ -231,8 +232,11 @@ class FloatingLyricsOverlayManager(
                         dragging = true
                     }
                     if (dragging) {
-                        val maxX = (screenW - view.width.coerceAtLeast(cardW) - marginPx).coerceAtLeast(marginPx)
-                        val maxY = (screenH - view.height.coerceAtLeast(dpToPx(72)) - marginPx).coerceAtLeast(marginPx)
+                        val curDm = context.resources.displayMetrics
+                        val curW = curDm.widthPixels.coerceAtLeast(320)
+                        val curH = curDm.heightPixels.coerceAtLeast(480)
+                        val maxX = (curW - view.width.coerceAtLeast(cardW) - marginPx).coerceAtLeast(marginPx)
+                        val maxY = (curH - view.height.coerceAtLeast(dpToPx(72)) - marginPx).coerceAtLeast(marginPx)
                         lp.x = (startWinX + dx).coerceIn(marginPx, maxX)
                         lp.y = (startWinY + dy).coerceIn(marginPx, maxY)
                         savedX = lp.x

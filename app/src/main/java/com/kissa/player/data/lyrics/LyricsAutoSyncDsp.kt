@@ -23,6 +23,29 @@ data class AutoSyncAnalysisResult(
         get() = abs(driftScale - 1.0f) >= 0.0012f
 }
 
+class ResampleCursor(
+    var nextSourcePos: Double = 0.0,
+    var prevTailMono: Float = 0f,
+    var hasPrevTail: Boolean = false
+)
+
+class FloatSampleBuffer(initialCapacity: Int = 16_000 * 60) {
+    var data: FloatArray = FloatArray(initialCapacity.coerceAtLeast(1024))
+        private set
+    var size: Int = 0
+        private set
+
+    fun add(sample: Float) {
+        if (size == data.size) {
+            data = data.copyOf(data.size * 2)
+        }
+        data[size++] = sample
+    }
+
+    fun toFloatArray(maxSamples: Int = size): FloatArray =
+        data.copyOf(size.coerceIn(0, maxSamples))
+}
+
 /**
  * Pure Kotlin audio-to-lyrics alignment engine operating on mono 16 kHz PCM samples.
  * Zero Android runtime dependencies so all FFT, onset, correlation, and confidence math
@@ -45,29 +68,75 @@ object LyricsAutoSyncDsp {
     }
 
     /**
-     * Resamples an interleaved 16-bit PCM byte/short chunk or float buffer to mono 16 kHz.
+     * Resamples an interleaved 16-bit PCM short chunk to mono 16 kHz.
+     * Pass a shared [cursor] across sequential codec buffers to keep exact sample phase across chunks.
      */
     fun downsampleInterleavedPcm16ToMono16k(
         samples: ShortArray,
         sampleCount: Int,
         sourceSampleRate: Int,
         channelCount: Int,
-        outCollector: MutableList<Float>
+        outCollector: MutableList<Float>,
+        cursor: ResampleCursor? = null
     ) {
         if (sampleCount <= 0 || sourceSampleRate <= 0 || channelCount <= 0) return
         val totalFrames = sampleCount / channelCount
         if (totalFrames <= 0) return
+        val monoChunk = FloatArray(totalFrames) { frameIdx ->
+            readMonoNormalized(samples, frameIdx, channelCount)
+        }
+        val activeCursor = cursor ?: ResampleCursor()
+        val buf = FloatSampleBuffer(
+            initialCapacity = ((totalFrames * TARGET_SAMPLE_RATE.toLong()) / sourceSampleRate.coerceAtLeast(1))
+                .toInt()
+                .coerceAtLeast(32)
+        )
+        appendMonoChunkToMono16k(monoChunk, totalFrames, sourceSampleRate, activeCursor, buf)
+        for (i in 0 until buf.size) {
+            outCollector.add(buf.data[i])
+        }
+        if (cursor == null && activeCursor.hasPrevTail && activeCursor.nextSourcePos < 0.0) {
+            // Single-chunk call: keep exact endpoint parity with prior standalone callers
+            outCollector.add(activeCursor.prevTailMono)
+        }
+    }
+
+    /**
+     * Resamples a pre-mixed mono float chunk at [sourceSampleRate] into [outBuffer] at 16 kHz,
+     * preserving fractional phase and tail sample continuity across packet boundaries via [cursor].
+     */
+    fun appendMonoChunkToMono16k(
+        monoFrames: FloatArray,
+        frameCount: Int,
+        sourceSampleRate: Int,
+        cursor: ResampleCursor,
+        outBuffer: FloatSampleBuffer
+    ) {
+        if (frameCount <= 0 || sourceSampleRate <= 0) return
         val step = sourceSampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()
-        var pos = 0.0
-        while (pos < totalFrames) {
-            val f0 = pos.toInt().coerceIn(0, totalFrames - 1)
-            val f1 = (f0 + 1).coerceAtMost(totalFrames - 1)
-            val frac = (pos - f0).toFloat()
-            val s0 = readMonoNormalized(samples, f0, channelCount)
-            val s1 = readMonoNormalized(samples, f1, channelCount)
-            outCollector.add(s0 + (s1 - s0) * frac)
+        var pos = cursor.nextSourcePos
+        val limit = (frameCount - 1).toDouble()
+
+        while (pos <= limit) {
+            if (pos < 0.0) {
+                val frac = (pos + 1.0).toFloat().coerceIn(0f, 1f)
+                val s0 = if (cursor.hasPrevTail) cursor.prevTailMono else monoFrames[0]
+                val s1 = monoFrames[0]
+                outBuffer.add(s0 + (s1 - s0) * frac)
+            } else {
+                val f0 = pos.toInt().coerceIn(0, frameCount - 1)
+                val f1 = (f0 + 1).coerceAtMost(frameCount - 1)
+                val frac = (pos - f0).toFloat()
+                val s0 = monoFrames[f0]
+                val s1 = monoFrames[f1]
+                outBuffer.add(s0 + (s1 - s0) * frac)
+            }
             pos += step
         }
+
+        cursor.prevTailMono = monoFrames[frameCount - 1]
+        cursor.hasPrevTail = true
+        cursor.nextSourcePos = pos - frameCount.toDouble()
     }
 
     private fun readMonoNormalized(samples: ShortArray, frameIndex: Int, channels: Int): Float {
@@ -213,18 +282,38 @@ object LyricsAutoSyncDsp {
             }
         }
 
-        // Linear drift sweep (41 steps over 0.985 .. 1.015 around best offset when spanning >= 45 s)
+        // Linear drift sweep anchored around lyric midpoint with two-stage shift search so real drift is recovered even when unscaled coarse lag locks near an edge
         var bestScale = 1.0f
         val timeSpanMs = (inScope.last().timeMs - inScope.first().timeMs).coerceAtLeast(0L)
         if (timeSpanMs >= 45_000L) {
             val driftAnchorLag = bestLag
+            val anchorFrame = ((inScope.first().timeMs + inScope.last().timeMs) / 2L / FRAME_STEP_MS).toInt()
+            var bestMidShift = driftAnchorLag
             for (step in -20..20) {
                 val scale = 1.0f + step * 0.00075f
-                for (fineShift in (driftAnchorLag - 4)..(driftAnchorLag + 4)) {
-                    val s = scoreSparseCorrelation(envelope, targets, fineShift, scale)
+                var shift = driftAnchorLag - 30
+                while (shift <= driftAnchorLag + 30) {
+                    val impliedLag = (scale * shift - anchorFrame * (scale - 1.0f)).roundToInt()
+                    val s = scoreSparseCorrelation(envelope, targets, impliedLag, scale)
                     if (s > bestScore) {
                         bestScore = s
-                        bestLag = fineShift
+                        bestLag = impliedLag
+                        bestScale = scale
+                        bestMidShift = shift
+                    }
+                    shift += 3
+                }
+            }
+            val refinedCenterScale = bestScale
+            val refinedCenterShift = bestMidShift
+            for (ds in -1..1) {
+                val scale = (refinedCenterScale + ds * 0.00075f).coerceIn(0.985f, 1.015f)
+                for (shift in (refinedCenterShift - 3)..(refinedCenterShift + 3)) {
+                    val impliedLag = (scale * shift - anchorFrame * (scale - 1.0f)).roundToInt()
+                    val s = scoreSparseCorrelation(envelope, targets, impliedLag, scale)
+                    if (s > bestScore) {
+                        bestScore = s
+                        bestLag = impliedLag
                         bestScale = scale
                     }
                 }

@@ -10,6 +10,7 @@ import com.kissa.player.data.model.SourceType
 import com.kissa.player.data.model.Track
 import com.kissa.player.data.source.SHABEKI_USER_AGENT
 import com.kissa.player.data.source.YouTubeMusicProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,6 +36,8 @@ class LyricsRepository(
     private val cachedYtmAudioDao: CachedYtmAudioDao? = null
 ) {
     private val cache = ConcurrentHashMap<String, LyricsResult>()
+    private val inFlightLookups = ConcurrentHashMap<String, CompletableDeferred<LyricsResult>>()
+    private val inFlightLock = Any()
     private val _lyricsRevision = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val lyricsRevision: SharedFlow<String> = _lyricsRevision.asSharedFlow()
 
@@ -43,36 +46,91 @@ class LyricsRepository(
     suspend fun getLyricsResultForTrack(track: Track, forceRefresh: Boolean = false): LyricsResult {
         if (!forceRefresh) {
             cache[track.id]?.let { return it }
+            val existingDeferred = synchronized(inFlightLock) {
+                inFlightLookups[track.id]
+            }
+            if (existingDeferred != null) {
+                return existingDeferred.await()
+            }
         }
 
-        val persisted = runCatching {
-            withContext(Dispatchers.IO) { trackLyricsDao?.getForTrackOnce(track.id) }
-        }.getOrNull()
-        val savedOffsetMs = persisted?.offsetMs ?: 0L
+        var ownedDeferred: CompletableDeferred<LyricsResult>? = null
+        if (!forceRefresh) {
+            val created = CompletableDeferred<LyricsResult>()
+            val existing = synchronized(inFlightLock) {
+                cache[track.id]?.let { return it }
+                val prev = inFlightLookups[track.id]
+                if (prev != null) prev
+                else {
+                    inFlightLookups[track.id] = created
+                    ownedDeferred = created
+                    null
+                }
+            }
+            if (existing != null) {
+                return existing.await()
+            }
+        }
 
-        if (!forceRefresh && persisted != null) {
-            val cachedLines = LyricsParsers.decodeLinesJson(persisted.linesJson)
-            val ageMs = System.currentTimeMillis() - persisted.updatedAtMs
-            val freshUnsynced = cachedLines.isNotEmpty() && !persisted.isSynced && ageMs < UNSYNCED_RETRY_WINDOW_MS
-            if (persisted.isUserEdited || (persisted.isSynced && cachedLines.isNotEmpty()) || freshUnsynced) {
-                val hydrated = LyricsResult(
-                    lines = cachedLines,
+        return try {
+            val persisted = runCatching {
+                withContext(Dispatchers.IO) { trackLyricsDao?.getForTrackOnce(track.id) }
+            }.getOrNull()
+            val savedOffsetMs = persisted?.offsetMs ?: 0L
+
+            if (!forceRefresh && persisted != null) {
+                val cachedLines = LyricsParsers.decodeLinesJson(persisted.linesJson)
+                val ageMs = System.currentTimeMillis() - persisted.updatedAtMs
+                val freshUnsynced = cachedLines.isNotEmpty() && !persisted.isSynced && ageMs < UNSYNCED_RETRY_WINDOW_MS
+                if (persisted.isUserEdited || (persisted.isSynced && cachedLines.isNotEmpty()) || freshUnsynced) {
+                    val hydrated = LyricsResult(
+                        lines = cachedLines,
+                        isSynced = persisted.isSynced,
+                        sourceLabel = persisted.sourceLabel,
+                        offsetMs = savedOffsetMs
+                    )
+                    cache[track.id] = hydrated
+                    ownedDeferred?.complete(hydrated)
+                    return hydrated
+                }
+            }
+
+            val carryOffsetMs = if (forceRefresh && persisted?.isUserEdited == true) 0L else savedOffsetMs
+            val resolved = resolveFreshLyrics(track).copy(offsetMs = carryOffsetMs)
+            val result = if (resolved.lines.isNotEmpty()) {
+                cache[track.id] = resolved
+                persistResult(track.id, resolved, isUserEdited = false)
+                _lyricsRevision.tryEmit(track.id)
+                resolved
+            } else if (forceRefresh && persisted != null) {
+                // Keep existing lyrics when offline refresh finds nothing
+                val fallback = LyricsResult(
+                    lines = LyricsParsers.decodeLinesJson(persisted.linesJson),
                     isSynced = persisted.isSynced,
                     sourceLabel = persisted.sourceLabel,
                     offsetMs = savedOffsetMs
                 )
-                cache[track.id] = hydrated
-                return hydrated
+                if (fallback.lines.isNotEmpty()) {
+                    cache[track.id] = fallback
+                    fallback
+                } else resolved
+            } else {
+                resolved
+            }
+            ownedDeferred?.complete(result)
+            result
+        } catch (t: Throwable) {
+            ownedDeferred?.completeExceptionally(t)
+            throw t
+        } finally {
+            ownedDeferred?.let { def ->
+                synchronized(inFlightLock) {
+                    if (inFlightLookups[track.id] === def) {
+                        inFlightLookups.remove(track.id)
+                    }
+                }
             }
         }
-
-        val resolved = resolveFreshLyrics(track).copy(offsetMs = savedOffsetMs)
-        if (resolved.lines.isNotEmpty()) {
-            cache[track.id] = resolved
-            persistResult(track.id, resolved, isUserEdited = false)
-            _lyricsRevision.tryEmit(track.id)
-        }
-        return resolved
     }
 
     suspend fun getLyricsForTrack(track: Track): List<LyricLine> =
@@ -130,9 +188,7 @@ class LyricsRepository(
         withContext(Dispatchers.IO) {
             runCatching { trackLyricsDao?.deleteForTrack(track.id) }
         }
-        return getLyricsResultForTrack(track, forceRefresh = true).also {
-            _lyricsRevision.tryEmit(track.id)
-        }
+        return getLyricsResultForTrack(track, forceRefresh = true)
     }
 
     private fun normalizeEditedLines(lines: List<LyricLine>): List<LyricLine> {
