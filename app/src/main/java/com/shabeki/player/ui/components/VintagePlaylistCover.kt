@@ -321,7 +321,7 @@ private fun AutoPlaylistCoverGrid(
                 resolveCoverResId = resolveCoverResId,
                 contentDescription = playlist.name,
                 modifier = Modifier.fillMaxSize(),
-                targetSizePx = 220
+                targetSizePx = 480
             )
         }
         else -> {
@@ -508,7 +508,7 @@ private fun MosaicTile(
             resolveCoverResId = resolveCoverResId,
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
-            targetSizePx = 120
+            targetSizePx = 280
         )
         if (tint != null) {
             Box(

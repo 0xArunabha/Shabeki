@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -504,8 +506,8 @@ internal fun PlaylistsLibrarySection(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(if (layoutMode == LibraryLayoutMode.GRID) 14.dp else 10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (filteredPlaylists.isEmpty()) {
             item(key = "pl_empty") {
@@ -618,51 +620,69 @@ private fun PlaylistStackedGridCard(
     Column(
         modifier = modifier
             .shabekiTactilePress(pressedScale = 0.96f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (containsActiveTrack) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .border(
+                width = if (containsActiveTrack) 1.4.dp else 1.dp,
+                color = if (containsActiveTrack) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(14.dp)
+            )
             .clickable(role = Role.Button, onClickLabel = "Open ${playlist.name}") { onSelect() }
             .padding(10.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 5.dp)
+                .padding(top = 6.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .padding(horizontal = 7.dp)
+                    .padding(horizontal = 8.dp)
                     .offset(y = (-5).dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceContainerHigh)
-                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .shadow(3.dp, RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                    .shadow(4.dp, RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
             ) {
                 VintagePlaylistCover(
                     playlist = playlist,
                     resolveCoverResId = resolveCoverResId,
-                    cornerRadius = 8.dp,
+                    cornerRadius = 10.dp,
                     modifier = Modifier.fillMaxSize()
                 )
+                if (badge != null) {
+                    Text(
+                        text = badge,
+                        style = typo.monoMicro.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        color = Color(0xFFF3F6F4),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(7.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xC4111716))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
+                        .padding(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
-                            .background(colors.inverseSurface.copy(alpha = 0.78f))
+                            .background(Color(0xBA111716))
                             .clickable(role = Role.Button, onClickLabel = "Playlist options") {
                                 menuOpen = true
                             },
@@ -671,8 +691,8 @@ private fun PlaylistStackedGridCard(
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Options",
-                            tint = colors.surfaceContainerLowest,
-                            modifier = Modifier.size(15.dp)
+                            tint = Color(0xFFF3F6F4),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                     PlaylistActionsDropdown(
@@ -688,62 +708,44 @@ private fun PlaylistStackedGridCard(
                         onDelete = onDelete
                     )
                 }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stylizeScriptText(playlist.name, useSerif = true),
-                    style = typo.editorialSubhead.copy(fontSize = 15.sp).forScript(playlist.name, useSerif = true),
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = playlistMetaSummary(playlist),
-                    style = typo.monoMicro,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (playlist.tracks.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(colors.primary)
-                        .clickable(role = Role.Button, onClickLabel = "Play ${playlist.name}") { onPlay() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Play",
-                        tint = colors.onPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                if (playlist.tracks.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(7.dp)
+                            .size(36.dp)
+                            .shadow(4.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                            .clickable(role = Role.Button, onClickLabel = "Play ${playlist.name}") { onPlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play",
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
-        if (badge != null) {
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = badge,
-                style = typo.monoMicro.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.primary,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.primary.copy(alpha = 0.10f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stylizeScriptText(playlist.name, useSerif = true),
+            style = typo.editorialSubhead.copy(fontSize = 16.sp, lineHeight = 20.sp).forScript(playlist.name, useSerif = true),
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = playlistMetaSummary(playlist),
+            style = typo.monoMicro.copy(fontSize = 11.sp),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -774,136 +776,204 @@ private fun PlaylistPaperRow(
         t.ytmVideoId?.takeIf { t.sourceType == SourceType.YTM }
     }.distinct()
     val cachedCount = ytmIds.count { it in cachedVideoIds }
+    val syncLabel = when {
+        isResyncing -> "Syncing…"
+        syncProgress != null -> "Offline ${syncProgress.first}/${syncProgress.second}"
+        ytmIds.isNotEmpty() && cachedCount > 0 -> "$cachedCount/${ytmIds.size} offline"
+        else -> null
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .shabekiTactilePress(pressedScale = 0.98f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(if (containsActiveTrack) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .clickable { onSelect() }
+            .border(
+                width = if (containsActiveTrack) 1.5.dp else 1.dp,
+                color = if (containsActiveTrack) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(role = Role.Button, onClickLabel = "Open ${playlist.name}") { onSelect() }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.padding(top = 3.dp)) {
+        Box(
+            modifier = Modifier
+                .padding(top = 5.dp, end = 7.dp)
+                .size(100.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(90.dp)
+                    .align(Alignment.CenterEnd)
+                    .offset(x = 7.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF131716))
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.35f), CircleShape)
+            )
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(horizontal = 4.dp)
-                    .offset(y = (-3).dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .padding(horizontal = 7.dp)
+                    .offset(y = (-5).dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceContainerHigh)
-                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                    .border(0.8.dp, colors.outlineVariant.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
             )
             VintagePlaylistCover(
                 playlist = playlist,
                 resolveCoverResId = resolveCoverResId,
-                cornerRadius = 8.dp,
+                cornerRadius = 12.dp,
                 modifier = Modifier
-                    .size(56.dp)
-                    .shadow(2.dp, RoundedCornerShape(8.dp))
+                    .fillMaxSize()
+                    .shadow(4.dp, RoundedCornerShape(12.dp))
             )
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Spacer(Modifier.width(14.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 104.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = stylizeScriptText(playlist.name, useSerif = true),
-                    style = typo.editorialSubhead.copy(fontSize = 17.sp).forScript(playlist.name, useSerif = true),
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (badge != null) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = badge,
-                        style = typo.monoMicro.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.primary,
-                        maxLines = 1,
+                        text = stylizeScriptText(playlist.name, useSerif = true),
+                        style = typo.editorialSubhead.copy(
+                            fontSize = 19.sp,
+                            lineHeight = 23.sp
+                        ).forScript(playlist.name, useSerif = true),
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (playlist.note.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = playlist.note,
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box {
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.primary.copy(alpha = 0.10f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainer.copy(alpha = 0.72f))
+                            .clickable(role = Role.Button, onClickLabel = "More options") {
+                                menuOpen = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More options",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    PlaylistActionsDropdown(
+                        expanded = menuOpen,
+                        playlist = playlist,
+                        isResyncing = isResyncing,
+                        onDismiss = { menuOpen = false },
+                        onResync = onResync,
+                        onExportCsv = onExportCsv,
+                        onShareJson = onShareJson,
+                        onPlaySides = null,
+                        onRename = onRename,
+                        onDelete = onDelete
                     )
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = buildString {
-                    append(playlistMetaSummary(playlist))
-                    when {
-                        isResyncing -> append(", syncing")
-                        syncProgress != null -> append(", offline ${syncProgress.first}/${syncProgress.second}")
-                        ytmIds.isNotEmpty() && cachedCount > 0 -> append(", $cachedCount/${ytmIds.size} offline")
-                    }
-                    if (playlist.note.isNotBlank()) {
-                        append(", ${playlist.note}")
-                    }
-                },
-                style = typo.monoMicro,
-                color = if (isResyncing || syncProgress != null || (ytmIds.isNotEmpty() && cachedCount == ytmIds.size)) {
-                    colors.primary
-                } else {
-                    colors.onSurfaceVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(6.dp))
-        if (ytmIds.isNotEmpty()) {
-            OfflineCollectionSyncButton(
-                tracks = playlist.tracks,
-                cachedVideoIds = cachedVideoIds,
-                syncProgress = syncProgress,
-                compactIconOnly = true,
-                onClick = onToggleOffline
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        if (playlist.tracks.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary)
-                    .clickable(role = Role.Button, onClickLabel = "Play playlist") { onPlay() },
-                contentAlignment = Alignment.Center
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play playlist", tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (badge != null) {
+                            Text(
+                                text = badge,
+                                style = typo.monoMicro.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                                color = colors.primary,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(colors.primary.copy(alpha = 0.12f))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = playlistMetaSummary(playlist),
+                            style = typo.monoMicro.copy(fontSize = 11.sp),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (syncLabel != null) {
+                        Text(
+                            text = syncLabel,
+                            style = typo.monoMicro.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (ytmIds.isNotEmpty()) {
+                        OfflineCollectionSyncButton(
+                            tracks = playlist.tracks,
+                            cachedVideoIds = cachedVideoIds,
+                            syncProgress = syncProgress,
+                            compactIconOnly = true,
+                            onClick = onToggleOffline
+                        )
+                    }
+                    if (playlist.tracks.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .shadow(2.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(colors.primary)
+                                .clickable(role = Role.Button, onClickLabel = "Play playlist") { onPlay() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play playlist",
+                                tint = colors.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.width(4.dp))
-        }
-        Box {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceContainer)
-                    .clickable(role = Role.Button, onClickLabel = "More options") {
-                        menuOpen = true
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "More options", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-            }
-            PlaylistActionsDropdown(
-                expanded = menuOpen,
-                playlist = playlist,
-                isResyncing = isResyncing,
-                onDismiss = { menuOpen = false },
-                onResync = onResync,
-                onExportCsv = onExportCsv,
-                onShareJson = onShareJson,
-                onPlaySides = null,
-                onRename = onRename,
-                onDelete = onDelete
-            )
         }
     }
 }
