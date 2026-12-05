@@ -573,7 +573,8 @@ internal fun MonolithSleeveDeck(
                         TrackCoverImage(
                             track = renderedTrack,
                             resolveCoverResId = resolveCoverResId,
-                            contentDescription = renderedTrack?.album ?: "Cover"
+                            contentDescription = renderedTrack?.album ?: "Cover",
+                            targetSizePx = 1024
                         )
                     }
                 }

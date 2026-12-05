@@ -625,8 +625,8 @@ class PlaylistMigrationEngine(
                         val artUrl = node.optJSONObject("artwork")
                             ?.optJSONObject("dictionary")
                             ?.optString("url")
-                            ?.replace("{w}", "360")
-                            ?.replace("{h}", "360")
+                            ?.replace("{w}", "1000")
+                            ?.replace("{h}", "1000")
                             ?.replace("{f}", "jpg")
                             ?.takeIf { it.startsWith("http") }
                         val durMs = node.optLong("duration", 0L).let { if (it in 1..2000) it * 1000L else it }

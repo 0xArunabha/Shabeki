@@ -562,7 +562,11 @@ internal class ShabekiDiscoveryCoordinator(
                             val matches = ytmProvider.search(query)
                             if (!isActive) return@launch
                             val playable = matches.firstOrNull()?.let { found ->
-                                found.copy(artworkUri = found.artworkUri ?: track.artworkUri)
+                                val preferredArt = found.artworkUri
+                                    ?.takeUnless { it.contains("ytimg.com", ignoreCase = true) && !track.artworkUri.isNullOrBlank() }
+                                    ?: track.artworkUri
+                                    ?: found.artworkUri
+                                found.copy(artworkUri = preferredArt)
                             }
                             if (playable != null) {
                                 val playableQueue = queueContext.filter {

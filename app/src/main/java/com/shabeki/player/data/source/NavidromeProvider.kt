@@ -322,7 +322,7 @@ class NavidromeProvider(
 
         fun buildCoverArtUrl(config: NavidromeConfig, coverArtId: String?): String? {
             val id = coverArtId?.trim()?.takeIf { it.isNotBlank() } ?: return null
-            return buildEndpointUrl(config, "getCoverArt.view", mapOf("id" to id, "size" to "600"))
+            return buildEndpointUrl(config, "getCoverArt.view", mapOf("id" to id, "size" to "1024"))
         }
 
         private fun ensureOk(subsonicResponse: JSONObject) {

@@ -317,7 +317,7 @@ fun HotMusicShelf(
                                 track = track,
                                 resolveCoverResId = resolveCoverResId,
                                 contentDescription = track.title,
-                                targetSizePx = 280
+                                targetSizePx = 420
                             )
                             if (isResolvingHere) {
                                 Box(

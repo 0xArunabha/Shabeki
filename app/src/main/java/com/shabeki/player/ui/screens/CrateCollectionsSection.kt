@@ -199,7 +199,8 @@ internal fun AlbumsLibraryGrid(
                                     resolveCoverResId = resolveCoverResId,
                                     contentDescription = crate.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
+                                    targetSizePx = 560
                                 )
                                 Box(
                                     modifier = Modifier
@@ -664,7 +665,8 @@ internal fun PhysicalVinylCrateCard(
                             resolveCoverResId = resolveCoverResId,
                             contentDescription = activeCrate.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            targetSizePx = 560
                         )
                     }
                 }

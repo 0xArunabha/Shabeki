@@ -126,7 +126,7 @@ class PlaylistMigrationEngineTest {
         assertEquals("Nardis", rich.candidates[0].title)
         assertEquals("Bill Evans", rich.candidates[0].artist)
         assertEquals("Explorations", rich.candidates[0].album)
-        assertEquals("https://is1-ssl.mzstatic.com/360x360bb.jpg", rich.candidates[0].artworkUri)
+        assertEquals("https://is1-ssl.mzstatic.com/1000x1000bb.jpg", rich.candidates[0].artworkUri)
 
         val ldHtml = """
             <html><head>

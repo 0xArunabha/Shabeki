@@ -937,7 +937,7 @@ class HotChartsProvider(
                 val title = r.optString("name").trim().takeIf { it.isNotBlank() } ?: continue
                 val artist = r.optString("artistName").trim().ifBlank { "Various Artists" }
                 val art = r.optString("artworkUrl100").trim()
-                    .replace("100x100bb", "360x360bb")
+                    .replace("100x100bb", "1000x1000bb")
                     .takeIf { it.startsWith("http") }
                 val id = r.optString("id").trim().ifBlank { "${title.hashCode()}" }
                 out += Track(
@@ -982,8 +982,8 @@ class HotChartsProvider(
                     bestArt = images.optJSONObject(images.length() - 1)
                         ?.optString("label")
                         ?.trim()
-                        ?.replace("170x170bb", "360x360bb")
-                        ?.replace("60x60bb", "360x360bb")
+                        ?.replace("170x170bb", "1000x1000bb")
+                        ?.replace("60x60bb", "1000x1000bb")
                         ?.takeIf { it.startsWith("http") }
                 }
                 val idObj = e.optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id")?.trim()

@@ -1220,7 +1220,9 @@ class YouTubeMusicProvider(
             if (thumbs == null || thumbs.length() == 0) return null
             val raw = thumbs.optJSONObject(thumbs.length() - 1)?.optString("url")
                 ?.takeIf { it.isNotBlank() } ?: return null
-            return raw.replace(Regex("""=w\d+-h\d+"""), "=w360-h360")
+            return raw
+                .replace(Regex("""=w\d+-h\d+"""), "=w1200-h1200")
+                .replace(Regex("""=s\d+\b"""), "=s1200")
         }
 
         private fun parseDurationMs(raw: String?): Long? {

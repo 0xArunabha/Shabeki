@@ -25,6 +25,7 @@ import coil.request.ImageRequest
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.data.source.LocalAudioCoverRequest
+import com.shabeki.player.data.source.resolveArtworkDisplayUrl
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.NewsreaderFamily
@@ -40,11 +41,12 @@ fun TrackCoverImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    targetSizePx: Int = 180
+    targetSizePx: Int = 360
 ) {
     val context = LocalContext.current
     val bundledRes = remember(track?.localCoverRes) { resolveCoverResId(track?.localCoverRes) }
     var loadFailed by remember(track?.id, track?.artworkUri) { mutableStateOf(false) }
+    var fallbackToRawUrl by remember(track?.id, track?.artworkUri) { mutableStateOf(false) }
     var showMonogram by remember(track?.id, track?.artworkUri) { mutableStateOf(true) }
 
     when {
@@ -57,7 +59,11 @@ fun TrackCoverImage(
             )
         }
         track != null && track.sourceType == SourceType.LOCAL && track.mediaUri.isNotBlank() && !loadFailed -> {
-            val bucket = if (targetSizePx <= 220) "thumb" else "hi"
+            val bucket = when {
+                targetSizePx <= 240 -> "thumb"
+                targetSizePx <= 560 -> "med"
+                else -> "hi"
+            }
             val cacheKey = track.albumId?.takeIf { it > 0L }?.let { "album_${bucket}_$it" }
                 ?: "track_${bucket}_${track.id}"
             Box(modifier = modifier.fillMaxSize()) {
@@ -91,14 +97,18 @@ fun TrackCoverImage(
             }
         }
         track?.artworkUri != null && !loadFailed -> {
+            val resolvedUrl = remember(track.artworkUri, targetSizePx, fallbackToRawUrl) {
+                if (fallbackToRawUrl) track.artworkUri
+                else resolveArtworkDisplayUrl(track.artworkUri, targetSizePx) ?: track.artworkUri
+            }
             Box(modifier = modifier.fillMaxSize()) {
                 if (showMonogram) {
                     MonogramVinylPlaceholder(track = track)
                 }
                 AsyncImage(
-                    model = remember(track.artworkUri, targetSizePx) {
+                    model = remember(resolvedUrl, targetSizePx) {
                         ImageRequest.Builder(context)
-                            .data(track.artworkUri)
+                            .data(resolvedUrl)
                             .size(targetSizePx)
                             .crossfade(false)
                             .build()
@@ -106,7 +116,13 @@ fun TrackCoverImage(
                     contentDescription = contentDescription,
                     contentScale = contentScale,
                     onSuccess = { showMonogram = false },
-                    onError = { loadFailed = true },
+                    onError = {
+                        if (!fallbackToRawUrl && resolvedUrl != track.artworkUri) {
+                            fallbackToRawUrl = true
+                        } else {
+                            loadFailed = true
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }

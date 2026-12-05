@@ -131,7 +131,7 @@ class HotChartsProviderTest {
         val appleTracks = HotChartsProvider.parseAppleMusicRssJson(appleJson)
         assertEquals(1, appleTracks.size)
         assertEquals("am_in_173001", appleTracks.first().id)
-        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/360x360bb.jpg", appleTracks.first().artworkUri)
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg", appleTracks.first().artworkUri)
     }
 
     @Test
@@ -403,7 +403,7 @@ class HotChartsProviderTest {
         val popPlaylist = playlists.first { it.id == "top50_pop" }
         assertEquals(5, popPlaylist.tracks.size)
         assertTrue(popPlaylist.tracks.first().mediaUri.startsWith("ytmsearch://resolve?q="))
-        assertTrue(popPlaylist.tracks.first().artworkUri?.contains("360x360bb") == true)
+        assertTrue(popPlaylist.tracks.first().artworkUri?.contains("1000x1000bb") == true)
 
         val offlineProvider = buildProvider(cacheFile, clientWithHandler { jsonResponse(it, 500, "{}") })
         runBlocking { offlineProvider.warmFromDisk() }

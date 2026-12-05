@@ -709,7 +709,7 @@ private fun LoungeHeroCard(
                             track = track,
                             resolveCoverResId = resolveCoverResId,
                             contentDescription = track.album,
-                            targetSizePx = 180
+                            targetSizePx = 240
                         )
                     } else {
                         Box(
@@ -939,7 +939,8 @@ private fun SquareTrackCard(
                 resolveCoverResId = resolveCoverResId,
                 contentDescription = track.album,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                targetSizePx = 420
             )
             if (isActive) {
                 Box(
@@ -1011,7 +1012,8 @@ private fun SquareCrateCard(
                 resolveCoverResId = resolveCoverResId,
                 contentDescription = crate.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                targetSizePx = 420
             )
         }
         Spacer(Modifier.height(6.dp))

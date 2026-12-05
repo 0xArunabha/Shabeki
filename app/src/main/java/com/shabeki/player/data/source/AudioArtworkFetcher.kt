@@ -28,9 +28,34 @@ data class LocalAudioCoverRequest(
     val trackContentUri: String,
     val albumArtUri: String?,
     val albumId: Long? = null,
-    val targetSizePx: Int = 180,
+    val targetSizePx: Int = 360,
     val localFilePath: String? = null
 )
+
+/**
+ * Upgrades legacy or downscaled CDN cover URLs (Google/YouTube Music & Apple mzstatic)
+ * so both freshly fetched and previously saved tracks render sharply at [targetSizePx].
+ */
+internal fun resolveArtworkDisplayUrl(rawUrl: String?, targetSizePx: Int): String? {
+    val url = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val googlePx = when {
+        targetSizePx >= 640 -> 1200
+        targetSizePx >= 320 -> 720
+        else -> 480
+    }
+    return when {
+        url.contains("googleusercontent.com", ignoreCase = true) ||
+            url.contains("ggpht.com", ignoreCase = true) -> {
+            url.replace(Regex("""=w\d+-h\d+"""), "=w${googlePx}-h${googlePx}")
+                .replace(Regex("""=s\d+\b"""), "=s$googlePx")
+        }
+        url.contains("mzstatic.com", ignoreCase = true) -> {
+            val applePx = if (targetSizePx >= 480) 1000 else 500
+            url.replace(Regex("""\d+x\d+bb"""), "${applePx}x${applePx}bb")
+        }
+        else -> url
+    }
+}
 
 class LocalAudioCoverFetcher(
     private val context: Context,
@@ -40,7 +65,7 @@ class LocalAudioCoverFetcher(
     override suspend fun fetch(): FetchResult? {
         val resolver: ContentResolver = context.contentResolver
         val trackUri = Uri.parse(data.trackContentUri)
-        val reqSize = data.targetSizePx.coerceIn(96, 512)
+        val reqSize = data.targetSizePx.coerceIn(96, 1024)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (data.albumId != null && data.albumId > 0L) {

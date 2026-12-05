@@ -398,7 +398,11 @@ object ShareCardRenderer {
 
     private fun loadTrackBitmap(context: Context, track: Track): Bitmap? {
         track.artworkUri?.let { url ->
-            loadBitmapFromUrlOrPath(url, null)?.let { return it }
+            val upgraded = resolveArtworkDisplayUrl(url, 1024) ?: url
+            loadBitmapFromUrlOrPath(upgraded, null)?.let { return it }
+            if (upgraded != url) {
+                loadBitmapFromUrlOrPath(url, null)?.let { return it }
+            }
         }
         if (track.mediaUri.startsWith("content://", true)) {
             val embedded = runCatching {

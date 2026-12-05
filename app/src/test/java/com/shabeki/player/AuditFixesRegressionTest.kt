@@ -188,4 +188,27 @@ class AuditFixesRegressionTest {
             com.shabeki.player.data.source.RecommendationEngine.buildGenreContinuationQuery(track, "japanese city pop")
         )
     }
+
+    @Test
+    fun resolveArtworkDisplayUrlUpgradesGoogleAndAppleCdnSizes() {
+        val ytmLegacy = "https://lh3.googleusercontent.com/abc=w360-h360-l90-rj"
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc=w1200-h1200-l90-rj",
+            com.shabeki.player.data.source.resolveArtworkDisplayUrl(ytmLegacy, 1024)
+        )
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc=w480-h480-l90-rj",
+            com.shabeki.player.data.source.resolveArtworkDisplayUrl(ytmLegacy, 240)
+        )
+
+        val appleLegacy = "https://is1-ssl.mzstatic.com/image/thumb/360x360bb.jpg"
+        assertEquals(
+            "https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg",
+            com.shabeki.player.data.source.resolveArtworkDisplayUrl(appleLegacy, 1024)
+        )
+        assertEquals(
+            "https://is1-ssl.mzstatic.com/image/thumb/500x500bb.jpg",
+            com.shabeki.player.data.source.resolveArtworkDisplayUrl(appleLegacy, 240)
+        )
+    }
 }

@@ -334,7 +334,7 @@ fun TurntableDeck(
                                 track = renderedTrack,
                                 resolveCoverResId = resolveCoverResId,
                                 contentDescription = renderedTrack?.album ?: "Record label",
-                                targetSizePx = 420
+                                targetSizePx = 720
                             )
 
                             // Soft warm glaze + printed label ring
