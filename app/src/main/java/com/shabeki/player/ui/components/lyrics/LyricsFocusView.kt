@@ -1,37 +1,28 @@
 package com.shabeki.player.ui.components.lyrics
 
 import android.graphics.PathMeasure
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,7 +54,6 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -72,14 +63,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -98,6 +92,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -105,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.lyrics.LyricsTransliterator
 import com.shabeki.player.data.model.AlbumBackdropPalette
 import com.shabeki.player.data.model.LyricLine
+import com.shabeki.player.data.model.LyricsMotionStyle
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.shabekiTactilePress
@@ -112,15 +108,17 @@ import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
- * Defines the asymmetric S-curve separating the hero cover art from the lower lyrics curtain.
- * Both the hero clip shape and the cached PathMeasure progress arc read these normalized control points
- * so the track line follows the photo edge cleanly at every screen density.
+ * Asymmetric S-curve separating the top curved hero cover from the lower lyrics curtain.
+ * Both the hero clip shape and the cached PathMeasure progress arc read these normalized control points.
  */
 private fun curvedHeroRightEndY(h: Float): Float = h * 0.58f
 private fun curvedHeroLeftStartY(h: Float): Float = h * 0.94f
@@ -128,6 +126,9 @@ private fun curvedHeroCtrl1X(w: Float): Float = w * 0.36f
 private fun curvedHeroCtrl1Y(h: Float): Float = h * 1.00f
 private fun curvedHeroCtrl2X(w: Float): Float = w * 0.74f
 private fun curvedHeroCtrl2Y(h: Float): Float = h * 0.87f
+
+private const val FOCUS_SCROLL_STIFFNESS = 195f
+private const val FOCUS_INACTIVE_SCALE = 0.84f
 
 private fun buildCurvedHeroClipShape(): GenericShape = GenericShape { size, _ ->
     val w = size.width
@@ -146,90 +147,13 @@ private fun buildCurvedHeroClipShape(): GenericShape = GenericShape { size, _ ->
     close()
 }
 
-@Immutable
-private data class FocusWordToken(
-    val text: String,
-    val startMs: Long,
-    val endMs: Long
-)
-
-private fun buildFocusWordTokens(
-    line: LyricLine,
-    nextLineStartMs: Long
-): List<FocusWordToken> {
-    val lineStart = line.timeMs.coerceAtLeast(0L)
-    val lineEnd = when {
-        line.endTimeMs > lineStart -> line.endTimeMs
-        nextLineStartMs > lineStart -> nextLineStartMs
-        else -> lineStart + 3500L
-    }
-
-    // Preserve multi-codepoint word boundaries (critical for Devanagari / Bengali ligatures).
-    if (line.words.isNotEmpty()) {
-        val grouped = ArrayList<FocusWordToken>()
-        val buf = StringBuilder()
-        var grpStart = -1L
-        var grpEnd = -1L
-
-        fun flush() {
-            val cleaned = buf.toString().trim()
-            if (cleaned.isNotEmpty() && grpStart >= 0L) {
-                grouped.add(FocusWordToken(cleaned, grpStart, grpEnd.coerceAtLeast(grpStart + 1L)))
-            }
-            buf.setLength(0)
-            grpStart = -1L
-            grpEnd = -1L
-        }
-
-        for ((idx, w) in line.words.withIndex()) {
-            val wEnd = if (w.endMs > w.startMs) {
-                w.endMs
-            } else {
-                line.words.getOrNull(idx + 1)?.startMs?.takeIf { it > w.startMs } ?: lineEnd
-            }
-            val raw = w.text
-            if (raw.isBlank()) {
-                flush()
-                continue
-            }
-            val startsWithSpace = raw.first().isWhitespace()
-            val endsWithSpace = raw.last().isWhitespace()
-            if (startsWithSpace) flush()
-            if (grpStart < 0L) grpStart = w.startMs
-            buf.append(raw.trimStart())
-            grpEnd = max(grpEnd, wEnd)
-            if (endsWithSpace) flush()
-        }
-        flush()
-        if (grouped.isNotEmpty()) return grouped
-    }
-
-    // Evenly weight whitespace words across line duration for standard line-synced LRC.
-    val rawWords = line.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    if (rawWords.isEmpty()) return emptyList()
-    val weights = rawWords.map { word -> word.length.coerceAtLeast(2).toFloat() }
-    val totalWeight = weights.sum().coerceAtLeast(1f)
-    val span = (lineEnd - lineStart).coerceAtLeast(1L)
-    var cursorWeight = 0f
-    return rawWords.mapIndexed { idx, word ->
-        val start = lineStart + ((cursorWeight / totalWeight) * span).toLong()
-        cursorWeight += weights[idx]
-        val end = lineStart + ((cursorWeight / totalWeight) * span).toLong()
-        FocusWordToken(
-            text = word,
-            startMs = start,
-            endMs = end.coerceAtLeast(start + 1L)
-        )
-    }
-}
-
 /**
- * Clean-room focused poster lyrics view optimized for 120fps:
+ * Clean-room focused poster lyrics view engineered for locked 60/120fps motion:
+ * - Zero idle VSync GPU mask re-rasterization on the curved cover hero
  * - Zero-allocation `drawWithCache` Bezier progress arc with glowing playhead bead & seam bloom
- * - Single cached ambient backdrop gradient set with lightweight breathing spotlight alpha
- * - Interactive hero artwork (breathing zoom while playing, swipe horizontally to skip, double-tap to play/pause)
- * - Discrete `derivedStateOf` word-by-word elastic highlight + 3-layer spatial lyric flow + transliteration
- * - Pluggable top deck switcher slot so this view lives seamlessly inside Now Playing & Lyrics Stage
+ * - Interactive hero artwork (horizontal swipe to skip prev/next, double-tap to play/pause)
+ * - Continuous spring-followed `LazyColumn` + unified `LyricSweepText` (zero layout jump or word-box jitter)
+ * - Pluggable top deck switcher slot for seamless use inside Now Playing and Lyrics Stage
  */
 @Composable
 fun LyricsFocusView(
@@ -259,6 +183,7 @@ fun LyricsFocusView(
     optionsMenuContent: @Composable () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    motionStyle: LyricsMotionStyle = if (smoothMotion) LyricsMotionStyle.SMOOTH else LyricsMotionStyle.STATIC,
     onToggleRomanization: ((Boolean) -> Unit)? = null,
     deckModeSwitcherContent: (@Composable () -> Unit)? = null,
     showCollapseOnStart: Boolean = false
@@ -268,6 +193,11 @@ fun LyricsFocusView(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+
+    // Ensure the AGSL sweep shader is prewarmed off the main thread when entering via Platter deck mode.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) { prewarmLyricSweepShader() }
+    }
 
     val fallbackSeed = albumSeedColor ?: colors.primary
     val targetLeftTone = lerp(backdropPalette?.bottomLeft ?: fallbackSeed, Color(0xFF1A1410), 0.36f)
@@ -291,26 +221,6 @@ fun LyricsFocusView(
     )
     val glowSecondary = remember(leftTone, rightTone) { lerp(leftTone, rightTone, 0.5f) }
 
-    // Lightweight single breathing scalar (0f..1f): modulates spotlight alpha, cover zoom, and bead glow.
-    val ambientTransition = rememberInfiniteTransition(label = "focusBreathTransition")
-    val rawBreath by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "focusBreath"
-    )
-    val breathWeight by animateFloatAsState(
-        targetValue = if (isPlaying && smoothMotion) 1f else 0f,
-        animationSpec = tween(420, easing = LinearEasing),
-        label = "focusBreathWeight"
-    )
-    val currentBreath: () -> Float = remember {
-        { 0.35f + 0.65f * rawBreath * breathWeight }
-    }
-
     val heroClipShape = remember { buildCurvedHeroClipShape() }
 
     var isScrubbing by remember { mutableStateOf(false) }
@@ -321,7 +231,7 @@ fun LyricsFocusView(
         label = "focusCurveScrub"
     )
 
-    // Cover gesture states: horizontal artwork swipe to skip & double-tap play/pause feedback
+    // Cover gesture states: horizontal artwork swipe to skip & double-tap play/pause feedback.
     val swipeDragPx = remember { Animatable(0f) }
     var coverGestureBadgePlaying by remember { mutableStateOf<Boolean?>(null) }
     val latestSkipPrevious by rememberUpdatedState(onSkipPrevious)
@@ -340,7 +250,7 @@ fun LyricsFocusView(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF090B0B))
-            // Single cached ambient shader set (zero per-frame gradient allocations)
+            // Single cached ambient shader set (zero idle per-frame gradient allocations)
             .drawWithCache {
                 val w = size.width
                 val h = size.height
@@ -362,7 +272,7 @@ fun LyricsFocusView(
                         radius = max(w, h) * 0.68f
                     )
                     val lyricSpotlightBrush = Brush.radialGradient(
-                        colors = listOf(accentGlow.copy(alpha = 0.24f), Color.Transparent),
+                        colors = listOf(accentGlow.copy(alpha = 0.22f), Color.Transparent),
                         center = Offset(w * 0.40f, h * 0.70f),
                         radius = w * 0.72f
                     )
@@ -370,17 +280,17 @@ fun LyricsFocusView(
                         drawRect(baseBrush)
                         drawRect(leftBrush)
                         drawRect(rightBrush)
-                        drawRect(lyricSpotlightBrush, alpha = 0.45f + 0.55f * currentBreath())
+                        drawRect(lyricSpotlightBrush)
                     }
                 }
             }
     ) {
-        val heroHeight = (maxHeight * 0.54f).coerceIn(288.dp, 460.dp)
+        val heroHeight = (maxHeight * 0.52f).coerceIn(276.dp, 440.dp)
         val seamBandHeight = 52.dp
         val safeDuration = durationMs.coerceAtLeast(1L)
         val featherMistColor = remember(glowSecondary) { lerp(glowSecondary, Color(0xFF090B0B), 0.74f) }
 
-        // 1. Curved Hero Cover Artwork (double-tap play/pause + horizontal swipe to skip)
+        // 1. Curved Hero Cover Artwork (zero continuous re-rasterization; responds only on user touch)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -449,16 +359,19 @@ fun LyricsFocusView(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val zoom = 1.0f + 0.026f * currentBreath()
-                        val swipeRatio = (abs(swipeDragPx.value) / swipeSkipThresholdPx).coerceIn(0f, 1f)
-                        scaleX = zoom - 0.03f * swipeRatio
-                        scaleY = zoom - 0.03f * swipeRatio
-                        translationX = swipeDragPx.value * 0.45f
-                        alpha = 1f - 0.24f * swipeRatio
+                        val drag = swipeDragPx.value
+                        if (drag != 0f) {
+                            val swipeRatio = (abs(drag) / swipeSkipThresholdPx).coerceIn(0f, 1f)
+                            val scale = 1f - 0.03f * swipeRatio
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = drag * 0.45f
+                            alpha = 1f - 0.24f * swipeRatio
+                        }
                     }
             )
 
-            // Top contrast scrim (for system bar icons & header controls) + lower optical feather into seam
+            // Top contrast scrim (status bar icons & header) + lower optical feather into curved seam
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -480,7 +393,6 @@ fun LyricsFocusView(
                     }
             )
 
-            // Brief Play/Pause Feedback Pill on Double-Tap Artwork
             AnimatedVisibility(
                 visible = coverGestureBadgePlaying != null,
                 enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.8f),
@@ -571,9 +483,7 @@ fun LyricsFocusView(
                             if (totalLen <= 0f) return@onDrawBehind
                             val liveFrac = (positionProvider().toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
                             val frac = if (isScrubbing) scrubFraction else liveFrac
-                            val pulse = currentBreath()
 
-                            // Recessed full Bezier track
                             drawPath(
                                 path = seamComposePath,
                                 color = Color.White.copy(alpha = 0.20f),
@@ -587,17 +497,15 @@ fun LyricsFocusView(
                             if (frac > 0.002f) {
                                 segAndroidPath.rewind()
                                 if (measure.getSegment(0f, totalLen * frac, segAndroidPath, true)) {
-                                    // Soft album-tinted seam bloom along played arc
                                     drawPath(
                                         path = segComposePath,
-                                        color = accentGlow.copy(alpha = (0.28f + 0.20f * scrubFocus) * (0.72f + 0.28f * pulse)),
+                                        color = accentGlow.copy(alpha = 0.28f + 0.20f * scrubFocus),
                                         style = Stroke(
-                                            width = (7.2f + 3.2f * scrubFocus).dp.toPx(),
+                                            width = (7.0f + 3.2f * scrubFocus).dp.toPx(),
                                             cap = StrokeCap.Round,
                                             join = StrokeJoin.Round
                                         )
                                     )
-                                    // Crisp silk core progress arc
                                     drawPath(
                                         path = segComposePath,
                                         color = Color.White.copy(alpha = 0.86f + 0.14f * scrubFocus),
@@ -610,13 +518,12 @@ fun LyricsFocusView(
                                 }
                             }
 
-                            // Living optical playhead bead gliding along curve
                             if (measure.getPosTan(totalLen * frac, tipPos, null)) {
                                 val tip = Offset(tipPos[0], tipPos[1])
-                                val haloRadius = (7.5f + 5.5f * scrubFocus + 2.2f * pulse).dp.toPx()
+                                val haloRadius = (8.0f + 5.5f * scrubFocus).dp.toPx()
                                 val coreRadius = (3.4f + 2.2f * scrubFocus).dp.toPx()
                                 drawCircle(
-                                    color = accentGlow.copy(alpha = 0.28f + 0.22f * scrubFocus),
+                                    color = accentGlow.copy(alpha = 0.30f + 0.22f * scrubFocus),
                                     radius = haloRadius,
                                     center = tip
                                 )
@@ -631,7 +538,7 @@ fun LyricsFocusView(
                 }
         )
 
-        // 3. Minimal Header Controls (Collapse + Deck Switcher + Romanization Toggle + Stage List + Options)
+        // 3. Minimal Header Controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -709,7 +616,7 @@ fun LyricsFocusView(
             }
         }
 
-        // Floating Scrubbing Clock Pill (Centered over upper hero)
+        // Floating Scrubbing Clock Pill
         if (isScrubbing) {
             val scrubMs = (scrubFraction * safeDuration).toLong()
             Box(
@@ -730,13 +637,13 @@ fun LyricsFocusView(
             }
         }
 
-        // 4. Lower Expressive 3-Layer Lyrics Stage (keeps right gutter clear for vertical buttons)
-        val lowerTopPad = (heroHeight - 10.dp).coerceAtLeast(216.dp)
+        // 4. Lower Expressive Lyrics Stage — Continuous Spring Scroll + Unified LyricSweepText
+        val lowerTopPad = (heroHeight - 12.dp).coerceAtLeast(212.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(top = lowerTopPad, bottom = 76.dp, start = 24.dp, end = 84.dp),
+                .padding(top = lowerTopPad, bottom = 74.dp, start = 24.dp, end = 82.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             when {
@@ -780,149 +687,20 @@ fun LyricsFocusView(
                     }
                 }
 
-                !hasRealTimestamps -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(lyrics, key = { idx, line -> "focus_plain_${idx}_${line.timeMs}" }) { _, line ->
-                            val cleanText = remember(line.text) { stylizeScriptText(line.text, useSerif = false) }
-                            val romanized = remember(line.text, line.transliteration, romanizationEnabled) {
-                                if (!romanizationEnabled) null
-                                else line.transliteration ?: LyricsTransliterator.transliterateLine(line.text)
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = cleanText,
-                                    style = typo.editorialSubhead.copy(
-                                        fontSize = 21.sp,
-                                        lineHeight = 29.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ).forScript(line.text, useSerif = false),
-                                    color = Color.White.copy(alpha = 0.90f)
-                                )
-                                if (!romanized.isNullOrBlank()) {
-                                    Text(
-                                        text = romanized,
-                                        style = typo.body.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                                        color = Color.White.copy(alpha = 0.62f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 else -> {
-                    val safeIdx = activeIdx.coerceIn(0, lyrics.lastIndex)
-                    AnimatedContent(
-                        targetState = safeIdx,
-                        transitionSpec = {
-                            if (smoothMotion) {
-                                (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 7 }) togetherWith
-                                    (fadeOut(tween(150)) + slideOutVertically(tween(170)) { -it / 9 })
-                            } else {
-                                fadeIn(tween(110)) togetherWith fadeOut(tween(90))
-                            }
-                        },
-                        label = "focusLyricLineSwap"
-                    ) { lineIdx ->
-                        val clampedIdx = lineIdx.coerceIn(0, lyrics.lastIndex)
-                        val linePrev = lyrics.getOrNull(clampedIdx - 1)
-                        val line = lyrics[clampedIdx]
-                        val lineNext = lyrics.getOrNull(clampedIdx + 1)
-                        val lineNextStart = remember(lyrics, clampedIdx) {
-                            LyricsTimingEngine.resolveNextLineStartMs(lyrics, clampedIdx)
-                        }
-                        val lineTokens = remember(line, lineNextStart) {
-                            buildFocusWordTokens(line, lineNextStart)
-                        }
-                        val romanized = remember(line.text, line.transliteration, romanizationEnabled) {
-                            if (!romanizationEnabled) null
-                            else line.transliteration ?: LyricsTransliterator.transliterateLine(line.text)
-                        }
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            // Subtle ghosted previous line for vertical spatial flow
-                            if (linePrev != null && linePrev.text.isNotBlank()) {
-                                val prevDisplay = remember(linePrev.text) {
-                                    stylizeScriptText(linePrev.text, useSerif = false)
-                                }
-                                Text(
-                                    text = prevDisplay,
-                                    style = typo.editorialSubhead.copy(
-                                        fontSize = 15.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = FontWeight.Medium
-                                    ).forScript(linePrev.text, useSerif = false),
-                                    color = Color.White.copy(alpha = 0.24f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(enabled = linePrev.timeMs >= 0L) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSeekToMs(linePrev.timeMs)
-                                    }
-                                )
-                            }
-
-                            // Hero active line with discrete word-by-word elastic highlight
-                            FocusWordPopLine(
-                                fallbackText = line.text,
-                                tokens = lineTokens,
-                                positionProvider = effectivePositionProvider,
-                                smoothMotion = smoothMotion,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = line.timeMs >= 0L) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSeekToMs(line.timeMs)
-                                    }
-                            )
-
-                            // Romanized reading directly under active line for effortless sing-along
-                            if (!romanized.isNullOrBlank()) {
-                                Text(
-                                    text = romanized,
-                                    style = typo.bodyMedium.copy(
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 19.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontStyle = FontStyle.Italic
-                                    ),
-                                    color = accentGlow.copy(alpha = 0.86f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            // Upcoming line teaser (tap to skip forward)
-                            if (lineNext != null && lineNext.text.isNotBlank()) {
-                                val nextDisplay = remember(lineNext.text) {
-                                    stylizeScriptText(lineNext.text, useSerif = false)
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = nextDisplay,
-                                    style = typo.editorialSubhead.copy(
-                                        fontSize = 21.sp,
-                                        lineHeight = 28.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ).forScript(lineNext.text, useSerif = false),
-                                    color = Color.White.copy(alpha = 0.34f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(enabled = lineNext.timeMs >= 0L) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSeekToMs(lineNext.timeMs)
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    FocusSyncedLyricStage(
+                        trackId = track?.id,
+                        lyrics = lyrics,
+                        activeIdx = activeIdx,
+                        hasRealTimestamps = hasRealTimestamps,
+                        romanizationEnabled = romanizationEnabled,
+                        smoothMotion = smoothMotion,
+                        motionStyle = motionStyle,
+                        accentGlow = accentGlow,
+                        positionProvider = effectivePositionProvider,
+                        onSeekToMs = onSeekToMs,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
@@ -989,6 +767,234 @@ fun LyricsFocusView(
 }
 
 @Composable
+private fun FocusSyncedLyricStage(
+    trackId: String?,
+    lyrics: List<LyricLine>,
+    activeIdx: Int,
+    hasRealTimestamps: Boolean,
+    romanizationEnabled: Boolean,
+    smoothMotion: Boolean,
+    motionStyle: LyricsMotionStyle,
+    accentGlow: Color,
+    positionProvider: () -> Long,
+    onSeekToMs: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val typo = LocalShabekiTypography.current
+    val haptic = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    var userBrowsing by remember(trackId) { mutableStateOf(false) }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            userBrowsing = true
+        } else if (userBrowsing) {
+            delay(2400L)
+            userBrowsing = false
+        }
+    }
+
+    val scrollVelocity = remember(trackId) { FloatArray(1) }
+    LaunchedEffect(activeIdx, userBrowsing, hasRealTimestamps, trackId, smoothMotion) {
+        if (!hasRealTimestamps || activeIdx < 0 || userBrowsing) return@LaunchedEffect
+        val target = activeIdx.coerceIn(0, lyrics.lastIndex)
+        val initialInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+        if (initialInfo == null) {
+            scrollVelocity[0] = 0f
+            if (abs(target - listState.firstVisibleItemIndex) > 8) {
+                listState.scrollToItem((target - 2).coerceAtLeast(0))
+            }
+            listState.animateScrollToItem(target)
+            return@LaunchedEffect
+        }
+        if (!smoothMotion) {
+            scrollVelocity[0] = 0f
+            listState.scrollBy(initialInfo.offset.toFloat())
+            return@LaunchedEffect
+        }
+
+        // Critically damped spring pull anchoring active line neatly into the top spotlight band.
+        val damping = 2f * sqrt(FOCUS_SCROLL_STIFFNESS)
+        var lastNanos = 0L
+        var stalled = 0
+        while (true) {
+            val now = withFrameNanos { it }
+            val remaining = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == target }
+                ?.offset?.toFloat() ?: break
+            val v = scrollVelocity[0]
+            if (abs(remaining) < 0.6f && abs(v) < 8f) break
+            val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.034f)
+            lastNanos = now
+            val nv = v + (FOCUS_SCROLL_STIFFNESS * remaining - damping * v) * dt
+            scrollVelocity[0] = nv
+            val step = nv * dt
+            val consumed = listState.scrollBy(step)
+            if (abs(step) > 0.05f && abs(consumed) < 0.01f) {
+                stalled++
+                if (stalled > 3) break
+            } else {
+                stalled = 0
+            }
+        }
+        scrollVelocity[0] = 0f
+    }
+
+    val litColor = Color.White
+    val unlitActiveColor = Color.White.copy(alpha = 0.36f)
+    val pastColor = Color.White.copy(alpha = 0.32f)
+    val futureColor = Color.White.copy(alpha = 0.46f)
+    val activeLineStyle = remember(typo, hasRealTimestamps) {
+        typo.editorialSubhead.copy(
+            fontSize = if (hasRealTimestamps) 26.sp else 20.sp,
+            lineHeight = if (hasRealTimestamps) 34.sp else 28.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(top = if (hasRealTimestamps) 44.dp else 14.dp, bottom = 128.dp),
+        verticalArrangement = Arrangement.spacedBy(if (hasRealTimestamps) 12.dp else 14.dp),
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val topFadePx = 28.dp.toPx().coerceAtMost(size.height * 0.22f)
+                val bottomFadePx = 36.dp.toPx().coerceAtMost(size.height * 0.28f)
+                val topMask = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startY = 0f,
+                    endY = topFadePx
+                )
+                val bottomMask = Brush.verticalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startY = (size.height - bottomFadePx).coerceAtLeast(0f),
+                    endY = size.height
+                )
+                onDrawWithContent {
+                    drawContent()
+                    if (topFadePx > 0f) {
+                        drawRect(
+                            brush = topMask,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, topFadePx),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                    if (bottomFadePx > 0f) {
+                        drawRect(
+                            brush = bottomMask,
+                            topLeft = Offset(0f, size.height - bottomFadePx),
+                            size = Size(size.width, bottomFadePx),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+            }
+    ) {
+        itemsIndexed(
+            items = lyrics,
+            key = { idx, line -> "focus_row_${idx}_${line.timeMs}_${line.text.hashCode()}" }
+        ) { idx, line ->
+            val isActive = hasRealTimestamps && idx == activeIdx
+            val isPast = hasRealTimestamps && idx < activeIdx
+            val nextStart = remember(lyrics, idx) {
+                LyricsTimingEngine.resolveNextLineStartMs(lyrics, idx)
+            }
+            val romanized = remember(line.text, line.transliteration, romanizationEnabled) {
+                if (!romanizationEnabled) null
+                else line.transliteration ?: LyricsTransliterator.transliterateLine(line.text)
+            }
+
+            val animScaleState = animateFloatAsState(
+                targetValue = if (!hasRealTimestamps || isActive) 1f else FOCUS_INACTIVE_SCALE,
+                animationSpec = if (smoothMotion) {
+                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f)
+                } else {
+                    snap()
+                },
+                label = "focusRowScale"
+            )
+            val animAlphaState = animateFloatAsState(
+                targetValue = when {
+                    !hasRealTimestamps -> 0.92f
+                    isActive -> 1f
+                    else -> 0.92f
+                },
+                animationSpec = if (smoothMotion) tween(220) else snap(),
+                label = "focusRowAlpha"
+            )
+            val romanAlphaState = animateFloatAsState(
+                targetValue = if (isActive || !hasRealTimestamps) 0.86f else 0.36f,
+                animationSpec = if (smoothMotion) tween(220) else snap(),
+                label = "focusRomanAlpha"
+            )
+
+            val isSecondaryAgent = line.agent == "v2"
+            val textAlign = if (isSecondaryAgent) TextAlign.End else TextAlign.Start
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = animScaleState.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = animAlphaState.value
+                        transformOrigin = TransformOrigin(if (isSecondaryAgent) 1f else 0f, 0.5f)
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = hasRealTimestamps && line.timeMs >= 0L) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        userBrowsing = false
+                        onSeekToMs(line.timeMs)
+                    }
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (line.text.isNotBlank()) {
+                    LyricSweepText(
+                        line = line,
+                        nextLineStartMs = nextStart,
+                        positionProvider = positionProvider,
+                        isActive = isActive,
+                        isPast = isPast,
+                        motionStyle = motionStyle,
+                        reduceMotion = !smoothMotion,
+                        baseStyle = activeLineStyle,
+                        litColor = litColor,
+                        unlitActiveColor = unlitActiveColor,
+                        inactiveColor = futureColor,
+                        pastColor = pastColor,
+                        textAlign = textAlign,
+                        useSerif = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (!romanized.isNullOrBlank()) {
+                    Text(
+                        text = romanized,
+                        style = typo.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontStyle = FontStyle.Italic
+                        ),
+                        color = accentGlow,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = textAlign,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = romanAlphaState.value }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun FocusTrackFooter(
     track: Track?,
     safeDuration: Long,
@@ -996,7 +1002,6 @@ private fun FocusTrackFooter(
     modifier: Modifier = Modifier
 ) {
     val typo = LocalShabekiTypography.current
-    // Derived whole-second counter limits recomposition strictly to ~1Hz and isolates it to this footer.
     val wholeSecond by remember(positionProvider, safeDuration) {
         derivedStateOf { (positionProvider().coerceIn(0L, safeDuration) / 1000L) }
     }
@@ -1036,93 +1041,6 @@ private fun FocusTrackFooter(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FocusWordPopLine(
-    fallbackText: String,
-    tokens: List<FocusWordToken>,
-    positionProvider: () -> Long,
-    smoothMotion: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val typo = LocalShabekiTypography.current
-    if (tokens.isEmpty()) {
-        val display = remember(fallbackText) { stylizeScriptText(fallbackText, useSerif = false) }
-        Text(
-            text = display,
-            style = typo.editorialSubhead.copy(
-                fontSize = 27.sp,
-                lineHeight = 35.sp,
-                fontWeight = FontWeight.ExtraBold
-            ).forScript(fallbackText, useSerif = false),
-            color = Color.White,
-            modifier = modifier
-        )
-        return
-    }
-
-    // Discrete word-index observer: prevents 60Hz graphicsLayer invalidation across every word.
-    val activeWordIdx by remember(tokens, positionProvider) {
-        derivedStateOf {
-            val posMs = positionProvider()
-            when {
-                posMs < tokens.first().startMs -> -1
-                posMs > tokens.last().endMs -> tokens.size
-                else -> {
-                    var resolved = tokens.indexOfFirst { posMs in it.startMs..it.endMs }
-                    if (resolved < 0) {
-                        resolved = tokens.indexOfLast { posMs >= it.startMs }
-                    }
-                    resolved
-                }
-            }
-        }
-    }
-
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        tokens.forEachIndexed { idx, token ->
-            val wordText = remember(token.text) { stylizeScriptText(token.text, useSerif = false) }
-            val isActive = idx == activeWordIdx
-            val isPassed = idx < activeWordIdx
-            val popProgress by animateFloatAsState(
-                targetValue = if (isActive) 1f else 0f,
-                animationSpec = if (smoothMotion) {
-                    spring(dampingRatio = 0.70f, stiffness = 380f)
-                } else {
-                    tween(90)
-                },
-                label = "focusWordPop_$idx"
-            )
-            val wordAlpha = when {
-                isActive -> 1f
-                isPassed -> 0.90f
-                else -> 0.44f
-            }
-
-            Text(
-                text = wordText,
-                style = typo.editorialSubhead.copy(
-                    fontSize = 27.sp,
-                    lineHeight = 35.sp,
-                    fontWeight = FontWeight.ExtraBold
-                ).forScript(token.text, useSerif = false),
-                color = Color.White.copy(alpha = wordAlpha),
-                modifier = Modifier.graphicsLayer {
-                    val scale = 1f + (if (smoothMotion) 0.12f else 0.06f) * popProgress
-                    scaleX = scale
-                    scaleY = scale
-                    translationY = -2.dp.toPx() * popProgress
-                    transformOrigin = TransformOrigin(0.5f, 0.76f)
-                }
-            )
-        }
     }
 }
 

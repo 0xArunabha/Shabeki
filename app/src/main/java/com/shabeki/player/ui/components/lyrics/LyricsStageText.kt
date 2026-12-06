@@ -234,7 +234,8 @@ fun LyricSweepText(
     inactiveColor: Color,
     pastColor: Color,
     textAlign: TextAlign,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    useSerif: Boolean = true
 ) {
     val density = LocalDensity.current
     val featherPx = remember(density) { with(density) { 22.dp.toPx() } }
@@ -245,10 +246,10 @@ fun LyricSweepText(
     val bloomSpanPx = remember(density) { with(density) { 78.dp.toPx() } }
     val bloomRPx = remember(density) { with(density) { 2.0.dp.toPx() } }
 
-    val displayText = remember(line.text) { stylizeScriptText(line.text, useSerif = true) }
-    val resolvedStyle = remember(baseStyle, line.text, textAlign) {
+    val displayText = remember(line.text, useSerif) { stylizeScriptText(line.text, useSerif = useSerif) }
+    val resolvedStyle = remember(baseStyle, line.text, textAlign, useSerif) {
         baseStyle
-            .forScript(line.text, useSerif = true)
+            .forScript(line.text, useSerif = useSerif)
             .copy(
                 textAlign = textAlign,
                 fontFeatureSettings = "liga 0, clig 0"

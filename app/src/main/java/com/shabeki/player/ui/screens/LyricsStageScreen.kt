@@ -389,6 +389,7 @@ fun LyricsStageScreen(
             isLoadingLyrics = isLoadingLyrics,
             romanizationEnabled = romanizationEnabled,
             smoothMotion = smoothMotion,
+            motionStyle = motionStyle,
             durationMs = safeDuration,
             positionProvider = readRawPosMs,
             effectivePositionProvider = readEffectivePosMs,
