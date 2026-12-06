@@ -100,7 +100,9 @@ import com.shabeki.player.data.model.CrateViewMode
 import com.shabeki.player.data.model.ShabekiPlaylist
 import com.shabeki.player.data.model.DostoyCatalogFilter
 import com.shabeki.player.data.model.DostoyDestination
+import com.shabeki.player.data.model.LyricsMotionStyle
 import com.shabeki.player.data.model.MainDestination
+import com.shabeki.player.data.model.PlatterDeckMode
 import com.shabeki.player.data.model.ReaderSurfaceTheme
 import com.shabeki.player.data.model.ReadingPosition
 import com.shabeki.player.data.model.ShabekiRoom
@@ -472,6 +474,7 @@ fun ShabekiApp(
         val view = LocalView.current
         val effectiveDarkChrome = when {
             uiState.isPlatterExpanded && uiState.isLyricsStageOpen && uiState.lyricsFocusMode -> true
+            uiState.isPlatterExpanded && uiState.deckMode == PlatterDeckMode.LYRICS && !uiState.isLyricsStageOpen -> true
             uiState.isPlatterExpanded -> colors.isDark
             uiState.isAudiobookDeckExpanded -> colors.isDark
             uiState.activeReadingBook != null -> readerTheme == ReaderSurfaceTheme.NIGHT_INK
@@ -1320,7 +1323,12 @@ fun ShabekiApp(
                     sleepRemainingSec = sleepRemainingSec,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onSetPlaybackSpeed = { sp -> viewModel.setSpeedAndPitch(sp, acoustics.pitchMultiplier) },
-                    onOpenLyrics = viewModel::openLyricsStage,
+                    onOpenLyrics = {
+                        if (uiState.deckMode == PlatterDeckMode.LYRICS && uiState.lyricsFocusMode) {
+                            viewModel.setLyricsFocusMode(false)
+                        }
+                        viewModel.openLyricsStage()
+                    },
                     onOpenQueue = { viewModel.setLinerNotesVisible(true, initialTab = 2) },
                     onToggleFavorite = { activeTrack?.id?.let(viewModel::toggleFavorite) },
                     onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
@@ -1329,7 +1337,15 @@ fun ShabekiApp(
                     },
                     onShareTrackCard = activeTrack?.let { t -> { viewModel.shareTrackCard(context, t) } },
                     onStartRadio = activeTrack?.let { t -> { viewModel.startRadio(t) } },
-                    onNotRecommended = activeTrack?.let { t -> { viewModel.markNotRecommended(t) } }
+                    onNotRecommended = activeTrack?.let { t -> { viewModel.markNotRecommended(t) } },
+                    onSelectDeckMode = viewModel::setDeckMode,
+                    albumBackdropPalette = uiState.albumBackdropPalette,
+                    lyricsSynced = uiState.lyricsSynced,
+                    isLoadingLyrics = uiState.isLoadingLyrics,
+                    romanizationEnabled = uiState.lyricsRomanizationEnabled,
+                    smoothMotion = !reduceMotion && uiState.lyricsMotionStyle == LyricsMotionStyle.SMOOTH,
+                    onToggleRomanization = viewModel::setLyricsRomanizationEnabled,
+                    onRefreshLyrics = viewModel::refreshActiveLyrics
                 )
             }
 

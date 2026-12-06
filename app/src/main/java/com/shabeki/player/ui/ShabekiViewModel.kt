@@ -38,6 +38,7 @@ import com.shabeki.player.data.model.MonoBassConfig
 import com.shabeki.player.data.model.MonthlyLedgerSummary
 import com.shabeki.player.data.model.NavidromeConfig
 import com.shabeki.player.data.model.PlaybackSnapshot
+import com.shabeki.player.data.model.PlatterDeckMode
 import com.shabeki.player.data.model.ReaderPrefs
 import com.shabeki.player.data.model.ReaderSurfaceTheme
 import com.shabeki.player.data.model.ReadingPosition
@@ -851,6 +852,7 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         settingsCoordinator.openCrateWith(filter, viewMode)
     fun openAcousticsInSettings() = settingsCoordinator.openSettings(SettingsSection.ACOUSTICS)
     fun toggleDeckMode() = settingsCoordinator.toggleDeckMode()
+    fun setDeckMode(mode: PlatterDeckMode) = settingsCoordinator.setDeckMode(mode)
     fun cycleSurfaceMode() = settingsCoordinator.cycleSurfaceMode()
     fun setSurfaceMode(mode: SurfaceMode) = settingsCoordinator.setSurfaceMode(mode)
 

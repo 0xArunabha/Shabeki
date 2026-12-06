@@ -61,7 +61,8 @@ enum class SettingsSection(val title: String) {
 
 enum class PlatterDeckMode(val label: String) {
     TURNTABLE("Turntable"),
-    SLEEVE("Cover")
+    SLEEVE("Cover"),
+    LYRICS("Lyrics")
 }
 
 enum class CrateViewMode(val label: String) {

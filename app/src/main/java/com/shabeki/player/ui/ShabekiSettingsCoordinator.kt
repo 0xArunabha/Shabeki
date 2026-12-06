@@ -192,12 +192,15 @@ internal class ShabekiSettingsCoordinator(
 
     fun toggleDeckMode() {
         uiState.update { state ->
-            val next = if (state.deckMode == PlatterDeckMode.TURNTABLE) {
-                PlatterDeckMode.SLEEVE
-            } else {
-                PlatterDeckMode.TURNTABLE
-            }
+            val values = PlatterDeckMode.entries
+            val next = values[(values.indexOf(state.deckMode) + 1) % values.size]
             state.copy(deckMode = next)
+        }
+    }
+
+    fun setDeckMode(mode: PlatterDeckMode) {
+        uiState.update { state ->
+            if (state.deckMode == mode) state else state.copy(deckMode = mode)
         }
     }
 

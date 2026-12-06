@@ -405,6 +405,7 @@ fun LyricsStageScreen(
             onOpenOptionsMenu = { showMoreMenu = true },
             optionsMenuContent = optionsMenuContent,
             onClose = onClose,
+            onToggleRomanization = onToggleRomanization,
             modifier = modifier
         )
         return
