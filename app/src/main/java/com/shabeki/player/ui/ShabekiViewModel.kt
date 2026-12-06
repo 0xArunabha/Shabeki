@@ -440,6 +440,18 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
+            repository.lyricsFocusModeFlow.collect { focus ->
+                _uiState.update { it.copy(lyricsFocusMode = focus) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.lyricsRomanizationEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(lyricsRomanizationEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             repository.liveLyricsPillEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(liveLyricsPillEnabled = enabled) }
             }
@@ -961,6 +973,20 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(lyricsMotionStyle = style) }
         viewModelScope.launch {
             repository.setLyricsMotionStyle(style)
+        }
+    }
+
+    fun setLyricsFocusMode(enabled: Boolean) {
+        _uiState.update { it.copy(lyricsFocusMode = enabled) }
+        viewModelScope.launch {
+            repository.setLyricsFocusMode(enabled)
+        }
+    }
+
+    fun setLyricsRomanizationEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(lyricsRomanizationEnabled = enabled) }
+        viewModelScope.launch {
+            repository.setLyricsRomanizationEnabled(enabled)
         }
     }
 

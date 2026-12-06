@@ -471,6 +471,7 @@ fun ShabekiApp(
         val colors = LocalShabekiColors.current
         val view = LocalView.current
         val effectiveDarkChrome = when {
+            uiState.isPlatterExpanded && uiState.isLyricsStageOpen && uiState.lyricsFocusMode -> true
             uiState.isPlatterExpanded -> colors.isDark
             uiState.isAudiobookDeckExpanded -> colors.isDark
             uiState.activeReadingBook != null -> readerTheme == ReaderSurfaceTheme.NIGHT_INK
@@ -1375,6 +1376,13 @@ fun ShabekiApp(
                     onToggleFloatingLyrics = handleToggleFloatingLyrics,
                     autoSyncStatus = uiState.autoSyncStatus,
                     onAutoSync = viewModel::autoSyncActiveLyrics,
+                    isFocusMode = uiState.lyricsFocusMode,
+                    romanizationEnabled = uiState.lyricsRomanizationEnabled,
+                    albumBackdropPalette = uiState.albumBackdropPalette,
+                    isFavorite = activeTrack != null && activeTrack.id in uiState.favoriteIds,
+                    onToggleFocusMode = viewModel::setLyricsFocusMode,
+                    onToggleRomanization = viewModel::setLyricsRomanizationEnabled,
+                    onToggleFavorite = activeTrack?.id?.let { id -> { viewModel.toggleFavorite(id) } },
                     onClose = viewModel::closeLyricsStage
                 )
             }

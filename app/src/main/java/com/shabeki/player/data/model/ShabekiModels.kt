@@ -193,7 +193,15 @@ data class LyricLine(
     val endTimeMs: Long = -1L,
     val words: List<LyricWord> = emptyList(),
     val agent: String? = null,
-    val isBackground: Boolean = false
+    val isBackground: Boolean = false,
+    val transliteration: String? = null
+)
+
+@Immutable
+data class AlbumBackdropPalette(
+    val seed: androidx.compose.ui.graphics.Color,
+    val bottomLeft: androidx.compose.ui.graphics.Color,
+    val bottomRight: androidx.compose.ui.graphics.Color
 )
 
 @Immutable

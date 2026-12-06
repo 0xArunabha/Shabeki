@@ -33,6 +33,7 @@ import com.shabeki.player.data.db.SavedBookEntity
 import com.shabeki.player.data.db.SavedHiResTrackEntity
 import com.shabeki.player.data.db.SavedYtmTrackEntity
 import com.shabeki.player.data.model.AcousticsBackupSnapshot
+import com.shabeki.player.data.model.AlbumBackdropPalette
 import com.shabeki.player.data.model.AudioGearProfile
 import com.shabeki.player.data.model.ListenerProfile
 import com.shabeki.player.data.model.SkipSignal
@@ -404,6 +405,8 @@ class ShabekiRepository(
     private val importBatchesJsonKey = stringPreferencesKey("import_batches_json_v1")
     private val libraryLayoutModeKey = stringPreferencesKey("library_layout_mode_v1")
     private val lyricsMotionStyleKey = stringPreferencesKey("lyrics_motion_style_v1")
+    private val lyricsFocusModeKey = booleanPreferencesKey("lyrics_focus_mode_v1")
+    private val lyricsRomanizationEnabledKey = booleanPreferencesKey("lyrics_romanization_enabled_v1")
     private val liveLyricsPillEnabledKey = booleanPreferencesKey("live_lyrics_pill_enabled_v1")
     private val floatingLyricsEnabledKey = booleanPreferencesKey("floating_lyrics_enabled_v1")
     private val scrobbleLfmKeyKey = stringPreferencesKey("scrobble_lfm_key")
@@ -726,6 +729,22 @@ class ShabekiRepository(
 
     suspend fun setLyricsMotionStyle(style: LyricsMotionStyle) {
         context.shabekiPrefs.edit { it[lyricsMotionStyleKey] = style.name }
+    }
+
+    val lyricsFocusModeFlow: Flow<Boolean> = context.shabekiPrefs.data.map { prefs ->
+        prefs[lyricsFocusModeKey] ?: false
+    }
+
+    suspend fun setLyricsFocusMode(enabled: Boolean) {
+        context.shabekiPrefs.edit { it[lyricsFocusModeKey] = enabled }
+    }
+
+    val lyricsRomanizationEnabledFlow: Flow<Boolean> = context.shabekiPrefs.data.map { prefs ->
+        prefs[lyricsRomanizationEnabledKey] ?: true
+    }
+
+    suspend fun setLyricsRomanizationEnabled(enabled: Boolean) {
+        context.shabekiPrefs.edit { it[lyricsRomanizationEnabledKey] = enabled }
     }
 
     val liveLyricsPillEnabledFlow: Flow<Boolean> = context.shabekiPrefs.data.map { prefs ->
@@ -2002,7 +2021,9 @@ class ShabekiRepository(
         db.listeningLogDao().updateNote(id, note)
     }
 
-    suspend fun extractAlbumSeedColor(track: Track): Color? = withContext(Dispatchers.IO) {
+    suspend fun extractAlbumSeedColor(track: Track): Color? = extractAlbumBackdropPalette(track)?.seed
+
+    suspend fun extractAlbumBackdropPalette(track: Track): AlbumBackdropPalette? = withContext(Dispatchers.IO) {
         val bitmap: Bitmap? = when {
             track.sourceType == SourceType.LOCAL && track.mediaUri.isNotBlank() ->
                 decodeBitmapViaCoil(
@@ -2019,9 +2040,28 @@ class ShabekiRepository(
         }
 
         bitmap?.let { bmp ->
+            val w = bmp.width.coerceAtLeast(1)
+            val h = bmp.height.coerceAtLeast(1)
             val palette = Palette.from(bmp).generate()
-            val rgb = palette.getMutedColor(palette.getDominantColor(0))
-            if (rgb != 0) Color(rgb) else null
+            val seedRgb = palette.getMutedColor(palette.getDominantColor(0))
+            if (seedRgb == 0) return@let null
+            val seedColor = Color(seedRgb)
+
+            val blRgb = if (w >= 4 && h >= 4) {
+                val p = Palette.from(bmp).setRegion(0, h / 2, w / 2, h).generate()
+                p.getDarkMutedColor(p.getMutedColor(p.getDominantColor(seedRgb)))
+            } else seedRgb
+
+            val brRgb = if (w >= 4 && h >= 4) {
+                val p = Palette.from(bmp).setRegion(w / 2, h / 2, w, h).generate()
+                p.getDarkMutedColor(p.getMutedColor(p.getDominantColor(seedRgb)))
+            } else seedRgb
+
+            AlbumBackdropPalette(
+                seed = seedColor,
+                bottomLeft = if (blRgb != 0) Color(blRgb) else seedColor,
+                bottomRight = if (brRgb != 0) Color(brRgb) else seedColor
+            )
         }
     }
 

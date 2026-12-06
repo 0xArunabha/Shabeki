@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -105,6 +106,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.data.lyrics.AutoSyncStatus
 import com.shabeki.player.data.lyrics.LyricsParsers
+import com.shabeki.player.data.model.AlbumBackdropPalette
 import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.LyricsMotionStyle
 import com.shabeki.player.data.model.PlaybackSnapshot
@@ -112,6 +114,7 @@ import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.lyrics.LyricSweepText
+import com.shabeki.player.ui.components.lyrics.LyricsFocusView
 import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
 import com.shabeki.player.ui.components.lyrics.prewarmLyricSweepShader
 import com.shabeki.player.ui.components.lyrics.rememberStageBackdropPhase
@@ -170,7 +173,14 @@ fun LyricsStageScreen(
     floatingLyricsEnabled: Boolean = false,
     onToggleFloatingLyrics: ((Boolean) -> Unit)? = null,
     autoSyncStatus: AutoSyncStatus = AutoSyncStatus.Idle,
-    onAutoSync: (() -> Unit)? = null
+    onAutoSync: (() -> Unit)? = null,
+    isFocusMode: Boolean = false,
+    romanizationEnabled: Boolean = true,
+    albumBackdropPalette: AlbumBackdropPalette? = null,
+    isFavorite: Boolean = false,
+    onToggleFocusMode: ((Boolean) -> Unit)? = null,
+    onToggleRomanization: ((Boolean) -> Unit)? = null,
+    onToggleFavorite: (() -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -202,6 +212,151 @@ fun LyricsStageScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showRawTextEditor by remember(track?.id) { mutableStateOf(false) }
 
+    val hasRealTimestamps = remember(lyricsSynced, lyrics) {
+        lyricsSynced && lyrics.any { it.timeMs >= 0L }
+    }
+    val activeIdx by remember(lyrics, hasRealTimestamps, readEffectivePosMs) {
+        derivedStateOf {
+            if (hasRealTimestamps) LyricsTimingEngine.findActiveLineIndex(lyrics, readEffectivePosMs()) else -1
+        }
+    }
+
+    val optionsMenuContent: @Composable () -> Unit = {
+        DropdownMenu(
+            expanded = showMoreMenu,
+            onDismissRequest = { showMoreMenu = false }
+        ) {
+            if (onToggleFocusMode != null) {
+                DropdownMenuItem(
+                    text = { Text(if (isFocusMode) "Layout: Scrolling stage" else "Layout: Focus poster") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    onClick = {
+                        isShareSelectionMode = false
+                        isSyncEditorOpen = false
+                        onToggleFocusMode(!isFocusMode)
+                        showMoreMenu = false
+                    }
+                )
+            }
+            if (onToggleRomanization != null) {
+                DropdownMenuItem(
+                    text = { Text("Romanized captions") },
+                    trailingIcon = if (romanizationEnabled) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        onToggleRomanization(!romanizationEnabled)
+                        showMoreMenu = false
+                    }
+                )
+            }
+            if (onToggleFocusMode != null || onToggleRomanization != null) {
+                HorizontalDivider()
+            }
+            LyricsMotionStyle.entries.forEach { preset ->
+                DropdownMenuItem(
+                    text = { Text("Style: ${preset.label}") },
+                    trailingIcon = if (preset == motionStyle) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        onSelectMotionStyle(preset)
+                        showMoreMenu = false
+                    }
+                )
+            }
+            HorizontalDivider()
+            if (isFocusMode && track != null) {
+                DropdownMenuItem(
+                    text = { Text("Timing & sync") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    onClick = {
+                        isShareSelectionMode = false
+                        isSyncEditorOpen = true
+                        showMoreMenu = false
+                    }
+                )
+            }
+            if (onShareLyricLines != null && lyrics.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = {
+                        Text(if (isShareSelectionMode) "Cancel share selection" else "Share lines")
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    onClick = {
+                        if (isFocusMode) onToggleFocusMode?.invoke(false)
+                        isSyncEditorOpen = false
+                        isShareSelectionMode = !isShareSelectionMode
+                        selectedIndices = emptySet()
+                        showMoreMenu = false
+                    }
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Edit text and timestamps") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                onClick = {
+                    showRawTextEditor = true
+                    showMoreMenu = false
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Search lyrics again") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                onClick = {
+                    onRefreshLyrics()
+                    showMoreMenu = false
+                }
+            )
+            if (onToggleFloatingLyrics != null) {
+                DropdownMenuItem(
+                    text = { Text("Floating lyrics") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    trailingIcon = if (floatingLyricsEnabled) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        onToggleFloatingLyrics(!floatingLyricsEnabled)
+                        showMoreMenu = false
+                    }
+                )
+            }
+        }
+    }
+
     val ambientSeed = albumSeedColor ?: colors.primary
     val stageWash = lerp(colors.primary, ambientSeed, 0.56f)
     val backdropBrush = Brush.verticalGradient(
@@ -222,6 +377,38 @@ fun LyricsStageScreen(
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
         label = "lyricsStagePull"
     )
+
+    if (isFocusMode && !isSyncEditorOpen && !isShareSelectionMode && !showRawTextEditor) {
+        LyricsFocusView(
+            track = track,
+            lyrics = lyrics,
+            activeIdx = activeIdx,
+            hasRealTimestamps = hasRealTimestamps,
+            isPlaying = playback.isPlaying,
+            isFavorite = isFavorite,
+            isLoadingLyrics = isLoadingLyrics,
+            romanizationEnabled = romanizationEnabled,
+            smoothMotion = smoothMotion,
+            durationMs = safeDuration,
+            positionProvider = readRawPosMs,
+            effectivePositionProvider = readEffectivePosMs,
+            backdropPalette = albumBackdropPalette,
+            albumSeedColor = albumSeedColor,
+            resolveCoverResId = resolveCoverResId,
+            onToggleFavorite = onToggleFavorite,
+            onSkipPrevious = onSkipPrevious,
+            onTogglePlayPause = onTogglePlayPause,
+            onSkipNext = onSkipNext,
+            onSeekToMs = onSeekToMs,
+            onRefreshLyrics = onRefreshLyrics,
+            onSwitchToStageList = { onToggleFocusMode?.invoke(false) },
+            onOpenOptionsMenu = { showMoreMenu = true },
+            optionsMenuContent = optionsMenuContent,
+            onClose = onClose,
+            modifier = modifier
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -346,6 +533,29 @@ fun LyricsStageScreen(
                     }
                 }
 
+                // Focus stage switch pill + Sync editor toggle pill
+                if (onToggleFocusMode != null && !isSyncEditorOpen && !isShareSelectionMode) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .shabekiTactilePress(pressedScale = 0.90f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceContainer.copy(alpha = 0.85f))
+                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Focus lyrics view") {
+                                onToggleFocusMode(true)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = "Focus poster mode",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 // Sync editor toggle pill
                 val syncLabel = when {
                     isSyncEditorOpen -> "Done"
@@ -406,89 +616,7 @@ fun LyricsStageScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    DropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false }
-                    ) {
-                        LyricsMotionStyle.entries.forEach { preset ->
-                            DropdownMenuItem(
-                                text = { Text("Style: ${preset.label}") },
-                                trailingIcon = if (preset == motionStyle) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = colors.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
-                                onClick = {
-                                    onSelectMotionStyle(preset)
-                                    showMoreMenu = false
-                                }
-                            )
-                        }
-                        HorizontalDivider()
-                        if (onShareLyricLines != null && lyrics.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(if (isShareSelectionMode) "Cancel share selection" else "Share lines")
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    isSyncEditorOpen = false
-                                    isShareSelectionMode = !isShareSelectionMode
-                                    selectedIndices = emptySet()
-                                    showMoreMenu = false
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Edit text and timestamps") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                showRawTextEditor = true
-                                showMoreMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Search lyrics again") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                onRefreshLyrics()
-                                showMoreMenu = false
-                            }
-                        )
-                        if (onToggleFloatingLyrics != null) {
-                            DropdownMenuItem(
-                                text = { Text("Floating lyrics") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                trailingIcon = if (floatingLyricsEnabled) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = colors.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
-                                onClick = {
-                                    onToggleFloatingLyrics(!floatingLyricsEnabled)
-                                    showMoreMenu = false
-                                }
-                            )
-                        }
-                    }
+                    optionsMenuContent()
                 }
             }
         }
@@ -562,14 +690,6 @@ fun LyricsStageScreen(
                 }
 
                 else -> {
-                    val hasRealTimestamps = remember(lyricsSynced, lyrics) {
-                        lyricsSynced && lyrics.any { it.timeMs >= 0L }
-                    }
-                    val activeIdx by remember(lyrics, hasRealTimestamps, readEffectivePosMs) {
-                        derivedStateOf {
-                            if (hasRealTimestamps) LyricsTimingEngine.findActiveLineIndex(lyrics, readEffectivePosMs()) else -1
-                        }
-                    }
                     val listState = rememberLazyListState()
                     var isUserDragging by remember { mutableStateOf(false) }
                     var userBrowsing by remember(track?.id) { mutableStateOf(false) }

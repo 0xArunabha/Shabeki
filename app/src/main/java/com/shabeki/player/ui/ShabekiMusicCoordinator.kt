@@ -1049,10 +1049,13 @@ internal class ShabekiMusicCoordinator(
             )
         }
         activeTrackJob = scope.launch {
-            val seed = repository.extractAlbumSeedColor(track)
+            val backdrop = repository.extractAlbumBackdropPalette(track)
             if (playback.value.currentTrack?.id != track.id) return@launch
             uiState.update {
-                it.copy(albumSeedColor = seed)
+                it.copy(
+                    albumSeedColor = backdrop?.seed,
+                    albumBackdropPalette = backdrop
+                )
             }
 
             if (track.sourceType == SourceType.ARCHIVE_ORG) {

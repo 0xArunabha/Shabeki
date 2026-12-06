@@ -2,6 +2,7 @@ package com.shabeki.player.ui
 
 import androidx.compose.ui.graphics.Color
 import com.shabeki.player.data.lyrics.AutoSyncStatus
+import com.shabeki.player.data.model.AlbumBackdropPalette
 import com.shabeki.player.data.model.AlbumCrate
 import com.shabeki.player.data.model.AudioGearProfile
 import com.shabeki.player.data.model.BookChapter
@@ -86,9 +87,12 @@ data class ShabekiUiState(
     val linerNotesTab: Int = 0,
     val isLyricsStageOpen: Boolean = false,
     val lyricsMotionStyle: LyricsMotionStyle = LyricsMotionStyle.SMOOTH,
+    val lyricsFocusMode: Boolean = false,
+    val lyricsRomanizationEnabled: Boolean = true,
     val liveLyricsPillEnabled: Boolean = false,
     val floatingLyricsEnabled: Boolean = false,
     val albumSeedColor: Color? = null,
+    val albumBackdropPalette: AlbumBackdropPalette? = null,
     val statusBanner: String? = null,
     val favoriteIds: Set<String> = emptySet(),
     val playlists: List<ShabekiPlaylist> = emptyList(),
