@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="450" viewBox="0 0 1200 450" fill="none">
+  <defs>
+    <linearGradient id="cardBgL" x1="0" y1="0" x2="0" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF9F0"/>
+      <stop offset="100%" stop-color="#F3EEDF"/>
+    </linearGradient>
+    <linearGradient id="focusHeroL" x1="0" y1="0" x2="290" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2D4A3E"/>
+      <stop offset="52%" stop-color="#5B462C"/>
+      <stop offset="100%" stop-color="#1E2B26"/>
+    </linearGradient>
+    <linearGradient id="focusCurtainL" x1="0" y1="150" x2="290" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A1512"/>
+      <stop offset="48%" stop-color="#2A2019"/>
+      <stop offset="100%" stop-color="#11211F"/>
+    </linearGradient>
+    <clipPath id="panel2ClipL">
+      <rect x="443" y="28" width="314" height="368" rx="18"/>
+    </clipPath>
+    <clipPath id="curvedHeroClipL">
+      <path d="M 443 28 L 757 28 L 757 148 C 675 206, 556 232, 443 220 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- ==================== PANEL 1: NOW PLAYING DECKS ==================== -->
+  <rect x="8" y="8" width="374" height="434" rx="18" fill="url(#cardBgL)" stroke="#B7B29F" stroke-width="1.2"/>
+  <text x="32" y="42" font-family="'SFMono-Regular', Consolas, monospace" font-size="11" font-weight="600" letter-spacing="1.6" fill="#A43C21">01 · NOW PLAYING DECK</text>
+  <text x="32" y="68" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" fill="#353325">Cover, Disc &amp; Lyrics</text>
+
+  <!-- Mini header switcher bar -->
+  <g transform="translate(32, 88)">
+    <rect x="0" y="0" width="326" height="34" rx="10" fill="#EFE8D7" stroke="#B7B29F" stroke-width="0.8"/>
+    <circle cx="20" cy="17" r="4" fill="#A43C21"/>
+    <text x="32" y="21" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#353325">Now playing</text>
+    <!-- 3-mode capsule -->
+    <rect x="176" y="4" width="142" height="26" rx="13" fill="#FEF9F0" stroke="#B7B29F" stroke-width="0.8"/>
+    <circle cx="194" cy="17" r="4.5" stroke="#635F4F" stroke-width="1.3"/>
+    <rect x="210" y="7" width="60" height="20" rx="10" fill="#FFDAD2"/>
+    <circle cx="222" cy="17" r="4.5" stroke="#A43C21" stroke-width="1.5"/>
+    <text x="247" y="20.5" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#933016">Disc</text>
+    <rect x="284" y="12" width="14" height="2.2" rx="1" fill="#635F4F"/>
+    <rect x="284" y="16.5" width="10" height="2.2" rx="1" fill="#635F4F"/>
+    <rect x="284" y="21" width="12" height="2.2" rx="1" fill="#635F4F"/>
+  </g>
+
+  <!-- Mini Vinyl Platter centerpiece -->
+  <g transform="translate(195, 222)">
+    <circle cx="0" cy="0" r="82" fill="#DFD8C8" stroke="#B7B29F" stroke-width="1"/>
+    <circle cx="0" cy="0" r="76" fill="#1A1714"/>
+    <circle cx="0" cy="0" r="65" stroke="#3B352D" stroke-width="0.9"/>
+    <circle cx="0" cy="0" r="53" stroke="#2D2821" stroke-width="0.9"/>
+    <circle cx="0" cy="0" r="42" stroke="#3B352D" stroke-width="0.8"/>
+    <path d="M -52 -32 A 60 60 0 0 1 -6 -60" stroke="#5A5043" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="0" cy="0" r="28" fill="#F4EFE6"/>
+    <circle cx="0" cy="0" r="14" fill="#A43C21"/>
+    <circle cx="0" cy="0" r="6" fill="#D4AD63"/>
+    <circle cx="0" cy="0" r="3" fill="#1A1714"/>
+    <!-- Tonearm -->
+    <circle cx="62" cy="-58" r="12" fill="#E6DFCF" stroke="#9C9383" stroke-width="1"/>
+    <path d="M 62 -58 L 57 -18 L 41 10" stroke="#CEC7B7" stroke-width="5" stroke-linecap="round"/>
+    <polygon points="36,5 48,12 43,21 31,14" fill="#A43C21"/>
+  </g>
+
+  <!-- Mini 46-bar harmonic waveform scrubber -->
+  <g transform="translate(36, 324)">
+    <rect x="0" y="6" width="3" height="12" rx="1.5" fill="#A43C21"/>
+    <rect x="7" y="2" width="3" height="20" rx="1.5" fill="#A43C21"/>
+    <rect x="14" y="7" width="3" height="10" rx="1.5" fill="#A43C21"/>
+    <rect x="21" y="0" width="3" height="24" rx="1.5" fill="#A43C21"/>
+    <rect x="28" y="4" width="3" height="16" rx="1.5" fill="#A43C21"/>
+    <rect x="35" y="1" width="3" height="22" rx="1.5" fill="#A43C21"/>
+    <rect x="42" y="6" width="3" height="12" rx="1.5" fill="#A43C21"/>
+    <rect x="49" y="3" width="3" height="18" rx="1.5" fill="#A43C21"/>
+    <rect x="56" y="7" width="3" height="10" rx="1.5" fill="#A43C21"/>
+    <rect x="63" y="1" width="3" height="22" rx="1.5" fill="#A43C21"/>
+    <rect x="70" y="5" width="3" height="14" rx="1.5" fill="#A43C21"/>
+    <rect x="77" y="2" width="3" height="20" rx="1.5" fill="#A43C21"/>
+    <rect x="84" y="6" width="3" height="12" rx="1.5" fill="#A43C21"/>
+    <rect x="91" y="0" width="3" height="24" rx="1.5" fill="#A43C21"/>
+    <rect x="98" y="4" width="3" height="16" rx="1.5" fill="#A43C21"/>
+    <rect x="105" y="7" width="3" height="10" rx="1.5" fill="#A43C21"/>
+    <rect x="112" y="3" width="3" height="18" rx="1.5" fill="#A43C21"/>
+    <rect x="119" y="5" width="3" height="14" rx="1.5" fill="#A43C21"/>
+    <rect x="126" y="1" width="3" height="22" rx="1.5" fill="#A43C21"/>
+    <rect x="133" y="6" width="3" height="12" rx="1.5" fill="#A43C21"/>
+    <rect x="140" y="2" width="3" height="20" rx="1.5" fill="#A43C21"/>
+    <!-- Playhead needle -->
+    <rect x="148" y="-2" width="3.5" height="28" rx="1.75" fill="#A43C21"/>
+    <!-- Future bars -->
+    <rect x="156" y="5" width="3" height="14" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="163" y="3" width="3" height="18" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="170" y="7" width="3" height="10" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="177" y="1" width="3" height="22" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="184" y="4" width="3" height="16" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="191" y="6" width="3" height="12" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="198" y="2" width="3" height="20" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="205" y="7" width="3" height="10" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="212" y="3" width="3" height="18" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="219" y="5" width="3" height="14" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="226" y="0" width="3" height="24" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="233" y="4" width="3" height="16" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="240" y="6" width="3" height="12" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="247" y="2" width="3" height="20" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="254" y="5" width="3" height="14" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="261" y="7" width="3" height="10" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="268" y="3" width="3" height="18" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="275" y="6" width="3" height="12" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="282" y="4" width="3" height="16" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="289" y="7" width="3" height="10" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="296" y="5" width="3" height="14" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="303" y="7" width="3" height="10" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+    <rect x="310" y="6" width="3" height="12" rx="1.5" fill="#B7B29F" fill-opacity="0.55"/>
+  </g>
+
+  <!-- Mini transport row + caption -->
+  <g transform="translate(120, 366)">
+    <circle cx="16" cy="20" r="14" fill="#EFE8D7"/>
+    <polygon points="19,15 11,20 19,25" fill="#353325"/>
+    <rect x="44" y="4" width="60" height="32" rx="12" fill="#A43C21"/>
+    <rect x="68" y="13" width="4" height="14" rx="1.2" fill="#FEF9F0"/>
+    <rect x="76" y="13" width="4" height="14" rx="1.2" fill="#FEF9F0"/>
+    <circle cx="132" cy="20" r="14" fill="#EFE8D7"/>
+    <polygon points="129,15 137,20 129,25" fill="#353325"/>
+  </g>
+  <text x="195" y="425" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#635F4F">Rotary groove scrubbing, Play in halves &amp; 46-bar seekbar</text>
+
+  <!-- ==================== PANEL 2: FOCUS POSTER LYRICS ==================== -->
+  <rect x="413" y="8" width="374" height="434" rx="18" fill="url(#cardBgL)" stroke="#B7B29F" stroke-width="1.2"/>
+  <!-- Mini dark poster screen embedded cleanly inside stoneware card -->
+  <rect x="443" y="28" width="314" height="368" rx="18" fill="url(#focusCurtainL)" stroke="#7F7B6A" stroke-width="1.2"/>
+
+  <g clip-path="url(#panel2ClipL)">
+    <!-- Ambient bottom corner color glow -->
+    <circle cx="480" cy="310" r="120" fill="#5D442B" fill-opacity="0.55"/>
+    <circle cx="720" cy="350" r="115" fill="#193A37" fill-opacity="0.6"/>
+
+    <!-- Curved top hero artwork -->
+    <g clip-path="url(#curvedHeroClipL)">
+      <rect x="443" y="28" width="314" height="205" fill="url(#focusHeroL)"/>
+      <!-- Minimal acoustic guitar body geometric motif inside hero art -->
+      <circle cx="585" cy="148" r="46" fill="#9A5328" fill-opacity="0.88"/>
+      <circle cx="624" cy="146" r="32" fill="#82421E" fill-opacity="0.88"/>
+      <circle cx="600" cy="146" r="14" fill="#2A160B"/>
+      <rect x="630" y="140" width="90" height="12" rx="3" fill="#472814"/>
+      <ellipse cx="566" cy="88" rx="18" ry="22" fill="#E6B99B" fill-opacity="0.8"/>
+      <path d="M 552 108 C 580 105, 620 120, 622 210 L 538 210 Z" fill="#1C5447" fill-opacity="0.85"/>
+    </g>
+
+    <!-- Header frosted controls inside focus view -->
+    <circle cx="465" cy="48" r="11" fill="#FFFFFF" fill-opacity="0.22"/>
+    <path d="M 461 46 L 465 50 L 469 46" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="615" y="37" width="84" height="22" rx="11" fill="#000000" fill-opacity="0.38" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="0.8"/>
+    <rect x="661" y="39.5" width="35" height="17" rx="8.5" fill="#FFFFFF" fill-opacity="0.24"/>
+    <text x="678" y="51" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.5" font-weight="700" fill="#FFFFFF">Lyrics</text>
+    <circle cx="715" cy="48" r="10.5" fill="#FFFFFF" fill-opacity="0.20"/>
+    <text x="715" y="51.5" text-anchor="middle" font-family="Georgia, serif" font-size="9" font-weight="700" fill="#FFFFFF">A</text>
+    <circle cx="739" cy="48" r="10.5" fill="#FFFFFF" fill-opacity="0.20"/>
+    <line x1="734" y1="45" x2="744" y2="45" stroke="#FFFFFF" stroke-width="1.3"/>
+    <line x1="734" y1="48" x2="744" y2="48" stroke="#FFFFFF" stroke-width="1.3"/>
+    <line x1="734" y1="51" x2="744" y2="51" stroke="#FFFFFF" stroke-width="1.3"/>
+
+    <!-- S-curve Bezier seam track + glowing played arc + optical playhead bead -->
+    <path d="M 443 220 C 556 232, 675 206, 757 148" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M 443 220 C 520 227, 594 218, 650 201" stroke="#F6C8A8" stroke-opacity="0.35" stroke-width="7" stroke-linecap="round"/>
+    <path d="M 443 220 C 520 227, 594 218, 650 201" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
+    <circle cx="650" cy="201" r="7.5" fill="#F6C8A8" fill-opacity="0.38"/>
+    <circle cx="650" cy="201" r="3.4" fill="#FFFFFF"/>
+
+    <!-- 3-Layer Spatial Lyrics Stage -->
+    <text x="462" y="255" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" fill-opacity="0.30">walk softly under amber eaves</text>
+    <!-- Active word-pop line -->
+    <text x="462" y="282" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="800" fill="#FFFFFF" fill-opacity="0.92">where the</text>
+    <text x="546" y="280" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">needle</text>
+    <text x="615" y="282" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="800" fill="#FFFFFF" fill-opacity="0.45">finds</text>
+    <text x="462" y="302" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-style="italic" fill="#F6C8A8" fill-opacity="0.86">romanized pronunciation caption</text>
+    <text x="462" y="326" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" fill-opacity="0.36">every quiet turn awaits</text>
+
+    <!-- Bottom metadata & clock -->
+    <text x="462" y="365" font-family="'SFMono-Regular', Consolas, monospace" font-size="9.5" fill="#FFFFFF" fill-opacity="0.65">Acoustic Trio · 01:42 / 03:48</text>
+    <text x="462" y="381" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">Paper Lanterns (Acoustic)</text>
+
+    <!-- Right vertical circular frosted transport buttons -->
+    <circle cx="728" cy="264" r="14" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="0.8"/>
+    <path d="M 728 269 L 723.5 264.5 A 3 3 0 0 1 728 260.5 A 3 3 0 0 1 732.5 264.5 Z" fill="#FF7A8A"/>
+    <circle cx="728" cy="298" r="14" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="0.8"/>
+    <polygon points="731,294 724,298 731,302" fill="#FFFFFF"/>
+    <circle cx="728" cy="332" r="14" fill="#FFFFFF" fill-opacity="0.28" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="0.8"/>
+    <rect x="724.5" y="327.5" width="2.6" height="9" rx="1" fill="#FFFFFF"/>
+    <rect x="729" y="327.5" width="2.6" height="9" rx="1" fill="#FFFFFF"/>
+    <circle cx="728" cy="366" r="14" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="0.8"/>
+    <polygon points="725,362 732,366 725,370" fill="#FFFFFF"/>
+  </g>
+  <text x="600" y="425" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#635F4F">Curved artwork seam, word emphasis &amp; transliteration</text>
+
+  <!-- ==================== PANEL 3: READING ROOM & TUBE SOUND ==================== -->
+  <rect x="818" y="8" width="374" height="434" rx="18" fill="url(#cardBgL)" stroke="#B7B29F" stroke-width="1.2"/>
+  <text x="842" y="42" font-family="'SFMono-Regular', Consolas, monospace" font-size="11" font-weight="600" letter-spacing="1.6" fill="#A43C21">03 · READING ROOM &amp; SOUND</text>
+  <text x="842" y="68" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" fill="#353325">Books, Audio &amp; DSP</text>
+
+  <!-- Reader paper specimen box -->
+  <g transform="translate(842, 88)">
+    <rect x="0" y="0" width="326" height="170" rx="12" fill="#FAF4E8" stroke="#B7B29F" stroke-width="1"/>
+    <text x="20" y="26" font-family="'SFMono-Regular', Consolas, monospace" font-size="9.5" letter-spacing="1.4" fill="#7F7B6A">CHAPTER IV · OPEN EPUB READER</text>
+    <!-- Crimson bookmark ribbon -->
+    <polygon points="292,0 306,0 306,36 299,29 292,36" fill="#A43C21"/>
+    <text x="20" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="14.5" fill="#353325">Morning light lingered across the tea counter</text>
+    <text x="20" y="75" font-family="Georgia, 'Times New Roman', serif" font-size="14.5" fill="#353325">while the first record settled on its spindle.</text>
+    <text x="20" y="96" font-family="Georgia, 'Times New Roman', serif" font-size="14.5" fill="#635F4F">Paginated or scrolled, justified typography</text>
+    <text x="20" y="117" font-family="Georgia, 'Times New Roman', serif" font-size="14.5" fill="#635F4F">paired with local books and Open Library.</text>
+    <line x1="20" y1="136" x2="306" y2="136" stroke="#B7B29F" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="20" y="155" font-family="'SFMono-Regular', Consolas, monospace" font-size="10" fill="#7F7B6A">Newsreader · Daylight paper</text>
+    <text x="306" y="155" text-anchor="end" font-family="'SFMono-Regular', Consolas, monospace" font-size="10" font-weight="600" fill="#A43C21">148 / 312</text>
+  </g>
+
+  <!-- Sound hardware chain strip -->
+  <g transform="translate(842, 274)">
+    <rect x="0" y="0" width="326" height="122" rx="12" fill="#EFE8D7" stroke="#B7B29F" stroke-width="1"/>
+    <text x="18" y="26" font-family="'SFMono-Regular', Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.4" fill="#635F4F">ANALOG SOUND CHAIN</text>
+    <!-- Node chips + wire -->
+    <line x1="34" y1="58" x2="292" y2="58" stroke="#A43C21" stroke-width="1.6"/>
+    <rect x="18" y="42" width="64" height="32" rx="7" fill="#FEF9F0" stroke="#B7B29F" stroke-width="1"/>
+    <text x="50" y="62" text-anchor="middle" font-family="'SFMono-Regular', Consolas, monospace" font-size="10.5" font-weight="700" fill="#353325">EQ</text>
+    <rect x="93" y="42" width="84" height="32" rx="7" fill="#A43C21"/>
+    <text x="135" y="62" text-anchor="middle" font-family="'SFMono-Regular', Consolas, monospace" font-size="10.5" font-weight="700" fill="#FEF9F0">Warm tube</text>
+    <rect x="188" y="42" width="62" height="32" rx="7" fill="#FEF9F0" stroke="#B7B29F" stroke-width="1"/>
+    <text x="219" y="62" text-anchor="middle" font-family="'SFMono-Regular', Consolas, monospace" font-size="10" font-weight="700" fill="#353325">Xfeed</text>
+    <rect x="261" y="42" width="49" height="32" rx="7" fill="#FEF9F0" stroke="#B7B29F" stroke-width="1"/>
+    <text x="285.5" y="62" text-anchor="middle" font-family="'SFMono-Regular', Consolas, monospace" font-size="10.5" font-weight="700" fill="#353325">USB</text>
+    <text x="18" y="102" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#635F4F">Equaliser, vinyl crackle, ReplayGain &amp; USB DAC</text>
+  </g>
+  <text x="1005" y="425" text-anchor="middle" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#635F4F">EPUB, Open Library, audiobooks &amp; hardware DSP</text>
+</svg>
