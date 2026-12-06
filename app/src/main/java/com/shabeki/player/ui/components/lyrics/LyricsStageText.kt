@@ -4,7 +4,12 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -161,14 +166,58 @@ private fun computeSweepHeadMetrics(
     )
 }
 
+/**
+ * One compiled AGSL program for the whole process. Only the active line ever sweeps, and every
+ * graphicsLayer pass writes all uniforms and builds its RenderEffect straight away, so sharing is
+ * safe. Compiling per line (the old behaviour) cost a SkSL compile on every line change.
+ */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class LyricSweepShaderHolder {
-    val shader: RuntimeShader? = runCatching { RuntimeShader(SHABEKI_LYRIC_SWEEP_AGSL) }.getOrNull()
+private object LyricSweepShaderCache {
+    val shader: RuntimeShader? by lazy {
+        runCatching { RuntimeShader(SHABEKI_LYRIC_SWEEP_AGSL) }.getOrNull()
+    }
 }
+
+/**
+ * Compiles the sweep shader ahead of the first active line. Safe to call from any thread and
+ * from any API level; does nothing below Android 13.
+ */
+fun prewarmLyricSweepShader(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && LyricSweepShaderCache.shader != null
+
+/**
+ * Per-line memo of the sweep head for the last position that was drawn. The layer block and the
+ * mask draw both need it every frame; this makes them share one computation.
+ */
+private class SweepFrameCache {
+    private var posMs: Long = Long.MIN_VALUE
+    private var layout: TextLayoutResult? = null
+    private var metrics: SweepHeadMetrics? = null
+
+    fun resolve(
+        layout: TextLayoutResult,
+        line: LyricLine,
+        nextLineStartMs: Long,
+        textLength: Int,
+        posMs: Long
+    ): SweepHeadMetrics? {
+        if (posMs == this.posMs && layout === this.layout) return metrics
+        val charOffset = LyricsTimingEngine.computeActiveCharOffset(line, nextLineStartMs, posMs)
+        val resolved = computeSweepHeadMetrics(layout, textLength, charOffset)
+        this.posMs = posMs
+        this.layout = layout
+        this.metrics = resolved
+        return resolved
+    }
+}
+
+private val SweepMaskLtr = listOf(Color.Black, Color.Transparent)
+private val SweepMaskRtl = listOf(Color.Transparent, Color.Black)
 
 /**
  * Renders a lyric line with `liga 0, clig 0`, progressive word/syllable horizontal sweep
  * via `BlendMode.DstIn` on all Android APIs, and Android 13+ AGSL lift + trailing bloom.
+ * The AGSL program is shared process-wide; see [prewarmLyricSweepShader].
  */
 @Composable
 fun LyricSweepText(
@@ -210,75 +259,71 @@ fun LyricSweepText(
     val hasWordTiming = line.words.isNotEmpty()
     val useSweep = isActive && hasWordTiming && effectiveMotion != LyricsMotionStyle.STATIC
 
-    if (!isActive || !useSweep) {
-        val solidColor = when {
-            isActive -> litColor
-            isPast -> pastColor
-            else -> inactiveColor
-        }
-        Text(
-            text = displayText,
-            style = resolvedStyle,
-            color = solidColor,
-            modifier = modifier
-        )
-        return
+    // The base text keeps one position in the tree whether the line is idle, active, or sweeping,
+    // so going active only changes its colour. No re-measure, no re-wrap.
+    val targetBaseColor = when {
+        isActive && useSweep -> unlitActiveColor
+        isActive -> litColor
+        isPast -> pastColor
+        else -> inactiveColor
     }
+    val colorSpec: AnimationSpec<Color> =
+        if (effectiveMotion == LyricsMotionStyle.STATIC) snap() else tween(240)
+    val baseColor by animateColorAsState(
+        targetValue = targetBaseColor,
+        animationSpec = colorSpec,
+        label = "lyricBaseColor"
+    )
 
     var textLayout by remember(displayText, resolvedStyle) { mutableStateOf<TextLayoutResult?>(null) }
-
-    val shaderHolder = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LyricSweepShaderHolder() else null
-    }
+    val frameCache = remember(line, nextLineStartMs, displayText) { SweepFrameCache() }
 
     // Read playback position exclusively inside layer/draw phases so word sweep updates skip recomposition.
-    val shaderModifier = if (
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        shaderHolder?.shader != null
-    ) {
-        val enableLift = effectiveMotion == LyricsMotionStyle.SMOOTH
-        Modifier.graphicsLayer {
-            clip = false
-            val shader = shaderHolder.shader
-            val layout = textLayout
-            val headMetrics = if (layout != null && size.width > 0f && size.height > 0f) {
-                val charOffset = LyricsTimingEngine.computeActiveCharOffset(
-                    line,
-                    nextLineStartMs,
-                    positionProvider()
-                )
-                computeSweepHeadMetrics(layout, displayText.length, charOffset)
-            } else {
-                null
+    val shaderModifier: Modifier = if (useSweep && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shader = LyricSweepShaderCache.shader
+        if (shader != null) {
+            val enableLift = effectiveMotion == LyricsMotionStyle.SMOOTH
+            Modifier.graphicsLayer {
+                clip = false
+                val layout = textLayout
+                val headMetrics = if (layout != null && size.width > 0f && size.height > 0f) {
+                    frameCache.resolve(layout, line, nextLineStartMs, displayText.length, positionProvider())
+                } else {
+                    null
+                }
+                if (headMetrics != null) {
+                    shader.setFloatUniform("layerSize", size.width, size.height)
+                    shader.setFloatUniform("headX", headMetrics.headX)
+                    shader.setFloatUniform("spanBehind", spanBehindPx)
+                    shader.setFloatUniform("spanAhead", spanAheadPx)
+                    shader.setFloatUniform("liftPx", if (enableLift) liftPx else 0f)
+                    shader.setFloatUniform("zoomAmt", if (enableLift) 0.055f else 0f)
+                    shader.setFloatUniform("baseY", headMetrics.baseY)
+                    shader.setFloatUniform("lineTop", headMetrics.lineTop)
+                    shader.setFloatUniform("lineBottom", headMetrics.lineBottom)
+                    shader.setFloatUniform("lineStart", headMetrics.lineStart)
+                    shader.setFloatUniform("prevTop", headMetrics.prevTop)
+                    shader.setFloatUniform("prevBottom", headMetrics.prevBottom)
+                    shader.setFloatUniform("prevEnd", headMetrics.prevEnd)
+                    shader.setFloatUniform("prevBaseY", headMetrics.prevBaseY)
+                    shader.setFloatUniform("hasPrev", if (headMetrics.hasPrev) 1f else 0f)
+                    shader.setFloatUniform("flowDir", if (headMetrics.isRtl) -1f else 1f)
+                    shader.setFloatUniform("bloom", if (enableLift) 0.34f else 0.22f)
+                    shader.setFloatUniform("bloomR", bloomRPx)
+                    shader.setFloatUniform("bloomLag", bloomLagPx)
+                    shader.setFloatUniform("bloomSpan", bloomSpanPx)
+                    shader.setFloatUniform("highQuality", if (enableLift) 1f else 0f)
+                    // A RuntimeShader snapshots its uniforms when the effect is built, so a fresh
+                    // effect per frame is required; there is nothing to reuse here.
+                    renderEffect = AndroidRenderEffect
+                        .createRuntimeShaderEffect(shader, "content")
+                        .asComposeRenderEffect()
+                } else {
+                    renderEffect = null
+                }
             }
-            if (headMetrics != null) {
-                shader.setFloatUniform("layerSize", size.width, size.height)
-                shader.setFloatUniform("headX", headMetrics.headX)
-                shader.setFloatUniform("spanBehind", spanBehindPx)
-                shader.setFloatUniform("spanAhead", spanAheadPx)
-                shader.setFloatUniform("liftPx", if (enableLift) liftPx else 0f)
-                shader.setFloatUniform("zoomAmt", if (enableLift) 0.055f else 0f)
-                shader.setFloatUniform("baseY", headMetrics.baseY)
-                shader.setFloatUniform("lineTop", headMetrics.lineTop)
-                shader.setFloatUniform("lineBottom", headMetrics.lineBottom)
-                shader.setFloatUniform("lineStart", headMetrics.lineStart)
-                shader.setFloatUniform("prevTop", headMetrics.prevTop)
-                shader.setFloatUniform("prevBottom", headMetrics.prevBottom)
-                shader.setFloatUniform("prevEnd", headMetrics.prevEnd)
-                shader.setFloatUniform("prevBaseY", headMetrics.prevBaseY)
-                shader.setFloatUniform("hasPrev", if (headMetrics.hasPrev) 1f else 0f)
-                shader.setFloatUniform("flowDir", if (headMetrics.isRtl) -1f else 1f)
-                shader.setFloatUniform("bloom", if (enableLift) 0.34f else 0.22f)
-                shader.setFloatUniform("bloomR", bloomRPx)
-                shader.setFloatUniform("bloomLag", bloomLagPx)
-                shader.setFloatUniform("bloomSpan", bloomSpanPx)
-                shader.setFloatUniform("highQuality", if (enableLift) 1f else 0f)
-                renderEffect = AndroidRenderEffect
-                    .createRuntimeShaderEffect(shader, "content")
-                    .asComposeRenderEffect()
-            } else {
-                renderEffect = null
-            }
+        } else {
+            Modifier
         }
     } else {
         Modifier
@@ -288,78 +333,63 @@ fun LyricSweepText(
         Text(
             text = displayText,
             style = resolvedStyle,
-            color = unlitActiveColor
+            color = baseColor,
+            onTextLayout = { textLayout = it },
+            modifier = Modifier.fillMaxWidth()
         )
-        Box(
-            modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    val layout = textLayout ?: return@drawWithContent
-                    val charOffset = LyricsTimingEngine.computeActiveCharOffset(
-                        line,
-                        nextLineStartMs,
-                        positionProvider()
-                    )
-                    val metrics = computeSweepHeadMetrics(layout, displayText.length, charOffset)
-                        ?: return@drawWithContent
-                    val count = layout.lineCount
-                    for (lineIdx in 0 until count) {
-                        val top = if (lineIdx == 0) 0f else layout.getLineTop(lineIdx)
-                        val bottom = if (lineIdx == count - 1) size.height else layout.getLineBottom(lineIdx)
-                        val height = (bottom - top).coerceAtLeast(0f)
-                        if (height <= 0f) continue
-                        val topLeft = Offset(0f, top)
-                        val rectSize = Size(size.width, height)
+        if (useSweep) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        // Nothing is drawn until the head position is known, so a freshly
+                        // activated line can never flash fully lit for one frame.
+                        val layout = textLayout ?: return@drawWithContent
+                        val metrics = frameCache.resolve(
+                            layout, line, nextLineStartMs, displayText.length, positionProvider()
+                        ) ?: return@drawWithContent
+                        drawContent()
+                        val count = layout.lineCount
+                        val cur = metrics.curVisualLine.coerceIn(0, count - 1)
 
-                        when {
-                            lineIdx < metrics.curVisualLine -> {
-                                drawRect(
-                                    color = Color.Black,
-                                    topLeft = topLeft,
-                                    size = rectSize,
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
-
-                            lineIdx > metrics.curVisualLine -> {
-                                drawRect(
-                                    color = Color.Transparent,
-                                    topLeft = topLeft,
-                                    size = rectSize,
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
-
-                            else -> {
-                                val gradStart = metrics.headX - featherPx
-                                val gradEnd = (metrics.headX + featherPx).coerceAtLeast(gradStart + 1f)
-                                val sweepColors = if (metrics.isRtl) {
-                                    listOf(Color.Transparent, Color.Black)
-                                } else {
-                                    listOf(Color.Black, Color.Transparent)
-                                }
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = sweepColors,
-                                        startX = gradStart,
-                                        endX = gradEnd
-                                    ),
-                                    topLeft = topLeft,
-                                    size = rectSize,
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
+                        // Visual lines above the head stay fully lit: a DstIn with an opaque source
+                        // is a no-op, so they need no draw call at all. Only the head line (feathered
+                        // gradient) and everything below it (cleared) are masked.
+                        val curTop = if (cur == 0) 0f else layout.getLineTop(cur)
+                        val curBottom = if (cur == count - 1) size.height else layout.getLineBottom(cur)
+                        val curHeight = (curBottom - curTop).coerceAtLeast(0f)
+                        if (curHeight > 0f) {
+                            val gradStart = metrics.headX - featherPx
+                            val gradEnd = (metrics.headX + featherPx).coerceAtLeast(gradStart + 1f)
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = if (metrics.isRtl) SweepMaskRtl else SweepMaskLtr,
+                                    startX = gradStart,
+                                    endX = gradEnd
+                                ),
+                                topLeft = Offset(0f, curTop),
+                                size = Size(size.width, curHeight),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                        if (cur < count - 1 && curBottom < size.height) {
+                            drawRect(
+                                color = Color.Transparent,
+                                topLeft = Offset(0f, curBottom),
+                                size = Size(size.width, size.height - curBottom),
+                                blendMode = BlendMode.DstIn
+                            )
                         }
                     }
-                }
-        ) {
-            Text(
-                text = displayText,
-                style = resolvedStyle,
-                color = litColor,
-                onTextLayout = { textLayout = it }
-            )
+            ) {
+                Text(
+                    text = displayText,
+                    style = resolvedStyle,
+                    color = litColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.InfiniteTransition
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,16 +76,18 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -108,16 +113,34 @@ import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.lyrics.LyricSweepText
 import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
+import com.shabeki.player.ui.components.lyrics.prewarmLyricSweepShader
+import com.shabeki.player.ui.components.lyrics.rememberStageBackdropPhase
+import com.shabeki.player.ui.components.lyrics.stageGlow
 import com.shabeki.player.ui.components.rememberReduceMotion
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.sqrt
+
+/** Non-active lines are laid out at the active size and scaled down, so activating a line never re-wraps text. */
+private const val STAGE_INACTIVE_SCALE = 0.82f
+
+/** Depth blur on lines around the active one (Android 12+, SMOOTH style only). dp per line of distance. */
+private const val STAGE_BLUR_STEP_DP = 1.3f
+private const val STAGE_BLUR_MAX_DP = 3.9f
+
+/** How much of the cover colour bleeds into idle lines (SMOOTH style only). */
+private const val STAGE_TINT_MIX = 0.24f
+
+/** Spring stiffness of the follow-scroll, critically damped. Higher is snappier. */
+private const val STAGE_SCROLL_STIFFNESS = 120f
 
 @Composable
 fun LyricsStageScreen(
@@ -154,8 +177,13 @@ fun LyricsStageScreen(
     val track = playback.currentTrack
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val reduceMotion = rememberReduceMotion()
+    val smoothMotion = !reduceMotion && motionStyle == LyricsMotionStyle.SMOOTH
+
+    // Compile the AGSL sweep once, off the main thread, before the first line goes active.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) { prewarmLyricSweepShader() }
+    }
 
     val posFlowState = positionMsFlow?.collectAsStateWithLifecycle()
     val latestFallbackPosMs by rememberUpdatedState(playback.positionMs)
@@ -184,6 +212,9 @@ fun LyricsStageScreen(
         )
     )
 
+    val glowPhaseState = rememberStageBackdropPhase(running = smoothMotion && playback.isPlaying)
+    val glowSecondary = remember(colors.primary, ambientSeed) { lerp(colors.primary, ambientSeed, 0.3f) }
+
     val dismissThresholdPx = remember(density) { with(density) { 76.dp.toPx() } }
     var pullY by remember { mutableFloatStateOf(0f) }
     val animatedPullY by animateFloatAsState(
@@ -198,6 +229,18 @@ fun LyricsStageScreen(
             .graphicsLayer { translationY = animatedPullY }
             .background(colors.surface)
             .background(backdropBrush)
+            .then(
+                if (smoothMotion) {
+                    Modifier.stageGlow(
+                        primary = ambientSeed,
+                        secondary = glowSecondary,
+                        isDark = colors.isDark,
+                        phase = { glowPhaseState.value }
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable(enabled = false, onClick = {})
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -551,13 +594,57 @@ fun LyricsStageScreen(
                             userBrowsing = false
                         }
                     }
-                    LaunchedEffect(activeIdx, userBrowsing, hasRealTimestamps, isShareSelectionMode, track?.id) {
-                        if (hasRealTimestamps && activeIdx >= 0 && !userBrowsing && !isShareSelectionMode) {
-                            if (abs(activeIdx - listState.firstVisibleItemIndex) > 12) {
-                                listState.scrollToItem((activeIdx - 4).coerceAtLeast(0))
-                            }
-                            listState.animateScrollToItem(activeIdx.coerceAtLeast(0))
+                    // Velocity lives outside the effect so a new line mid-scroll continues the motion instead of
+                    // restarting from rest (the old animateScrollToItem lost its velocity on every cancel).
+                    val scrollVelocity = remember(track?.id) { FloatArray(1) }
+                    LaunchedEffect(activeIdx, userBrowsing, hasRealTimestamps, isShareSelectionMode, track?.id, reduceMotion) {
+                        if (!hasRealTimestamps || activeIdx < 0 || userBrowsing || isShareSelectionMode) {
+                            return@LaunchedEffect
                         }
+                        val target = activeIdx
+                        val initialInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+                        if (initialInfo == null) {
+                            // Off screen (seek, or first open): bring it in, then let the spring finish the job.
+                            scrollVelocity[0] = 0f
+                            if (abs(target - listState.firstVisibleItemIndex) > 12) {
+                                listState.scrollToItem((target - 4).coerceAtLeast(0))
+                            }
+                            listState.animateScrollToItem(target)
+                            return@LaunchedEffect
+                        }
+                        if (reduceMotion) {
+                            scrollVelocity[0] = 0f
+                            listState.scrollBy(initialInfo.offset.toFloat())
+                            return@LaunchedEffect
+                        }
+
+                        // Spring-follow: each frame, pull the active line towards the top anchor with a
+                        // critically damped spring. The target is re-read every frame, so row heights
+                        // changing underneath us can't leave the scroll aiming at a stale position.
+                        val damping = 2f * sqrt(STAGE_SCROLL_STIFFNESS)
+                        var lastNanos = 0L
+                        var stalled = 0
+                        while (true) {
+                            val now = withFrameNanos { it }
+                            val remaining = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.index == target }
+                                ?.offset?.toFloat() ?: break
+                            val v = scrollVelocity[0]
+                            if (abs(remaining) < 0.6f && abs(v) < 8f) break
+                            val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.034f)
+                            lastNanos = now
+                            val nv = v + (STAGE_SCROLL_STIFFNESS * remaining - damping * v) * dt
+                            scrollVelocity[0] = nv
+                            val step = nv * dt
+                            val consumed = listState.scrollBy(step)
+                            if (abs(step) > 0.05f && abs(consumed) < 0.01f) {
+                                stalled++
+                                if (stalled > 3) break
+                            } else {
+                                stalled = 0
+                            }
+                        }
+                        scrollVelocity[0] = 0f
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -568,13 +655,22 @@ fun LyricsStageScreen(
                             lerp(colors.onSurface, colors.primary, 0.28f)
                         }
                         val unlitActiveColor = colors.onSurface.copy(alpha = 0.34f)
-                        val pastColor = colors.onSurfaceVariant.copy(alpha = 0.45f)
-                        val futureColor = colors.onSurfaceVariant.copy(alpha = 0.72f)
+                        // Idle lines pick up a little of the cover colour in SMOOTH style.
+                        val pastColor = remember(colors.onSurfaceVariant, ambientSeed, smoothMotion) {
+                            val base = colors.onSurfaceVariant.copy(alpha = 0.45f)
+                            if (smoothMotion) lerp(base, ambientSeed.copy(alpha = 0.45f), STAGE_TINT_MIX) else base
+                        }
+                        val futureColor = remember(colors.onSurfaceVariant, ambientSeed, smoothMotion) {
+                            val base = colors.onSurfaceVariant.copy(alpha = 0.72f)
+                            if (smoothMotion) lerp(base, ambientSeed.copy(alpha = 0.72f), STAGE_TINT_MIX) else base
+                        }
 
                         LazyColumn(
                             state = listState,
                             contentPadding = PaddingValues(top = topPad, bottom = bottomPad, start = 22.dp, end = 22.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            // Idle lines are laid out at the active size and drawn smaller, so synced lyrics need
+                            // less gap between rows than the old per-state font sizes did.
+                            verticalArrangement = Arrangement.spacedBy(if (hasRealTimestamps) 8.dp else 18.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (isShareSelectionMode) {
@@ -617,55 +713,66 @@ fun LyricsStageScreen(
                                     LyricsTimingEngine.resolveNextLineStartMs(lyrics, idx)
                                 }
                                 val distance = if (hasRealTimestamps && activeIdx >= 0) abs(idx - activeIdx) else 0
+                                val motionOn = !reduceMotion && motionStyle != LyricsMotionStyle.STATIC
                                 val targetScale = when {
-                                    isShareSelectionMode -> 1f
-                                    !hasRealTimestamps -> 1f
-                                    reduceMotion || motionStyle == LyricsMotionStyle.STATIC -> 1f
-                                    isActive -> 1.035f
-                                    else -> 0.96f
+                                    !hasRealTimestamps || isActive -> 1f
+                                    else -> STAGE_INACTIVE_SCALE
                                 }
                                 val animScaleState = animateFloatAsState(
                                     targetValue = targetScale,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = 320f
-                                    ),
+                                    animationSpec = if (motionOn) {
+                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f)
+                                    } else {
+                                        snap()
+                                    },
                                     label = "stageLineScale"
                                 )
                                 val targetAlpha = when {
                                     isShareSelectionMode || !hasRealTimestamps -> 1f
                                     isActive -> 1f
-                                    userBrowsing || reduceMotion || motionStyle != LyricsMotionStyle.SMOOTH -> 0.86f
+                                    userBrowsing || !smoothMotion -> 0.86f
                                     distance >= 3 -> 0.44f
                                     distance == 2 -> 0.62f
                                     else -> 0.80f
                                 }
                                 val animAlphaState = animateFloatAsState(
                                     targetValue = targetAlpha,
-                                    animationSpec = tween(220),
+                                    animationSpec = if (motionOn) tween(220) else snap(),
                                     label = "stageLineAlpha"
+                                )
+                                // Depth blur: grows with distance from the active line. Off while the user
+                                // browses (so they can read), in share mode, on Plain/Classic, and below Android 12.
+                                val targetBlurDp = when {
+                                    Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> 0f
+                                    !smoothMotion || userBrowsing || isShareSelectionMode -> 0f
+                                    !hasRealTimestamps || isActive -> 0f
+                                    else -> (distance * STAGE_BLUR_STEP_DP).coerceAtMost(STAGE_BLUR_MAX_DP)
+                                }
+                                val animBlurState = animateFloatAsState(
+                                    targetValue = targetBlurDp,
+                                    animationSpec = if (motionOn) tween(260) else snap(),
+                                    label = "stageLineBlur"
                                 )
 
                                 val isSecondaryAgent = line.agent == "v2"
                                 val textAlign = if (isSecondaryAgent) TextAlign.End else TextAlign.Start
-                                val fontSize = when {
-                                    line.isBackground && isActive -> 19.sp
-                                    line.isBackground -> 16.sp
-                                    isActive -> 26.sp
-                                    hasRealTimestamps -> 21.sp
-                                    else -> 19.sp
-                                }
-                                val lineHeight = when {
-                                    line.isBackground -> 25.sp
-                                    isActive -> 35.sp
-                                    else -> 29.sp
-                                }
-                                val lineStyle = remember(typo, fontSize, lineHeight, line.isBackground, isActive) {
+                                // One fixed style per line, independent of whether it is active. The size
+                                // hierarchy comes from the graphicsLayer scale above, so going active never
+                                // re-measures or re-wraps the text and never shifts the lines below it.
+                                val lineStyle = remember(typo, line.isBackground, hasRealTimestamps) {
                                     typo.editorialSubhead.copy(
-                                        fontSize = fontSize,
-                                        lineHeight = lineHeight,
-                                        fontStyle = if (line.isBackground || isActive) FontStyle.Italic else FontStyle.Normal,
-                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
+                                        fontSize = when {
+                                            line.isBackground -> 19.sp
+                                            hasRealTimestamps -> 26.sp
+                                            else -> 19.sp
+                                        },
+                                        lineHeight = when {
+                                            line.isBackground -> 25.sp
+                                            hasRealTimestamps -> 35.sp
+                                            else -> 29.sp
+                                        },
+                                        fontStyle = if (line.isBackground) FontStyle.Italic else FontStyle.Normal,
+                                        fontWeight = if (line.isBackground) FontWeight.Medium else FontWeight.SemiBold
                                     )
                                 }
 
@@ -681,6 +788,13 @@ fun LyricsStageScreen(
                                                 if (isSecondaryAgent) 1f else 0f,
                                                 0.5f
                                             )
+                                            // `this.density`: the screen also has a local `density`, which would win otherwise.
+                                            val blurPx = animBlurState.value * this.density
+                                            renderEffect = if (blurPx > 0.5f) {
+                                                BlurEffect(blurPx, blurPx, TileMode.Decal)
+                                            } else {
+                                                null
+                                            }
                                         }
                                         .clip(RoundedCornerShape(10.dp))
                                         .then(
@@ -760,8 +874,8 @@ fun LyricsStageScreen(
                                 .padding(bottom = 14.dp)
                         ) {
                             StageActionChip(label = "Current line") {
+                                // Clearing userBrowsing re-runs the follow-scroll effect above.
                                 userBrowsing = false
-                                scope.launch { listState.animateScrollToItem(activeIdx.coerceAtLeast(0)) }
                             }
                         }
                     }
@@ -861,8 +975,9 @@ private fun StageMiniTransport(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val positionMs = positionProvider()
-    val frac = (positionMs.toFloat() / durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    // The clock only needs to change once a second; the bar reads the raw position in the layer phase.
+    // Neither forces this composable to recompose on every position tick.
+    val clockSecond by remember(positionProvider) { derivedStateOf { positionProvider() / 1000L } }
 
     Column(
         modifier = Modifier
@@ -882,7 +997,7 @@ private fun StageMiniTransport(
                     .fillMaxWidth()
                     .height(3.dp)
                     .graphicsLayer {
-                        scaleX = frac
+                        scaleX = (positionProvider().toFloat() / durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }
                     .background(colors.primary)
@@ -894,7 +1009,7 @@ private fun StageMiniTransport(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = formatStageClock(positionMs),
+                text = formatStageClock(clockSecond * 1000L),
                 style = typo.monoMicro,
                 color = colors.onSurfaceVariant
             )
