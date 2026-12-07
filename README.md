@@ -201,6 +201,6 @@ Android's cloud backup preserves your library metadata, reading positions, and p
 
 ## Licences
 
-No licence has been chosen for the application source code yet.
+The application source code is licensed under the **Apache License 2.0**; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party libraries and assets are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 The bundled fonts (**Newsreader**, **IBM Plex Sans**, **Space Mono**, **Noto Serif Bengali**, and **Hind Siliguri**) are licensed under the **SIL Open Font License 1.1**; full texts are included in [app/src/main/assets/licenses](app/src/main/assets/licenses).
