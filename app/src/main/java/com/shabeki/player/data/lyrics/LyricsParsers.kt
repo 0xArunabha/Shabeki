@@ -19,7 +19,7 @@ object LyricsParsers {
     private val ELRC_WORD_REGEX = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>([^<\r\n]*)""")
     private val AGENT_PREFIX_REGEX = Regex("""^\{agent:([^}]+)\}\s*""", RegexOption.IGNORE_CASE)
     private val SHORT_AGENT_REGEX = Regex("""^(v\d+|v1000):\s*""", RegexOption.IGNORE_CASE)
-    private val BG_MARKER_REGEX = Regex("""(\{bg}|\[bg])""", RegexOption.IGNORE_CASE)
+    private val BG_MARKER_REGEX = Regex("""(\{bg\}|\[bg\])""", RegexOption.IGNORE_CASE)
 
     /**
      * Parses standard LRC, multi-timestamp LRC (`[00:10][01:20]Line`), Enhanced LRC word tags
