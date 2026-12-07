@@ -53,10 +53,14 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -148,10 +152,14 @@ private class ShabekiTactilePressNode(
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
-                val s = scaleAnim.value
-                scaleX = s
-                scaleY = s
+            if (pressed || scaleAnim.isRunning || scaleAnim.value != 1f) {
+                placeable.placeWithLayer(0, 0) {
+                    val s = scaleAnim.value
+                    scaleX = s
+                    scaleY = s
+                }
+            } else {
+                placeable.place(0, 0)
             }
         }
     }
@@ -204,39 +212,112 @@ private class ShabekiTactilePressNode(
         if (nowPressed && enableHaptic) {
             currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
+        invalidatePlacement()
         animJob?.cancel()
         val target = if (enabled && nowPressed && !reduceMotion) pressedScale else 1f
         animJob = coroutineScope.launch {
-            if (reduceMotion) {
-                scaleAnim.snapTo(target)
-            } else {
-                scaleAnim.animateTo(target, tween(durationMillis = 90))
+            try {
+                if (reduceMotion) {
+                    scaleAnim.snapTo(target)
+                } else {
+                    scaleAnim.animateTo(target, tween(durationMillis = 90))
+                }
+            } finally {
+                if (!pressed) {
+                    invalidatePlacement()
+                }
             }
         }
     }
 }
 
 /**
- * Staggered card entrance (40 ms per item, 12 dp upward rise + fade).
- * Falls back to a simple gentle fade under reduced motion.
+ * Staggered card entrance (35 ms per item for the first 4 visible cards) backed by [Modifier.Node]
+ * so scrolling shelves avoid `composed {}` subcomposition allocations and Compose recompositions.
  */
-fun Modifier.shabekiShelfEntrance(index: Int): Modifier = composed {
-    val reduceMotion = rememberReduceMotion()
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(index, reduceMotion) {
+fun Modifier.shabekiShelfEntrance(index: Int): Modifier =
+    if (index !in 0..3) this else this then ShabekiShelfEntranceElement(index)
+
+private data class ShabekiShelfEntranceElement(
+    val index: Int
+) : ModifierNodeElement<ShabekiShelfEntranceNode>() {
+    override fun create() = ShabekiShelfEntranceNode(index)
+
+    override fun update(node: ShabekiShelfEntranceNode) {
+        node.index = index
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "shabekiShelfEntrance"
+        properties["index"] = index
+    }
+}
+
+private class ShabekiShelfEntranceNode(
+    var index: Int
+) : Modifier.Node(),
+    LayoutModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private val progress = Animatable(0f)
+    private var animJob: Job? = null
+
+    override fun onAttach() {
+        val reduceMotion = cachedReduceMotionPref ?: run {
+            val ctx = currentValueOf(LocalContext).applicationContext
+            val resolved = runCatching {
+                Settings.Global.getFloat(
+                    ctx.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                ) == 0f
+            }.getOrDefault(false)
+            cachedReduceMotionPref = resolved
+            resolved
+        }
+        animJob?.cancel()
         if (reduceMotion) {
-            progress.animateTo(1f, animationSpec = tween(durationMillis = 160))
+            animJob = coroutineScope.launch {
+                progress.snapTo(1f)
+                invalidatePlacement()
+            }
         } else {
-            val staggerMs = if (index in 0..3) index * 40 else 0
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 200, delayMillis = staggerMs)
-            )
+            val staggerMs = index.coerceIn(0, 3) * 35
+            animJob = coroutineScope.launch {
+                try {
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 180, delayMillis = staggerMs)
+                    )
+                } finally {
+                    invalidatePlacement()
+                }
+            }
         }
     }
-    graphicsLayer {
-        alpha = progress.value
-        translationY = if (reduceMotion || index > 3) 0f else (1f - progress.value) * 12.dp.toPx()
+
+    override fun onDetach() {
+        animJob?.cancel()
+        animJob = null
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        val risePx = 10.dp.toPx()
+        return layout(placeable.width, placeable.height) {
+            if (progress.isRunning || progress.value < 0.999f) {
+                placeable.placeWithLayer(0, 0) {
+                    val p = progress.value
+                    alpha = p
+                    translationY = (1f - p) * risePx
+                }
+            } else {
+                placeable.place(0, 0)
+            }
+        }
     }
 }
 
@@ -246,39 +327,86 @@ fun Modifier.shabekiShelfEntrance(index: Int): Modifier = composed {
  */
 fun Modifier.shabekiShimmer(
     cornerRadius: Dp = 8.dp
-): Modifier = composed {
-    val colors = LocalShabekiColors.current
-    val reduceMotion = rememberReduceMotion()
-    val base = colors.surfaceContainerHigh
-    val highlight = colors.surfaceContainerLowest.copy(alpha = if (colors.isDark) 0.14f else 0.72f)
-    if (reduceMotion) {
-        return@composed drawBehind {
-            val r = cornerRadius.toPx()
-            drawRoundRect(color = base, cornerRadius = CornerRadius(r, r))
+): Modifier = this then ShabekiShimmerElement(cornerRadius)
+
+private data class ShabekiShimmerElement(
+    val cornerRadius: Dp
+) : ModifierNodeElement<ShabekiShimmerNode>() {
+    override fun create() = ShabekiShimmerNode(cornerRadius)
+
+    override fun update(node: ShabekiShimmerNode) {
+        if (node.cornerRadius != cornerRadius) {
+            node.cornerRadius = cornerRadius
+            node.invalidateDraw()
         }
     }
-    val transition = rememberInfiniteTransition(label = "shabekiShimmer")
-    val shift by transition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerShift"
-    )
-    drawBehind {
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "shabekiShimmer"
+        properties["cornerRadius"] = cornerRadius
+    }
+}
+
+private class ShabekiShimmerNode(
+    var cornerRadius: Dp
+) : Modifier.Node(),
+    DrawModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private var shiftAnim: Animatable<Float, *>? = null
+    private var animJob: Job? = null
+
+    override fun onAttach() {
+        val reduceMotion = cachedReduceMotionPref ?: run {
+            val ctx = currentValueOf(LocalContext).applicationContext
+            val resolved = runCatching {
+                Settings.Global.getFloat(
+                    ctx.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                ) == 0f
+            }.getOrDefault(false)
+            cachedReduceMotionPref = resolved
+            resolved
+        }
+        animJob?.cancel()
+        if (reduceMotion) return
+        val anim = shiftAnim ?: Animatable(-0.6f).also { shiftAnim = it }
+        animJob = coroutineScope.launch {
+            anim.snapTo(-0.6f)
+            anim.animateTo(
+                targetValue = 1.6f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                )
+            )
+        }
+    }
+
+    override fun onDetach() {
+        animJob?.cancel()
+        animJob = null
+    }
+
+    override fun ContentDrawScope.draw() {
+        val colors = currentValueOf(LocalShabekiColors)
+        val base = colors.surfaceContainerHigh
         val r = cornerRadius.toPx()
-        val w = size.width.coerceAtLeast(1f)
-        val brush = Brush.linearGradient(
-            colors = listOf(base, highlight, base),
-            start = Offset(w * (shift - 0.5f), 0f),
-            end = Offset(w * shift, size.height)
-        )
-        drawRoundRect(
-            brush = brush,
-            cornerRadius = CornerRadius(r, r)
-        )
+        val shift = shiftAnim?.value
+        if (cachedReduceMotionPref == true || shift == null) {
+            drawRoundRect(color = base, cornerRadius = CornerRadius(r, r))
+        } else {
+            val highlight = colors.surfaceContainerLowest.copy(alpha = if (colors.isDark) 0.14f else 0.72f)
+            val w = size.width.coerceAtLeast(1f)
+            val brush = Brush.linearGradient(
+                colors = listOf(base, highlight, base),
+                start = Offset(w * (shift - 0.5f), 0f),
+                end = Offset(w * shift, size.height)
+            )
+            drawRoundRect(brush = brush, cornerRadius = CornerRadius(r, r))
+        }
+        drawContent()
     }
 }
 
@@ -652,8 +780,9 @@ fun Modifier.shabekiBufferingAura(
     isBuffering: Boolean,
     color: Color,
     cornerRadius: Dp
-): Modifier = composed {
-    if (!isBuffering) return@composed this
+): Modifier = if (!isBuffering) {
+    this
+} else composed {
     val reduceMotion = rememberReduceMotion()
     if (reduceMotion) {
         return@composed drawBehind {

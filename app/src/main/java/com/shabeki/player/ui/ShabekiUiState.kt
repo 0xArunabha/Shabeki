@@ -155,6 +155,7 @@ data class ShabekiUiState(
     val crashReportSummary: CrashReportSummary? = null,
     val hasLoadedOnboardingState: Boolean = false,
     val showWelcomeOnboarding: Boolean = false,
+    val isStartupStateReady: Boolean = false,
     // Discovery, Taste Picker & Hot Shelves
     val tastePreferences: TastePreferences = TastePreferences(),
     val hotCatalog: HotCatalogState = HotCatalogState(),

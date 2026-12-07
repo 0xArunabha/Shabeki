@@ -3,8 +3,10 @@ package com.shabeki.player.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.LruCache
 import androidx.room.withTransaction
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -92,6 +94,21 @@ import org.json.JSONObject
 import java.util.UUID
 
 private val Context.shabekiPrefs by preferencesDataStore(name = "kissa_prefs")
+private const val STARTUP_CACHE_PREFS = "kissa_startup_cache"
+private const val KEY_CACHED_SURFACE_MODE = "cached_surface_mode"
+private const val KEY_CACHED_ALBUM_TRACK_ID = "cached_album_track_id"
+private const val KEY_CACHED_ALBUM_SEED_ARGB = "cached_album_seed_argb"
+private const val KEY_CACHED_ALBUM_BL_ARGB = "cached_album_bl_argb"
+private const val KEY_CACHED_ALBUM_BR_ARGB = "cached_album_br_argb"
+
+data class StartupSnapshot(
+    val surfaceMode: SurfaceMode,
+    val onboardingCompleted: Boolean,
+    val lastSessionMode: LastSessionMode,
+    val trackResumeState: TrackResumeState?,
+    val lastOpenBookId: String?,
+    val cachedAlbumBackdrop: AlbumBackdropPalette? = null
+)
 
 internal object ShabekiPrefKeys {
     val usbBitPerfectKey = booleanPreferencesKey("usb_bit_perfect")
@@ -358,6 +375,72 @@ class ShabekiRepository(
 ) {
     private val profileAndAcousticsStore = ProfileAndAcousticsStore(context.shabekiPrefs, db.listeningLogDao())
     private val credentialVault = CredentialVault(context.noBackupFilesDir)
+    private val startupCachePrefs by lazy {
+        context.getSharedPreferences(STARTUP_CACHE_PREFS, Context.MODE_PRIVATE)
+    }
+    private val albumPaletteCache = LruCache<String, AlbumBackdropPalette>(64)
+
+    fun peekCachedSurfaceMode(): SurfaceMode? {
+        val raw = startupCachePrefs.getString(KEY_CACHED_SURFACE_MODE, null) ?: return null
+        return SurfaceMode.entries.firstOrNull { it.name == raw }
+    }
+
+    private fun cacheSurfaceMode(mode: SurfaceMode) {
+        startupCachePrefs.edit().putString(KEY_CACHED_SURFACE_MODE, mode.name).apply()
+    }
+
+    fun persistActiveAlbumBackdrop(trackId: String, palette: AlbumBackdropPalette?) {
+        val editor = startupCachePrefs.edit()
+        if (palette == null) {
+            if (startupCachePrefs.getString(KEY_CACHED_ALBUM_TRACK_ID, null) == trackId) {
+                editor.remove(KEY_CACHED_ALBUM_TRACK_ID)
+                    .remove(KEY_CACHED_ALBUM_SEED_ARGB)
+                    .remove(KEY_CACHED_ALBUM_BL_ARGB)
+                    .remove(KEY_CACHED_ALBUM_BR_ARGB)
+                    .apply()
+            }
+            return
+        }
+        albumPaletteCache.put(trackId, palette)
+        editor.putString(KEY_CACHED_ALBUM_TRACK_ID, trackId)
+            .putInt(KEY_CACHED_ALBUM_SEED_ARGB, palette.seed.toArgb())
+            .putInt(KEY_CACHED_ALBUM_BL_ARGB, palette.bottomLeft.toArgb())
+            .putInt(KEY_CACHED_ALBUM_BR_ARGB, palette.bottomRight.toArgb())
+            .apply()
+    }
+
+    suspend fun readStartupSnapshot(): StartupSnapshot = withContext(Dispatchers.IO) {
+        val prefs = context.shabekiPrefs.data.first()
+        val surfaceMode = SurfaceMode.entries.firstOrNull {
+            it.name == prefs[surfaceModeKey]
+        } ?: SurfaceMode.DAYLIGHT_STONE
+        cacheSurfaceMode(surfaceMode)
+        val trackResume = prefs[trackResumeJsonKey]?.let(SessionResumeEngine::decodeTrackResume)
+        val cachedBackdrop = trackResume?.currentTrack?.id?.let { resumeTrackId ->
+            if (startupCachePrefs.getString(KEY_CACHED_ALBUM_TRACK_ID, null) == resumeTrackId &&
+                startupCachePrefs.contains(KEY_CACHED_ALBUM_SEED_ARGB)
+            ) {
+                val seed = Color(startupCachePrefs.getInt(KEY_CACHED_ALBUM_SEED_ARGB, 0))
+                val bl = Color(startupCachePrefs.getInt(KEY_CACHED_ALBUM_BL_ARGB, 0))
+                val br = Color(startupCachePrefs.getInt(KEY_CACHED_ALBUM_BR_ARGB, 0))
+                AlbumBackdropPalette(seed = seed, bottomLeft = bl, bottomRight = br).also {
+                    albumPaletteCache.put(resumeTrackId, it)
+                }
+            } else {
+                null
+            }
+        }
+        StartupSnapshot(
+            surfaceMode = surfaceMode,
+            onboardingCompleted = prefs[onboardingCompletedKey] ?: false,
+            lastSessionMode = LastSessionMode.entries.firstOrNull {
+                it.name == prefs[lastSessionModeKey]
+            } ?: LastSessionMode.NONE,
+            trackResumeState = trackResume,
+            lastOpenBookId = prefs[lastOpenBookIdKey]?.takeIf { it.isNotBlank() },
+            cachedAlbumBackdrop = cachedBackdrop
+        )
+    }
     private val surfaceModeKey = stringPreferencesKey("surface_mode")
     private val crossfadeSecondsKey = intPreferencesKey("crossfade_seconds")
     private val usbBitPerfectKey = ShabekiPrefKeys.usbBitPerfectKey
@@ -1060,6 +1143,7 @@ class ShabekiRepository(
     }
 
     suspend fun setSurfaceMode(mode: SurfaceMode) {
+        cacheSurfaceMode(mode)
         context.shabekiPrefs.edit { it[surfaceModeKey] = mode.name }
     }
 
@@ -2024,6 +2108,7 @@ class ShabekiRepository(
     suspend fun extractAlbumSeedColor(track: Track): Color? = extractAlbumBackdropPalette(track)?.seed
 
     suspend fun extractAlbumBackdropPalette(track: Track): AlbumBackdropPalette? = withContext(Dispatchers.IO) {
+        albumPaletteCache.get(track.id)?.let { return@withContext it }
         val bitmap: Bitmap? = when {
             track.sourceType == SourceType.LOCAL && track.mediaUri.isNotBlank() ->
                 decodeBitmapViaCoil(
@@ -2042,18 +2127,18 @@ class ShabekiRepository(
         bitmap?.let { bmp ->
             val w = bmp.width.coerceAtLeast(1)
             val h = bmp.height.coerceAtLeast(1)
-            val palette = Palette.from(bmp).generate()
+            val palette = Palette.from(bmp).maximumColorCount(10).generate()
             val seedRgb = palette.getMutedColor(palette.getDominantColor(0))
             if (seedRgb == 0) return@let null
             val seedColor = Color(seedRgb)
 
             val blRgb = if (w >= 4 && h >= 4) {
-                val p = Palette.from(bmp).setRegion(0, h / 2, w / 2, h).generate()
+                val p = Palette.from(bmp).setRegion(0, h / 2, w / 2, h).maximumColorCount(8).generate()
                 p.getDarkMutedColor(p.getMutedColor(p.getDominantColor(seedRgb)))
             } else seedRgb
 
             val brRgb = if (w >= 4 && h >= 4) {
-                val p = Palette.from(bmp).setRegion(w / 2, h / 2, w, h).generate()
+                val p = Palette.from(bmp).setRegion(w / 2, h / 2, w, h).maximumColorCount(8).generate()
                 p.getDarkMutedColor(p.getMutedColor(p.getDominantColor(seedRgb)))
             } else seedRgb
 
@@ -2061,7 +2146,7 @@ class ShabekiRepository(
                 seed = seedColor,
                 bottomLeft = if (blRgb != 0) Color(blRgb) else seedColor,
                 bottomRight = if (brRgb != 0) Color(brRgb) else seedColor
-            )
+            ).also { albumPaletteCache.put(track.id, it) }
         }
     }
 
@@ -2070,13 +2155,13 @@ class ShabekiRepository(
         val req = ImageRequest.Builder(context)
             .data(data)
             .allowHardware(false)
-            .size(160)
+            .size(96)
             .build()
         val res = loader.execute(req) as? SuccessResult ?: return null
         val drawable = res.drawable
         val bmp = Bitmap.createBitmap(
-            drawable.intrinsicWidth.coerceIn(1, 160),
-            drawable.intrinsicHeight.coerceIn(1, 160),
+            drawable.intrinsicWidth.coerceIn(1, 96),
+            drawable.intrinsicHeight.coerceIn(1, 96),
             Bitmap.Config.ARGB_8888
         )
         val canvas = android.graphics.Canvas(bmp)

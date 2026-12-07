@@ -18,7 +18,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +43,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -61,7 +61,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,13 +71,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import com.shabeki.player.R
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
@@ -96,7 +92,7 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.AnimatedHeartIcon
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
-import com.shabeki.player.ui.components.RulerSeekbar
+import com.shabeki.player.ui.components.ThreadSeekbar
 import com.shabeki.player.ui.components.TurntableDeck
 import com.shabeki.player.ui.components.lyrics.LyricsFocusView
 import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
@@ -157,7 +153,9 @@ fun PlatterScreen(
     romanizationEnabled: Boolean = true,
     smoothMotion: Boolean = true,
     onToggleRomanization: ((Boolean) -> Unit)? = null,
-    onRefreshLyrics: () -> Unit = onOpenLyrics
+    onRefreshLyrics: () -> Unit = onOpenLyrics,
+    surround3DActive: Boolean = false,
+    onToggleSurround3D: (() -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -168,17 +166,6 @@ fun PlatterScreen(
     var showSpeedSheet by remember { mutableStateOf(false) }
 
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val dismissThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
-    var sheetPullY by remember { mutableFloatStateOf(0f) }
-    val animatedPullY by animateFloatAsState(
-        targetValue = sheetPullY,
-        animationSpec = spring(
-            dampingRatio = 0.85f,
-            stiffness = 420f
-        ),
-        label = "platterPullDown"
-    )
     val ambientGlow by animateFloatAsState(
         targetValue = if (playback.isPlaying) 1f else 0.45f,
         animationSpec = tween(500),
@@ -204,7 +191,6 @@ fun PlatterScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = animatedPullY }
             .clickable(enabled = false, onClick = {})
     ) {
         AnimatedContent(
@@ -291,32 +277,10 @@ fun PlatterScreen(
                             .padding(horizontal = 24.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Pull-down collapse zone + Borderless Top Bar
+                        // Borderless top bar. Pulling down anywhere on this deck (once it is
+                        // scrolled to the top) drags the whole sheet; see NowPlayingSheetHost.
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (onClosePlatter != null) {
-                                        Modifier.pointerInput(onClosePlatter) {
-                                            detectVerticalDragGestures(
-                                                onDragEnd = {
-                                                    if (sheetPullY > dismissThresholdPx) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        onClosePlatter()
-                                                    }
-                                                    sheetPullY = 0f
-                                                },
-                                                onDragCancel = { sheetPullY = 0f },
-                                                onVerticalDrag = { _, dragAmount ->
-                                                    sheetPullY = (sheetPullY + dragAmount)
-                                                        .coerceIn(0f, dismissThresholdPx * 2f)
-                                                }
-                                            )
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                 Row(
@@ -546,9 +510,9 @@ fun PlatterScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Tactile Vernier Ruler Scrubber + Unified Center Track/Source Metadata
+            // Taut Thread seekbar + unified centre track/source metadata
             val centerMetaText = remember(track?.id, playback.queue, track?.isLiveStream, track?.sourceType) {
                 if (track == null) {
                     null
@@ -563,7 +527,7 @@ fun PlatterScreen(
                     listOfNotNull(posPart, srcPart).joinToString(" · ")
                 }
             }
-            RulerSeekbar(
+            ThreadSeekbar(
                 positionMs = playback.positionMs,
                 durationMs = safeDuration,
                 onSeekToMs = onSeekToMs,
@@ -571,10 +535,12 @@ fun PlatterScreen(
                 isLiveStream = track?.isLiveStream == true,
                 centerMetaText = centerMetaText,
                 isPlaying = playback.isPlaying,
-                waveformSeed = track?.id?.hashCode() ?: 0
+                isBuffering = playback.isBuffering,
+                playbackSpeed = speedMultiplier,
+                trackKey = track?.id
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // 5-Control Transport Row: Bare Shuffle + Dot · Prev · Play/Pause Squircle · Next · Bare Repeat + Dot
             val playButtonCorner by animateDpAsState(
@@ -719,6 +685,14 @@ fun PlatterScreen(
                     active = false,
                     onClick = onOpenAcoustics
                 )
+                if (onToggleSurround3D != null) {
+                    PlatterMoreButton(
+                        label = "3D",
+                        icon = Icons.Rounded.SurroundSound,
+                        active = surround3DActive,
+                        onClick = onToggleSurround3D
+                    )
+                }
                 PlatterMoreButton(
                     label = sleepLabel,
                     icon = Icons.Rounded.Bedtime,

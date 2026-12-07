@@ -1,5 +1,7 @@
 package com.shabeki.player.ui.screens
 
+import com.shabeki.player.ui.components.nowPlayingHeroTarget
+import com.shabeki.player.ui.components.rememberNowPlayingHeroImageReady
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -500,6 +502,7 @@ internal fun MonolithSleeveDeck(
                     contentKey = { it?.id ?: "" },
                     modifier = Modifier
                         .size(sleeveSize)
+                        .nowPlayingHeroTarget(cornerRadius = 8.dp, targetSizePx = 1024, elevation = 24.dp)
                         .align(Alignment.CenterStart)
                         .pointerInput(track?.id) {
                             detectHorizontalDragGestures(
@@ -549,7 +552,8 @@ internal fun MonolithSleeveDeck(
                             track = renderedTrack,
                             resolveCoverResId = resolveCoverResId,
                             contentDescription = renderedTrack?.album ?: "Cover",
-                            targetSizePx = 1024
+                            targetSizePx = 1024,
+                            onImageReady = rememberNowPlayingHeroImageReady()
                         )
 
                         // Subtle physical paper-sleeve crease + hairline catchlight

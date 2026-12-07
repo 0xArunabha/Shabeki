@@ -409,6 +409,129 @@ data class EightDRotationConfig(
     val depth: Float = 0.75f
 )
 
+/** Where 3D Surround renders to. AUTO follows the current output device. */
+enum class Surround3DOutputMode(val label: String) {
+    AUTO("Auto"),
+    HEADPHONES("Headphones"),
+    SPEAKERS("Speakers")
+}
+
+/** Speaker geometry for the crosstalk canceller used in Speakers mode. */
+enum class Surround3DSpeakerSpan(
+    val label: String,
+    val crosstalkDelayUs: Float,
+    val lowCutHz: Float,
+    val highCutHz: Float,
+    val maxLoopGain: Float
+) {
+    PHONE("Phone", 95f, 400f, 7000f, 0.72f),
+    LAPTOP("Laptop", 140f, 300f, 6000f, 0.70f),
+    DESK("Desk speakers", 230f, 220f, 5000f, 0.62f)
+}
+
+/** Early-reflection room used in Headphones mode. */
+enum class Surround3DRoomSize(
+    val label: String,
+    val timeScale: Float,
+    val dampingHz: Float,
+    val reflectionGain: Float
+) {
+    SMALL("Small", 1.0f, 5200f, 1.00f),
+    MEDIUM("Medium", 1.8f, 4200f, 0.90f),
+    LARGE("Large", 3.0f, 3200f, 0.80f)
+}
+
+enum class Surround3DPreset(
+    val label: String,
+    val blurb: String,
+    val intensity: Float,
+    val width: Float,
+    val surround: Float,
+    val vocalFocus: Float,
+    val room: Float,
+    val roomSize: Surround3DRoomSize
+) {
+    NATURAL("Natural", "Speakers in a quiet room", 0.70f, 0.45f, 0.40f, 0.55f, 0.25f, Surround3DRoomSize.SMALL),
+    CINEMA("Cinema", "Voices up front, sound all around", 0.85f, 0.60f, 0.70f, 0.85f, 0.35f, Surround3DRoomSize.MEDIUM),
+    CONCERT_HALL("Concert hall", "Big room, lots of air", 0.80f, 0.55f, 0.85f, 0.45f, 0.55f, Surround3DRoomSize.LARGE),
+    CLUB("Club", "Close, punchy and tight", 0.75f, 0.40f, 0.35f, 0.40f, 0.45f, Surround3DRoomSize.SMALL),
+    WIDE("Wide", "Stretches the stereo image", 0.90f, 1.00f, 0.55f, 0.30f, 0.10f, Surround3DRoomSize.SMALL),
+    CUSTOM("Custom", "Your own mix", 0.70f, 0.45f, 0.40f, 0.55f, 0.25f, Surround3DRoomSize.SMALL)
+}
+
+/**
+ * 3D Surround: upmixes stereo into a virtual 5.1 layout (headphones) or widens it with a
+ * mono-safe crosstalk canceller (speakers). Slider edits move [preset] to CUSTOM; [outputMode]
+ * and [speakerSpan] are device settings and leave the preset alone.
+ */
+@Immutable
+data class Surround3DConfig(
+    val enabled: Boolean = false,
+    val preset: Surround3DPreset = Surround3DPreset.NATURAL,
+    val outputMode: Surround3DOutputMode = Surround3DOutputMode.AUTO,
+    val speakerSpan: Surround3DSpeakerSpan = Surround3DSpeakerSpan.PHONE,
+    val intensity: Float = 0.70f,
+    val width: Float = 0.45f,
+    val surround: Float = 0.40f,
+    val vocalFocus: Float = 0.55f,
+    val room: Float = 0.25f,
+    val roomSize: Surround3DRoomSize = Surround3DRoomSize.SMALL
+) {
+    val isActive: Boolean
+        get() = enabled && intensity > 0.005f
+
+    fun withPreset(target: Surround3DPreset): Surround3DConfig =
+        if (target == Surround3DPreset.CUSTOM) {
+            copy(enabled = true, preset = target)
+        } else {
+            copy(
+                enabled = true,
+                preset = target,
+                intensity = target.intensity,
+                width = target.width,
+                surround = target.surround,
+                vocalFocus = target.vocalFocus,
+                room = target.room,
+                roomSize = target.roomSize
+            )
+        }
+
+    /** The single source of clamping, shared by the engine, the codec and the processor. */
+    fun sanitized(): Surround3DConfig = copy(
+        intensity = intensity.surroundFiniteOr(0.70f).coerceIn(0f, 1f),
+        width = width.surroundFiniteOr(0.45f).coerceIn(0f, 1f),
+        surround = surround.surroundFiniteOr(0.40f).coerceIn(0f, 1f),
+        vocalFocus = vocalFocus.surroundFiniteOr(0.55f).coerceIn(0f, 1f),
+        room = room.surroundFiniteOr(0.25f).coerceIn(0f, 1f)
+    )
+}
+
+private fun Float.surroundFiniteOr(fallback: Float): Float = if (isFinite()) this else fallback
+
+/** What the 3D surround processor is doing right now, read from the audio thread. Never persisted. */
+enum class Surround3DLive {
+    /** Switched off, or bypassed by direct USB. */
+    OFF,
+
+    /** On, but nothing is playing. */
+    WAITING,
+
+    /** Audio is passing through the effect. */
+    PROCESSING,
+
+    /** Playing, but no audio has reached the effect recently. */
+    NO_AUDIO,
+
+    /** The current track is mono, so it passes through untouched. */
+    MONO_TRACK,
+
+    /** The current track has more than two channels, so it passes through untouched. */
+    MULTICHANNEL_TRACK,
+
+    /** The current sample rate is outside what the effect supports. */
+    ODD_RATE
+}
+
 fun normalizeEqPresetName(raw: String): String = when (raw.trim()) {
     "Kissa Warm Tube" -> "Warm tube"
     "Flat Studio" -> "Flat studio"
@@ -435,6 +558,7 @@ data class AudioGearProfile(
     val monoBass: MonoBassConfig = MonoBassConfig(),
     val tapeWarmth: TapeWarmthConfig = TapeWarmthConfig(),
     val eightD: EightDRotationConfig = EightDRotationConfig(),
+    val surround3D: Surround3DConfig = Surround3DConfig(),
     val loudnessBoostDb: Float = 0f,
     val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
     val vinylCrackleEnabled: Boolean = false,
@@ -454,6 +578,7 @@ data class AudioGearProfile(
         monoBass = monoBass,
         tapeWarmth = tapeWarmth,
         eightD = eightD,
+        surround3D = surround3D,
         loudnessBoostDb = loudnessBoostDb.coerceIn(0f, 3f),
         replayGainMode = replayGainMode,
         vinylCrackleEnabled = vinylCrackleEnabled,
@@ -482,6 +607,7 @@ data class AcousticsBackupSnapshot(
     val monoBass: MonoBassConfig = MonoBassConfig(),
     val tapeWarmth: TapeWarmthConfig = TapeWarmthConfig(),
     val eightD: EightDRotationConfig = EightDRotationConfig(),
+    val surround3D: Surround3DConfig = Surround3DConfig(),
     val loudnessBoostDb: Float = 0f,
     val activeGearProfileId: String? = null
 ) {
@@ -504,6 +630,7 @@ data class AcousticsBackupSnapshot(
         monoBass = monoBass,
         tapeWarmth = tapeWarmth,
         eightD = eightD,
+        surround3D = surround3D,
         loudnessBoostDb = loudnessBoostDb.coerceIn(0f, 3f),
         activeGearProfileId = activeGearProfileId
     )
@@ -544,8 +671,12 @@ data class AcousticsState(
     val monoBass: MonoBassConfig = MonoBassConfig(),
     val tapeWarmth: TapeWarmthConfig = TapeWarmthConfig(),
     val eightD: EightDRotationConfig = EightDRotationConfig(),
+    val surround3D: Surround3DConfig = Surround3DConfig(),
     val loudnessBoostDb: Float = 0f,
     val limiterGrDb: Float = 0f,
+    /** What Auto resolved to for the current output device. Derived, never persisted. */
+    val surround3DResolvedMode: Surround3DOutputMode = Surround3DOutputMode.HEADPHONES,
+    val surround3DLive: Surround3DLive = Surround3DLive.OFF,
     val activeGearProfileId: String? = null
 ) {
     fun toSnapshot(): AcousticsBackupSnapshot = AcousticsBackupSnapshot(
@@ -567,6 +698,7 @@ data class AcousticsState(
         monoBass = monoBass,
         tapeWarmth = tapeWarmth,
         eightD = eightD,
+        surround3D = surround3D,
         loudnessBoostDb = loudnessBoostDb,
         activeGearProfileId = activeGearProfileId
     )
@@ -594,6 +726,7 @@ data class AcousticsState(
         monoBass = monoBass,
         tapeWarmth = tapeWarmth,
         eightD = eightD,
+        surround3D = surround3D,
         loudnessBoostDb = loudnessBoostDb,
         replayGainMode = replayGainMode,
         vinylCrackleEnabled = vinylCrackleEnabled,

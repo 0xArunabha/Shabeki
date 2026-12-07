@@ -1,5 +1,8 @@
 package com.shabeki.player.ui.components.lyrics
 
+import com.shabeki.player.ui.components.nowPlayingSheetDrag
+import com.shabeki.player.ui.components.nowPlayingHeroTarget
+import com.shabeki.player.ui.components.rememberNowPlayingHeroImageReady
 import android.graphics.PathMeasure
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -15,9 +18,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -255,6 +260,7 @@ fun LyricsFocusView(
     val latestSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestSkipNext by rememberUpdatedState(onSkipNext)
     val latestTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
     val latestSeekToMs by rememberUpdatedState(onSeekToMs)
 
     val swipeSkipThresholdPx = remember(density) { with(density) { 68.dp.toPx() } }
@@ -313,66 +319,15 @@ fun LyricsFocusView(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
+                .nowPlayingHeroTarget(cornerRadius = 0.dp, targetSizePx = 720)
                 .clip(heroClipShape)
-                .pointerInput(track?.id) {
-                    val seamZoneTop = curvedHeroRightEndY(size.height.toFloat()) - with(density) { seamBandHeight.toPx() }
-                    detectTapGestures(
-                        onDoubleTap = { offset ->
-                            if (offset.y >= seamZoneTop) return@detectTapGestures
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            coverGestureBadgePlaying = !isPlaying
-                            latestTogglePlayPause()
-                            scope.launch {
-                                delay(750L)
-                                coverGestureBadgePlaying = null
-                            }
-                        }
-                    )
-                }
-                .pointerInput(track?.id, swipeSkipThresholdPx) {
-                    val seamZoneTop = curvedHeroRightEndY(size.height.toFloat()) - with(density) { seamBandHeight.toPx() }
-                    var activeCoverDrag = false
-                    detectHorizontalDragGestures(
-                        onDragStart = { startOffset ->
-                            activeCoverDrag = startOffset.y < seamZoneTop
-                        },
-                        onDragEnd = {
-                            if (activeCoverDrag) {
-                                val dist = swipeDragPx.value
-                                if (dist <= -swipeSkipThresholdPx) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    latestSkipNext()
-                                } else if (dist >= swipeSkipThresholdPx) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    latestSkipPrevious()
-                                }
-                                scope.launch {
-                                    swipeDragPx.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.78f, stiffness = 420f)
-                                    )
-                                }
-                            }
-                            activeCoverDrag = false
-                        },
-                        onDragCancel = {
-                            activeCoverDrag = false
-                            scope.launch { swipeDragPx.animateTo(0f, spring(stiffness = 420f)) }
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            if (!activeCoverDrag) return@detectHorizontalDragGestures
-                            change.consume()
-                            val clamped = (swipeDragPx.value + dragAmount).coerceIn(-swipeSkipThresholdPx * 1.6f, swipeSkipThresholdPx * 1.6f)
-                            scope.launch { swipeDragPx.snapTo(clamped) }
-                        }
-                    )
-                }
         ) {
             TrackCoverImage(
                 track = track,
                 resolveCoverResId = resolveCoverResId,
                 contentDescription = track?.album ?: "Cover artwork",
                 targetSizePx = 720,
+                onImageReady = rememberNowPlayingHeroImageReady(),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -437,39 +392,101 @@ fun LyricsFocusView(
         }
 
         // 2. Zero-Allocation Cached Bezier Seam Progress Arc + Optical Playhead Bead
+        // This layer sits above the cover with the same bounds, so it takes every touch on the
+        // hero and handles all of them. Above the seam band: double-tap toggles play/pause and a
+        // horizontal swipe skips. Inside the band: tap seeks and a horizontal drag scrubs.
+        // Vertical drags pull the Now Playing sheet down.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
-                .pointerInput(safeDuration) {
-                    val minHitY = curvedHeroRightEndY(size.height.toFloat()) - with(density) { seamBandHeight.toPx() }
-                    detectTapGestures { offset ->
-                        if (offset.y < minHitY) return@detectTapGestures
-                        val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                .nowPlayingSheetDrag()
+                .pointerInput(track?.id, safeDuration) {
+                    val seamZoneTop = curvedHeroRightEndY(size.height.toFloat()) - with(density) { seamBandHeight.toPx() }
+                    fun seekToX(x: Float) {
+                        val frac = (x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestSeekToMs((frac * safeDuration).toLong())
                     }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                        if (down.position.y >= seamZoneTop) {
+                            // Seam taps seek immediately, without waiting out the double-tap window.
+                            up.consume()
+                            seekToX(up.position.x)
+                            return@awaitEachGesture
+                        }
+                        val secondDown = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
+                            awaitFirstDown()
+                        } ?: return@awaitEachGesture
+                        val secondUp = waitForUpOrCancellation() ?: return@awaitEachGesture
+                        secondUp.consume()
+                        if (secondDown.position.y >= seamZoneTop) {
+                            seekToX(secondUp.position.x)
+                            return@awaitEachGesture
+                        }
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        coverGestureBadgePlaying = !latestIsPlaying
+                        latestTogglePlayPause()
+                        scope.launch {
+                            delay(750L)
+                            coverGestureBadgePlaying = null
+                        }
+                    }
                 }
-                .pointerInput(safeDuration) {
-                    val minHitY = curvedHeroRightEndY(size.height.toFloat()) - with(density) { seamBandHeight.toPx() }
+                .pointerInput(track?.id, safeDuration, swipeSkipThresholdPx) {
+                    val seamZoneTop = curvedHeroRightEndY(size.height.toFloat()) - with(density) { seamBandHeight.toPx() }
+                    var coverSwipe = false
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
-                            if (offset.y < minHitY) return@detectHorizontalDragGestures
-                            isScrubbing = true
-                            scrubFraction = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (offset.y >= seamZoneTop) {
+                                isScrubbing = true
+                                scrubFraction = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else {
+                                coverSwipe = true
+                            }
                         },
                         onDragEnd = {
                             if (isScrubbing) {
                                 latestSeekToMs((scrubFraction * safeDuration).toLong())
                                 isScrubbing = false
                             }
+                            if (coverSwipe) {
+                                val dist = swipeDragPx.value
+                                if (dist <= -swipeSkipThresholdPx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    latestSkipNext()
+                                } else if (dist >= swipeSkipThresholdPx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    latestSkipPrevious()
+                                }
+                                scope.launch {
+                                    swipeDragPx.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.78f, stiffness = 420f)
+                                    )
+                                }
+                            }
+                            coverSwipe = false
                         },
-                        onDragCancel = { isScrubbing = false },
-                        onHorizontalDrag = { change, _ ->
-                            if (!isScrubbing) return@detectHorizontalDragGestures
-                            change.consume()
-                            scrubFraction = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        onDragCancel = {
+                            isScrubbing = false
+                            if (coverSwipe) {
+                                scope.launch { swipeDragPx.animateTo(0f, spring(stiffness = 420f)) }
+                            }
+                            coverSwipe = false
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (isScrubbing) {
+                                change.consume()
+                                scrubFraction = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            } else if (coverSwipe) {
+                                change.consume()
+                                val clamped = (swipeDragPx.value + dragAmount).coerceIn(-swipeSkipThresholdPx * 1.6f, swipeSkipThresholdPx * 1.6f)
+                                scope.launch { swipeDragPx.snapTo(clamped) }
+                            }
                         }
                     )
                 }

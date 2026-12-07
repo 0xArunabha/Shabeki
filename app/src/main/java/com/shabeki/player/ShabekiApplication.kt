@@ -12,6 +12,7 @@ import com.shabeki.player.audio.AcousticsEngine
 import com.shabeki.player.audio.ShabekiController
 import com.shabeki.player.audio.ReadAloudEngine
 import com.shabeki.player.data.ShabekiRepository
+import com.shabeki.player.data.StartupSnapshot
 import com.shabeki.player.data.db.ShabekiDatabase
 import com.shabeki.player.data.lyrics.AudioPcmDecoder
 import com.shabeki.player.data.lyrics.LyricsAutoSyncEngine
@@ -44,8 +45,11 @@ import com.shabeki.player.data.source.UnifiedCacheManager
 import com.shabeki.player.data.source.YouTubeMusicProvider
 import com.shabeki.player.data.source.YtmCacheManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,29 +130,31 @@ class AppContainer(private val app: Application) {
 
     val localProvider = LocalMediaProvider(app)
     val ytmProvider = YouTubeMusicProvider(httpClient)
-    val playlistMigrationEngine = PlaylistMigrationEngine(httpClient, ytmProvider)
+    val playlistMigrationEngine by lazy { PlaylistMigrationEngine(httpClient, ytmProvider) }
     val archiveOrgProvider = ArchiveOrgProvider(httpClient)
     val archiveBooksProvider = ArchiveBooksProvider(httpClient)
-    val modernBooksProvider = ModernBooksProvider(httpClient)
-    val gutendexProvider = GutendexProvider(httpClient)
-    val librivoxProvider = LibriVoxProvider(httpClient)
-    val opdsProvider = OpdsBooksProvider(httpClient) { currentOpdsFeeds }
-    val radioBrowserProvider = RadioBrowserProvider(httpClient)
-    val navidromeProvider = NavidromeProvider(httpClient) { currentNavidromeConfig }
-    val hotChartsProvider = HotChartsProvider(
-        context = app,
-        httpClient = httpClient,
-        ytmProvider = ytmProvider,
-        radioBrowserProvider = radioBrowserProvider,
-        archiveOrgProvider = archiveOrgProvider,
-        archiveBooksProvider = archiveBooksProvider,
-        modernBooksProvider = modernBooksProvider,
-        gutendexProvider = gutendexProvider
-    )
-    val dictionaryProvider = DictionaryProvider(httpClient)
+    val modernBooksProvider by lazy { ModernBooksProvider(httpClient) }
+    val gutendexProvider by lazy { GutendexProvider(httpClient) }
+    val librivoxProvider by lazy { LibriVoxProvider(httpClient) }
+    val opdsProvider by lazy { OpdsBooksProvider(httpClient) { currentOpdsFeeds } }
+    val radioBrowserProvider by lazy { RadioBrowserProvider(httpClient) }
+    val navidromeProvider by lazy { NavidromeProvider(httpClient) { currentNavidromeConfig } }
+    val hotChartsProvider by lazy {
+        HotChartsProvider(
+            context = app,
+            httpClient = httpClient,
+            ytmProvider = ytmProvider,
+            radioBrowserProvider = radioBrowserProvider,
+            archiveOrgProvider = archiveOrgProvider,
+            archiveBooksProvider = archiveBooksProvider,
+            modernBooksProvider = modernBooksProvider,
+            gutendexProvider = gutendexProvider
+        )
+    }
+    val dictionaryProvider by lazy { DictionaryProvider(httpClient) }
     val radioProvider = LosslessRadioProvider(httpClient)
-    val scrobbleClient = ScrobbleClient(httpClient)
-    val appUpdateManager = AppUpdateManager(app, httpClient)
+    val scrobbleClient by lazy { ScrobbleClient(httpClient) }
+    val appUpdateManager by lazy { AppUpdateManager(app, httpClient) }
     val database = ShabekiDatabase.get(app)
     val ytmCacheManager: YtmCacheManager = YtmCacheManager(
         context = app,
@@ -170,14 +176,16 @@ class AppContainer(private val app: Application) {
             }
         }
     )
-    val bookCacheManager: BookCacheManager = BookCacheManager(
-        context = app,
-        httpClient = httpClient,
-        canDownloadNow = downloadGate,
-        onCacheMutated = { protectedKey ->
-            enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
-        }
-    )
+    val bookCacheManager: BookCacheManager by lazy {
+        BookCacheManager(
+            context = app,
+            httpClient = httpClient,
+            canDownloadNow = downloadGate,
+            onCacheMutated = { protectedKey ->
+                enforceUnifiedCacheLimit(currentStreamCacheLimitMb, protectedKey = protectedKey)
+            }
+        )
+    }
     val repository = ShabekiRepository(
         app,
         localProvider,
@@ -187,22 +195,33 @@ class AppContainer(private val app: Application) {
         radioProvider,
         database
     )
-    val lyricsRepository = LyricsRepository(
-        httpClient = httpClient,
-        ytmProvider = ytmProvider,
-        trackLyricsDao = database.trackLyricsDao(),
-        cachedYtmAudioDao = database.cachedYtmAudioDao()
-    )
-    val audioPcmDecoder = AudioPcmDecoder(
-        context = app,
-        cachedYtmAudioDao = database.cachedYtmAudioDao(),
-        ytmProvider = ytmProvider,
-        navidromeProvider = navidromeProvider
-    )
-    val lyricsAutoSyncEngine = LyricsAutoSyncEngine(
-        decoder = audioPcmDecoder,
-        lyricsRepository = lyricsRepository
-    )
+    val startupSnapshotDeferred: Deferred<StartupSnapshot> = appScope.async {
+        repository.readStartupSnapshot()
+    }
+    suspend fun awaitStartupSnapshot(): StartupSnapshot = startupSnapshotDeferred.await()
+
+    val lyricsRepository by lazy {
+        LyricsRepository(
+            httpClient = httpClient,
+            ytmProvider = ytmProvider,
+            trackLyricsDao = database.trackLyricsDao(),
+            cachedYtmAudioDao = database.cachedYtmAudioDao()
+        )
+    }
+    val audioPcmDecoder by lazy {
+        AudioPcmDecoder(
+            context = app,
+            cachedYtmAudioDao = database.cachedYtmAudioDao(),
+            ytmProvider = ytmProvider,
+            navidromeProvider = navidromeProvider
+        )
+    }
+    val lyricsAutoSyncEngine by lazy {
+        LyricsAutoSyncEngine(
+            decoder = audioPcmDecoder,
+            lyricsRepository = lyricsRepository
+        )
+    }
     val acousticsEngine = AcousticsEngine(app)
     val controller = ShabekiController(app, acousticsEngine, radioProvider)
     val readAloudEngine = ReadAloudEngine(app, repository, controller).also { engine ->
@@ -230,6 +249,7 @@ class AppContainer(private val app: Application) {
             }
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
             val initialAcoustics = runCatching { repository.acousticsSnapshotFlow.first() }.getOrNull()
             if (initialAcoustics != null) {
                 acousticsEngine.applyBackupSnapshot(initialAcoustics)
@@ -238,20 +258,25 @@ class AppContainer(private val app: Application) {
             }
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
             repository.audioGearProfilesFlow.collect { profiles ->
                 acousticsEngine.setAvailableGearProfiles(profiles)
             }
         }
         appScope.launch {
+            delay(2_500L)
             repository.migrateSensitiveCredentialsToDeviceOnlyStore()
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
             repository.opdsFeedsFlow.collect { feeds -> currentOpdsFeeds = feeds }
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
             repository.navidromeConfigFlow.collect { cfg -> currentNavidromeConfig = cfg }
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
             repository.replayGainModeFlow.distinctUntilChanged().collect { mode ->
                 if (acousticsEngine.state.value.replayGainMode != mode) {
                     acousticsEngine.setReplayGainMode(mode)
@@ -259,19 +284,31 @@ class AppContainer(private val app: Application) {
             }
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
+            var isInitialEmission = true
             repository.streamCacheLimitMbFlow.collect { limitMb ->
                 val normalized = com.shabeki.player.data.source.CacheLimitPolicy.normalizeLimitMb(limitMb)
                 currentStreamCacheLimitMb = normalized
                 ytmCacheManager.updateLimitBytes(com.shabeki.player.data.source.CacheLimitPolicy.toLimitBytes(normalized))
+                if (isInitialEmission) {
+                    isInitialEmission = false
+                    delay(3_500L)
+                }
                 enforceUnifiedCacheLimit(normalized)
             }
         }
         appScope.launch {
+            delay(2_200L)
+            runCatching { streamCache }
+        }
+        appScope.launch {
+            startupSnapshotDeferred.await()
             repository.wifiOnlyDownloadsFlow.collect { enabled ->
                 currentWifiOnlyDownloads = enabled
             }
         }
         appScope.launch {
+            startupSnapshotDeferred.await()
             kotlinx.coroutines.flow.combine(
                 repository.vinylCrackleEnabledFlow,
                 repository.vinylCrackleVolumeFlow

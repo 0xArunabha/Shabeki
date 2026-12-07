@@ -27,10 +27,14 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.shabeki.player.ui.theme.LocalShabekiColors
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+
+private val paperGrainTileCache = ConcurrentHashMap<Pair<Boolean, Int>, ImageBitmap>()
+private val leatherGrainTileCache = ConcurrentHashMap<Int, ImageBitmap>()
 
 /**
  * Tactile organic rough-paper & cotton-fiber texture cached once per light/dark theme
@@ -144,6 +148,13 @@ fun Modifier.leatherBindingBackground(
 @Composable
 private fun rememberLeatherGrainTile(grainStrength: Float): ImageBitmap =
     remember(grainStrength) {
+        val bucket = (grainStrength.coerceIn(0.4f, 1.5f) * 100f).toInt()
+        leatherGrainTileCache.getOrPut(bucket) {
+            buildLeatherGrainTile(grainStrength)
+        }
+    }
+
+private fun buildLeatherGrainTile(grainStrength: Float): ImageBitmap {
         val size = 144
         val grid = 12
         val cellPx = size.toFloat() / grid
@@ -228,12 +239,19 @@ private fun rememberLeatherGrainTile(grainStrength: Float): ImageBitmap =
 
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, size, 0, 0, size, size)
-        bmp.asImageBitmap()
+        return bmp.asImageBitmap()
     }
 
 @Composable
 private fun rememberPaperGrainTile(isDark: Boolean, alpha: Float): ImageBitmap =
     remember(isDark, alpha) {
+        val alphaBucket = (alpha * 1000f).toInt()
+        paperGrainTileCache.getOrPut(isDark to alphaBucket) {
+            buildPaperGrainTile(isDark = isDark, alpha = alpha)
+        }
+    }
+
+private fun buildPaperGrainTile(isDark: Boolean, alpha: Float): ImageBitmap {
         val size = 256
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -273,5 +291,5 @@ private fun rememberPaperGrainTile(isDark: Boolean, alpha: Float): ImageBitmap =
             val dy = (sin(angle) * len).toFloat()
             canvas.drawLine(x, y, x + dx, y + dy, fiberPaint)
         }
-        bmp.asImageBitmap()
+        return bmp.asImageBitmap()
     }

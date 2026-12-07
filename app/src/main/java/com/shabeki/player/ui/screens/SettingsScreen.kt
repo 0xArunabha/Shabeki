@@ -93,6 +93,7 @@ import com.shabeki.player.data.model.CachedTrackInfo
 import com.shabeki.player.data.model.CrossfeedConfig
 import com.shabeki.player.data.model.DailyReadingStat
 import com.shabeki.player.data.model.EightDRotationConfig
+import com.shabeki.player.data.model.Surround3DConfig
 import com.shabeki.player.data.model.ListenerProfile
 import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.MonoBassConfig
@@ -243,6 +244,7 @@ fun SettingsScreen(
     onSetMonoBass: (MonoBassConfig) -> Unit = {},
     onSetTapeWarmth: (TapeWarmthConfig) -> Unit = {},
     onSetEightD: (EightDRotationConfig) -> Unit = {},
+    onSetSurround3D: (Surround3DConfig) -> Unit = {},
     onSetLoudnessBoostDb: (Float) -> Unit = {},
     liveLyricsPillEnabled: Boolean = false,
     floatingLyricsEnabled: Boolean = false,
@@ -403,6 +405,7 @@ fun SettingsScreen(
                     onSetMonoBass = onSetMonoBass,
                     onSetTapeWarmth = onSetTapeWarmth,
                     onSetEightD = onSetEightD,
+                    onSetSurround3D = onSetSurround3D,
                     onSetLoudnessBoostDb = onSetLoudnessBoostDb
                 )
 
@@ -698,11 +701,14 @@ private fun SettingsOverviewBody(
                 if (acoustics.stage3D.isActive && !acoustics.usbBitPerfectActive) {
                     add("3D ${acoustics.stage3D.preset.label}")
                 }
+                if (acoustics.surround3D.isActive && !acoustics.usbBitPerfectActive) {
+                    add("Surround ${acoustics.surround3D.preset.label}")
+                }
                 add(if (acoustics.eqEnabled && !acoustics.usbBitPerfectActive) "EQ on" else "EQ off")
             }.joinToString(", ")
             val soundBadge = when {
                 acoustics.usbBitPerfectActive -> "Direct USB"
-                acoustics.stage3D.isActive -> "3D"
+                acoustics.stage3D.isActive || acoustics.surround3D.isActive -> "3D"
                 acoustics.autoEqName != null -> "AutoEQ"
                 acoustics.eqEnabled -> "On"
                 else -> "Off"

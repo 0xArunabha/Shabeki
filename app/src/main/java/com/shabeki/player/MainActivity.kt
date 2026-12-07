@@ -1,20 +1,31 @@
 package com.shabeki.player
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.ViewModelProvider
+import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.source.ExternalIntentKind
 import com.shabeki.player.data.source.SessionResumeEngine
 import com.shabeki.player.ui.ShabekiApp
+import com.shabeki.player.ui.ShabekiViewModel
 
 data class IncomingBookImport(
     val token: Long,
@@ -33,13 +44,55 @@ class MainActivity : ComponentActivity() {
     private var incomingAudioPlayback by mutableStateOf<IncomingAudioPlayback?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val cachedMode = (application as? ShabekiApplication)
+            ?.container
+            ?.repository
+            ?.peekCachedSurfaceMode()
+        val systemNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initialDarkChrome = when (cachedMode) {
+            SurfaceMode.KILN_CHARCOAL -> true
+            SurfaceMode.DAYLIGHT_STONE -> false
+            SurfaceMode.AUTO, null -> systemNight
+        }
+        val surfaceColorInt = if (initialDarkChrome) {
+            ContextCompat.getColor(this, R.color.shabeki_kiln_surface)
+        } else {
+            ContextCompat.getColor(this, R.color.shabeki_daylight_surface)
+        }
+
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        window.setBackgroundDrawable(ColorDrawable(surfaceColorInt))
+        val systemBarStyle = if (initialDarkChrome) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = systemBarStyle,
+            navigationBarStyle = systemBarStyle
+        )
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
+        val mainViewModel = ViewModelProvider(this)[ShabekiViewModel::class.java]
+        val content = findViewById<View>(android.R.id.content)
+        val gateDeadlineMs = SystemClock.uptimeMillis() + 220L
+        content.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    val ready = mainViewModel.uiState.value.isStartupStateReady
+                    if (ready || SystemClock.uptimeMillis() >= gateDeadlineMs) {
+                        content.viewTreeObserver.removeOnPreDrawListener(this)
+                        return true
+                    }
+                    return false
+                }
+            }
+        )
         setContent {
             ShabekiApp(
+                viewModel = mainViewModel,
                 incomingBookImport = incomingBookImport,
                 onConsumeIncomingBookImport = { incomingBookImport = null },
                 incomingAudioPlayback = incomingAudioPlayback,

@@ -1,7 +1,5 @@
 package com.shabeki.player.ui.theme
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -11,7 +9,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.shabeki.player.data.model.ShabekiRoom
@@ -25,15 +23,14 @@ val ShabekiShapes = Shapes(
     extraLarge = RoundedCornerShape(20.dp)
 )
 
-@Composable
-private fun animateThemeColor(target: Color): Color {
-    val value by animateColorAsState(
-        targetValue = target,
-        animationSpec = tween(durationMillis = 320),
-        label = "roomThemeColor"
-    )
-    return value
-}
+private val DefaultShabekiTypography = ShabekiTypography()
+
+private val DefaultMaterialTypography = Typography(
+    headlineMedium = DefaultShabekiTypography.trackHeadline,
+    titleLarge = DefaultShabekiTypography.editorialSubhead,
+    bodyMedium = DefaultShabekiTypography.body,
+    labelSmall = DefaultShabekiTypography.uiMicro
+)
 
 @Composable
 fun ShabekiTheme(
@@ -48,100 +45,59 @@ fun ShabekiTheme(
         SurfaceMode.KILN_CHARCOAL -> true
     }
 
-    val rawColors = when (activeRoom) {
-        ShabekiRoom.MUSIC -> (if (isDark) KilnCharcoalColors else DaylightStoneColors).withAlbumTint(albumSeedColor)
-        ShabekiRoom.DOSTOY -> if (isDark) MidnightDostoyColors else DaylightDostoyColors
+    val resolvedColors = remember(activeRoom, isDark, albumSeedColor) {
+        when (activeRoom) {
+            ShabekiRoom.MUSIC -> (if (isDark) KilnCharcoalColors else DaylightStoneColors).withAlbumTint(albumSeedColor)
+            ShabekiRoom.DOSTOY -> if (isDark) MidnightDostoyColors else DaylightDostoyColors
+        }
     }
 
-    val animatedColors = ShabekiColors(
-        isDark = rawColors.isDark,
-        surface = animateThemeColor(rawColors.surface),
-        surfaceBright = animateThemeColor(rawColors.surfaceBright),
-        surfaceContainerLowest = animateThemeColor(rawColors.surfaceContainerLowest),
-        surfaceContainerLow = animateThemeColor(rawColors.surfaceContainerLow),
-        surfaceContainer = animateThemeColor(rawColors.surfaceContainer),
-        surfaceContainerHigh = animateThemeColor(rawColors.surfaceContainerHigh),
-        surfaceContainerHighest = animateThemeColor(rawColors.surfaceContainerHighest),
-        surfaceDim = animateThemeColor(rawColors.surfaceDim),
-        platterWell = animateThemeColor(rawColors.platterWell),
-        vinylBody = animateThemeColor(rawColors.vinylBody),
-        onSurface = animateThemeColor(rawColors.onSurface),
-        onSurfaceVariant = animateThemeColor(rawColors.onSurfaceVariant),
-        primary = animateThemeColor(rawColors.primary),
-        onPrimary = animateThemeColor(rawColors.onPrimary),
-        primaryContainer = animateThemeColor(rawColors.primaryContainer),
-        onPrimaryContainer = animateThemeColor(rawColors.onPrimaryContainer),
-        secondary = animateThemeColor(rawColors.secondary),
-        tertiary = animateThemeColor(rawColors.tertiary),
-        tertiaryFixed = animateThemeColor(rawColors.tertiaryFixed),
-        outline = animateThemeColor(rawColors.outline),
-        outlineVariant = animateThemeColor(rawColors.outlineVariant),
-        inverseSurface = animateThemeColor(rawColors.inverseSurface),
-        error = animateThemeColor(rawColors.error),
-        lagoonBright = animateThemeColor(rawColors.lagoonBright),
-        hotFlame = animateThemeColor(rawColors.hotFlame),
-        hotBadgeBg = animateThemeColor(rawColors.hotBadgeBg),
-        onHotBadge = animateThemeColor(rawColors.onHotBadge),
-        heroGradientStart = animateThemeColor(rawColors.heroGradientStart),
-        heroGradientEnd = animateThemeColor(rawColors.heroGradientEnd),
-        heroInk = animateThemeColor(rawColors.heroInk),
-        heroMuted = animateThemeColor(rawColors.heroMuted),
-        heroBtnBg = animateThemeColor(rawColors.heroBtnBg),
-        heroBtnFg = animateThemeColor(rawColors.heroBtnFg)
-    )
-
-    val shabekiType = ShabekiTypography()
-    val materialScheme = if (isDark) {
-        darkColorScheme(
-            primary = animatedColors.primary,
-            onPrimary = animatedColors.onPrimary,
-            primaryContainer = animatedColors.primaryContainer,
-            onPrimaryContainer = animatedColors.onPrimaryContainer,
-            secondary = animatedColors.secondary,
-            tertiary = animatedColors.tertiary,
-            background = animatedColors.surface,
-            onBackground = animatedColors.onSurface,
-            surface = animatedColors.surface,
-            onSurface = animatedColors.onSurface,
-            surfaceVariant = animatedColors.surfaceContainerHigh,
-            onSurfaceVariant = animatedColors.onSurfaceVariant,
-            outline = animatedColors.outline,
-            outlineVariant = animatedColors.outlineVariant
-        )
-    } else {
-        lightColorScheme(
-            primary = animatedColors.primary,
-            onPrimary = animatedColors.onPrimary,
-            primaryContainer = animatedColors.primaryContainer,
-            onPrimaryContainer = animatedColors.onPrimaryContainer,
-            secondary = animatedColors.secondary,
-            tertiary = animatedColors.tertiary,
-            background = animatedColors.surface,
-            onBackground = animatedColors.onSurface,
-            surface = animatedColors.surface,
-            onSurface = animatedColors.onSurface,
-            surfaceVariant = animatedColors.surfaceContainerHigh,
-            onSurfaceVariant = animatedColors.onSurfaceVariant,
-            outline = animatedColors.outline,
-            outlineVariant = animatedColors.outlineVariant
-        )
+    val materialScheme = remember(resolvedColors) {
+        if (resolvedColors.isDark) {
+            darkColorScheme(
+                primary = resolvedColors.primary,
+                onPrimary = resolvedColors.onPrimary,
+                primaryContainer = resolvedColors.primaryContainer,
+                onPrimaryContainer = resolvedColors.onPrimaryContainer,
+                secondary = resolvedColors.secondary,
+                tertiary = resolvedColors.tertiary,
+                background = resolvedColors.surface,
+                onBackground = resolvedColors.onSurface,
+                surface = resolvedColors.surface,
+                onSurface = resolvedColors.onSurface,
+                surfaceVariant = resolvedColors.surfaceContainerHigh,
+                onSurfaceVariant = resolvedColors.onSurfaceVariant,
+                outline = resolvedColors.outline,
+                outlineVariant = resolvedColors.outlineVariant
+            )
+        } else {
+            lightColorScheme(
+                primary = resolvedColors.primary,
+                onPrimary = resolvedColors.onPrimary,
+                primaryContainer = resolvedColors.primaryContainer,
+                onPrimaryContainer = resolvedColors.onPrimaryContainer,
+                secondary = resolvedColors.secondary,
+                tertiary = resolvedColors.tertiary,
+                background = resolvedColors.surface,
+                onBackground = resolvedColors.onSurface,
+                surface = resolvedColors.surface,
+                onSurface = resolvedColors.onSurface,
+                surfaceVariant = resolvedColors.surfaceContainerHigh,
+                onSurfaceVariant = resolvedColors.onSurfaceVariant,
+                outline = resolvedColors.outline,
+                outlineVariant = resolvedColors.outlineVariant
+            )
+        }
     }
-
-    val materialTypography = Typography(
-        headlineMedium = shabekiType.trackHeadline,
-        titleLarge = shabekiType.editorialSubhead,
-        bodyMedium = shabekiType.body,
-        labelSmall = shabekiType.uiMicro
-    )
 
     CompositionLocalProvider(
-        LocalShabekiColors provides animatedColors,
-        LocalShabekiTypography provides shabekiType
+        LocalShabekiColors provides resolvedColors,
+        LocalShabekiTypography provides DefaultShabekiTypography
     ) {
         MaterialTheme(
             colorScheme = materialScheme,
             shapes = ShabekiShapes,
-            typography = materialTypography,
+            typography = DefaultMaterialTypography,
             content = content
         )
     }

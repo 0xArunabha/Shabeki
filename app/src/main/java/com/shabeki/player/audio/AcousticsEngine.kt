@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
 import android.os.Build
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -22,6 +23,10 @@ import com.shabeki.player.data.model.ReplayGainMode
 import com.shabeki.player.data.model.Stage3DConfig
 import com.shabeki.player.data.model.Stage3DPreset
 import com.shabeki.player.data.model.Stage3DWallMaterial
+import com.shabeki.player.data.model.Surround3DConfig
+import com.shabeki.player.data.model.Surround3DLive
+import com.shabeki.player.data.model.Surround3DOutputMode
+import com.shabeki.player.data.model.Surround3DPreset
 import com.shabeki.player.data.model.TapeWarmthConfig
 import com.shabeki.player.data.model.VoiceClarityConfig
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -61,6 +66,7 @@ class AcousticsEngine(private val context: Context) {
     @Volatile
     private var lastConnectedOutputDeviceType: String? = null
     private var lastAppliedStage3DConfig: Stage3DConfig? = null
+    private var lastAppliedSurround3D: Pair<Surround3DConfig, Surround3DOutputMode>? = null
 
     @Volatile
     private var gearProfiles: List<AudioGearProfile> = emptyList()
@@ -74,6 +80,7 @@ class AcousticsEngine(private val context: Context) {
     val vintageWarmthProcessor = VintageWarmthAudioProcessor()
     val crossfeedProcessor = CrossfeedAudioProcessor()
     val stage3DProcessor = Stage3DAudioProcessor()
+    val surround3DProcessor = Surround3DAudioProcessor()
     val eightDRotationProcessor = EightDRotationAudioProcessor()
     val vinylCrackleProcessor = VinylCrackleAudioProcessor()
     val lookaheadLimiterProcessor = LookaheadLimiterAudioProcessor()
@@ -112,6 +119,7 @@ class AcousticsEngine(private val context: Context) {
         vintageWarmthProcessor,
         crossfeedProcessor,
         stage3DProcessor,
+        surround3DProcessor,
         eightDRotationProcessor,
         vinylCrackleProcessor,
         lookaheadLimiterProcessor
@@ -127,7 +135,7 @@ class AcousticsEngine(private val context: Context) {
 
     fun applyGearProfile(profile: AudioGearProfile) {
         _state.update { current ->
-            val applied = profile.applyToState(current)
+            val applied = enforceSpatialExclusivity(profile.applyToState(current))
             applied.copy(
                 mixerBehaviorLabel = computeDefaultMixerLabel(applied)
             )
@@ -141,7 +149,7 @@ class AcousticsEngine(private val context: Context) {
 
     fun applyBackupSnapshot(snapshot: AcousticsBackupSnapshot) {
         _state.update { current ->
-            val applied = snapshot.applyToState(current)
+            val applied = enforceSpatialExclusivity(snapshot.applyToState(current))
             applied.copy(
                 mixerBehaviorLabel = computeDefaultMixerLabel(applied)
             )
@@ -236,6 +244,9 @@ class AcousticsEngine(private val context: Context) {
 
         val prevType = lastConnectedOutputDeviceType
         lastConnectedOutputDeviceType = pickedType
+        if (prevType != pickedType) {
+            Log.i(SURROUND_LOG_TAG, "output changed $prevType -> $pickedType ($pickedName)")
+        }
 
         _state.update {
             it.copy(
@@ -253,7 +264,7 @@ class AcousticsEngine(private val context: Context) {
             findMatchingAutoGearProfile(pickedType)?.let { matchedProfile ->
                 if (matchedProfile.id != _state.value.activeGearProfileId) {
                     _state.update { cur ->
-                        val next = matchedProfile.applyToState(cur)
+                        val next = enforceSpatialExclusivity(matchedProfile.applyToState(cur))
                         next.copy(
                             mixerBehaviorLabel = if (bitPerfectActive) cur.mixerBehaviorLabel else computeDefaultMixerLabel(next)
                         )
@@ -270,6 +281,7 @@ class AcousticsEngine(private val context: Context) {
         recomputeReplayGain()
         syncVoiceClarity()
         syncVinylCrackleProcessor()
+        syncSurround3DProcessor(force = false)
     }
 
     fun shouldPreferIntegerOutputForBitPerfect(sampleRateHz: Int): Boolean {
@@ -389,9 +401,15 @@ class AcousticsEngine(private val context: Context) {
             strength = config.strength.coerceIn(0f, 1f),
             cutoffHz = config.cutoffHz.coerceIn(350f, 1500f)
         )
-        _state.update { it.copy(crossfeed = clean) }
+        _state.update {
+            it.copy(
+                crossfeed = clean,
+                surround3D = surroundAfterOtherSpatialChange(it, turningOn = clean.enabled && !it.crossfeed.enabled)
+            )
+        }
         crossfeedProcessor.applyConfig(clean)
         crossfeedProcessor.bitPerfectBypass = _state.value.usbBitPerfectActive
+        syncSurround3DProcessor(force = false)
     }
 
     fun setVoiceClarity(config: VoiceClarityConfig) {
@@ -411,10 +429,12 @@ class AcousticsEngine(private val context: Context) {
         _state.update {
             it.copy(
                 stage3D = clean,
-                stage3DTelemetryBands = if (clean.isActive) it.stage3DTelemetryBands else ZERO_TELEMETRY_BANDS
+                stage3DTelemetryBands = if (clean.isActive) it.stage3DTelemetryBands else ZERO_TELEMETRY_BANDS,
+                surround3D = surroundAfterOtherSpatialChange(it, turningOn = clean.isActive && !it.stage3D.isActive)
             )
         }
         syncStage3DProcessor(force = true)
+        syncSurround3DProcessor(force = false)
     }
 
     fun selectStage3DPreset(preset: Stage3DPreset) {
@@ -477,10 +497,64 @@ class AcousticsEngine(private val context: Context) {
             rateHz = config.rateHz.coerceIn(0.03f, 2.0f),
             depth = config.depth.coerceIn(0f, 1f)
         )
-        _state.update { it.copy(eightD = clean) }
+        _state.update {
+            it.copy(
+                eightD = clean,
+                surround3D = surroundAfterOtherSpatialChange(it, turningOn = clean.enabled && !it.eightD.enabled)
+            )
+        }
         eightDRotationProcessor.applyConfig(clean)
         eightDRotationProcessor.bitPerfectBypass = _state.value.usbBitPerfectActive
+        syncSurround3DProcessor(force = false)
     }
+
+    /**
+     * Sets 3D Surround. Turning it on switches off 3D soundstage, crossfeed and 8D in the same
+     * update, because stacking binaural renders doubles ITDs and comb filtering, and crossfeed
+     * would undo the speaker crosstalk canceller. Returns the names of the effects it switched off.
+     */
+    fun setSurround3D(config: Surround3DConfig): List<String> {
+        val clean = config.sanitized()
+        var turnedOff: List<String> = emptyList()
+        _state.update { current ->
+            val turningOn = clean.isActive && !current.surround3D.isActive
+            val off = mutableListOf<String>()
+            var next = current.copy(surround3D = clean)
+            if (turningOn) {
+                if (next.stage3D.enabled) {
+                    if (next.stage3D.isActive) off += "3D soundstage"
+                    next = next.copy(
+                        stage3D = next.stage3D.copy(enabled = false),
+                        stage3DTelemetryBands = ZERO_TELEMETRY_BANDS
+                    )
+                }
+                if (next.crossfeed.enabled) {
+                    off += "crossfeed"
+                    next = next.copy(crossfeed = next.crossfeed.copy(enabled = false))
+                }
+                if (next.eightD.enabled) {
+                    off += "8D"
+                    next = next.copy(eightD = next.eightD.copy(enabled = false))
+                }
+            }
+            turnedOff = off
+            next
+        }
+        if (turnedOff.isNotEmpty()) {
+            val st = _state.value
+            crossfeedProcessor.applyConfig(st.crossfeed)
+            syncStage3DProcessor(force = false)
+            eightDRotationProcessor.applyConfig(st.eightD)
+        }
+        syncSurround3DProcessor(force = false)
+        return turnedOff
+    }
+
+    fun selectSurround3DPreset(preset: Surround3DPreset): List<String> =
+        setSurround3D(_state.value.surround3D.withPreset(preset))
+
+    fun setSurround3DEnabled(enabled: Boolean): List<String> =
+        setSurround3D(_state.value.surround3D.copy(enabled = enabled))
 
     fun importAutoEqText(rawText: String, fileName: String? = null): Result<ParametricEqConfig> {
         val cleanText = rawText.trim()
@@ -631,16 +705,37 @@ class AcousticsEngine(private val context: Context) {
         } else {
             ZERO_TELEMETRY_BANDS
         }
+        val live = surround3DLiveFor(st, isPlaying)
         val grChanged = abs(gr - st.limiterGrDb) >= 0.02f || (gr == 0f && st.limiterGrDb != 0f)
         val bandsChanged = bands != st.stage3DTelemetryBands
-        if (grChanged || bandsChanged) {
+        val liveChanged = live != st.surround3DLive
+        if (liveChanged) {
+            Log.i(
+                SURROUND_LOG_TAG,
+                "live=$live rate=${surround3DProcessor.liveRateHz} output=${st.outputDeviceType} " +
+                    "mode=${st.surround3DResolvedMode}"
+            )
+        }
+        if (grChanged || bandsChanged || liveChanged) {
             _state.update {
                 it.copy(
                     limiterGrDb = gr,
-                    stage3DTelemetryBands = bands
+                    stage3DTelemetryBands = bands,
+                    surround3DLive = live
                 )
             }
         }
+    }
+
+    private fun surround3DLiveFor(st: AcousticsState, isPlaying: Boolean): Surround3DLive = when {
+        !st.surround3D.isActive || st.usbBitPerfectActive -> Surround3DLive.OFF
+        !isPlaying -> Surround3DLive.WAITING
+        surround3DProcessor.restReason == Surround3DAudioProcessor.REST_MONO_SOURCE -> Surround3DLive.MONO_TRACK
+        surround3DProcessor.restReason == Surround3DAudioProcessor.REST_MULTICHANNEL_SOURCE ->
+            Surround3DLive.MULTICHANNEL_TRACK
+        surround3DProcessor.restReason == Surround3DAudioProcessor.REST_UNSUPPORTED_RATE -> Surround3DLive.ODD_RATE
+        surround3DProcessor.processedRecently() -> Surround3DLive.PROCESSING
+        else -> Surround3DLive.NO_AUDIO
     }
 
     fun releaseEffects() {
@@ -666,6 +761,7 @@ class AcousticsEngine(private val context: Context) {
         syncStage3DProcessor(force = forceStageUpdate)
         syncWarmthProcessor()
         eightDRotationProcessor.applyConfig(st.eightD)
+        syncSurround3DProcessor(force = forceStageUpdate)
         syncVinylCrackleProcessor()
         syncLoudnessBoost()
     }
@@ -678,6 +774,7 @@ class AcousticsEngine(private val context: Context) {
         vintageWarmthProcessor.bitPerfectBypass = bypass
         crossfeedProcessor.bitPerfectBypass = bypass
         stage3DProcessor.bitPerfectBypass = bypass
+        surround3DProcessor.bitPerfectBypass = bypass
         eightDRotationProcessor.bitPerfectBypass = bypass
         vinylCrackleProcessor.bitPerfectBypass = bypass
         lookaheadLimiterProcessor.bitPerfectBypass = bypass
@@ -702,6 +799,31 @@ class AcousticsEngine(private val context: Context) {
             lastAppliedStage3DConfig = st.stage3D
         }
         stage3DProcessor.bitPerfectBypass = st.usbBitPerfectActive
+    }
+
+    /**
+     * Resolves Auto against the current output device and hands the config to the processor.
+     * Mode switches (for example plugging in headphones) dip through dry inside the processor.
+     */
+    private fun syncSurround3DProcessor(force: Boolean) {
+        val st = _state.value
+        val resolved = resolveSurround3DMode(st.surround3D.outputMode, st.outputDeviceType)
+        if (st.surround3DResolvedMode != resolved) {
+            _state.update { it.copy(surround3DResolvedMode = resolved) }
+        }
+        val key = st.surround3D to resolved
+        if (force || lastAppliedSurround3D != key) {
+            surround3DProcessor.applyConfig(st.surround3D, resolved)
+            lastAppliedSurround3D = key
+            Log.i(
+                SURROUND_LOG_TAG,
+                "apply enabled=${st.surround3D.enabled} active=${st.surround3D.isActive} " +
+                    "preset=${st.surround3D.preset} mode=${st.surround3D.outputMode}->$resolved " +
+                    "output=${st.outputDeviceType} intensity=${st.surround3D.intensity} " +
+                    "bitPerfect=${st.usbBitPerfectActive}"
+            )
+        }
+        surround3DProcessor.bitPerfectBypass = st.usbBitPerfectActive
     }
 
     private fun syncWarmthProcessor() {
@@ -749,6 +871,24 @@ class AcousticsEngine(private val context: Context) {
         roomSize = config.roomSize.coerceIn(0.1f, 2.0f),
         roomAmount = config.roomAmount.coerceIn(0f, 1f)
     )
+
+    /** Another spatial effect turning on switches 3D Surround off. */
+    private fun surroundAfterOtherSpatialChange(current: AcousticsState, turningOn: Boolean): Surround3DConfig =
+        if (turningOn && current.surround3D.isActive) current.surround3D.copy(enabled = false) else current.surround3D
+
+    /**
+     * Restore paths (gear profiles, backups, auto-applied profiles): when Surround is active the
+     * other spatial effects are switched off, silently and deterministically. Setups without
+     * Surround are left exactly as they were.
+     */
+    private fun enforceSpatialExclusivity(st: AcousticsState): AcousticsState {
+        if (!st.surround3D.isActive) return st
+        return st.copy(
+            stage3D = if (st.stage3D.enabled) st.stage3D.copy(enabled = false) else st.stage3D,
+            crossfeed = if (st.crossfeed.enabled) st.crossfeed.copy(enabled = false) else st.crossfeed,
+            eightD = if (st.eightD.enabled) st.eightD.copy(enabled = false) else st.eightD
+        )
+    }
 
     private fun computeDefaultMixerLabel(st: AcousticsState): String =
         if (st.eqEnabled) "32-bit DSP, EQ on" else "32-bit DSP, EQ off"
@@ -809,3 +949,13 @@ class AcousticsEngine(private val context: Context) {
         private val ZERO_TELEMETRY_BANDS = List(Stage3DAudioProcessor.TELEMETRY_BAND_COUNT) { 0f }
     }
 }
+
+/** Auto picks Speakers for the built-in speaker and Headphones for everything else. */
+private const val SURROUND_LOG_TAG = "Surround3D"
+
+internal fun resolveSurround3DMode(mode: Surround3DOutputMode, outputDeviceType: String): Surround3DOutputMode =
+    when (mode) {
+        Surround3DOutputMode.AUTO ->
+            if (outputDeviceType == "INTERNAL") Surround3DOutputMode.SPEAKERS else Surround3DOutputMode.HEADPHONES
+        else -> mode
+    }

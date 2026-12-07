@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -68,6 +69,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -76,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -118,6 +121,11 @@ import com.shabeki.player.ui.components.LinerNotesSheet
 import com.shabeki.player.ui.components.ListenerPassEditorSheet
 import com.shabeki.player.ui.components.ManageImportsSheet
 import com.shabeki.player.ui.components.MiniPlatterStrip
+import com.shabeki.player.ui.components.NowPlayingHeroOverlay
+import com.shabeki.player.ui.components.NowPlayingSheetHost
+import com.shabeki.player.ui.components.nowPlayingSheetContainer
+import com.shabeki.player.ui.components.nowPlayingShell
+import com.shabeki.player.ui.components.rememberNowPlayingSheetState
 import com.shabeki.player.ui.components.PlaylistImportSheet
 import com.shabeki.player.ui.components.ShabekiMasthead
 import com.shabeki.player.ui.components.TasteEditorModalSheet
@@ -481,12 +489,22 @@ fun ShabekiApp(
             else -> colors.isDark
         }
         if (!view.isInEditMode) {
-            SideEffect {
-                val window = (view.context as? Activity)?.window ?: return@SideEffect
+            LaunchedEffect(effectiveDarkChrome, colors.surface) {
+                val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+                window.setBackgroundDrawable(ColorDrawable(colors.surface.toArgb()))
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !effectiveDarkChrome
                 controller.isAppearanceLightNavigationBars = !effectiveDarkChrome
             }
+        }
+
+        if (!uiState.isStartupStateReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.surface)
+            )
+            return@ShabekiTheme
         }
 
         BackHandler(
@@ -549,20 +567,30 @@ fun ShabekiApp(
             viewModel.closeAudiobookDeck()
         }
 
+        // Every full-screen layer except Now Playing, which drives the room's depth itself
+        // from its own drag progress so the two always move together.
+        val hasOtherFullScreenOverlay = uiState.isSettingsOpen ||
+            uiState.isLyricsStageOpen ||
+            uiState.activeReadingBook != null ||
+            uiState.isAudiobookDeckExpanded ||
+            uiState.selectedBookForDetail != null ||
+            uiState.showWelcomeOnboarding
+        val nowPlayingSheet = rememberNowPlayingSheetState(
+            expanded = uiState.isPlatterExpanded,
+            heroSuppressed = hasOtherFullScreenOverlay,
+            onOpen = viewModel::openPlatter,
+            onClose = viewModel::closePlatter
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.surface)
+                .nowPlayingSheetContainer(nowPlayingSheet)
         ) {
-            val hasFullScreenOverlay = uiState.isSettingsOpen ||
-                uiState.isPlatterExpanded ||
-                uiState.isLyricsStageOpen ||
-                uiState.activeReadingBook != null ||
-                uiState.isAudiobookDeckExpanded ||
-                uiState.selectedBookForDetail != null ||
-                uiState.showWelcomeOnboarding
+            val hasFullScreenOverlay = hasOtherFullScreenOverlay || uiState.isPlatterExpanded
             val shellScale by animateFloatAsState(
-                targetValue = if (hasFullScreenOverlay) 0.945f else 1f,
+                targetValue = if (hasOtherFullScreenOverlay) 0.945f else 1f,
                 animationSpec = spring(
                     dampingRatio = 0.88f,
                     stiffness = 380f
@@ -570,7 +598,7 @@ fun ShabekiApp(
                 label = "shellOverlayDepthScale"
             )
             val shellAlpha by animateFloatAsState(
-                targetValue = if (hasFullScreenOverlay) 0.78f else 1f,
+                targetValue = if (hasOtherFullScreenOverlay) 0.78f else 1f,
                 animationSpec = tween(220),
                 label = "shellOverlayDepthAlpha"
             )
@@ -591,10 +619,12 @@ fun ShabekiApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = shellScale
-                        scaleY = shellScale
-                        alpha = shellAlpha
+                        val scale = minOf(shellScale, nowPlayingSheet.shellScale())
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = minOf(shellAlpha, nowPlayingSheet.shellAlpha())
                     }
+                    .nowPlayingShell(nowPlayingSheet)
                     .then(if (hasFullScreenOverlay) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
                 ShabekiMasthead(
@@ -972,7 +1002,12 @@ fun ShabekiApp(
                         onOpenPlatter = viewModel::openActiveDeck,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipPrevious = viewModel::skipPrevious,
-                        onSkipNext = viewModel::skipNext
+                        onSkipNext = viewModel::skipNext,
+                        // Audiobooks open their own deck, so only music drags Now Playing up.
+                        nowPlayingSheet = nowPlayingSheet.takeIf {
+                            playback.currentTrack?.sourceType != SourceType.AUDIOBOOK ||
+                                uiState.activeAudiobook == null
+                        }
                     )
                 }
 
@@ -1261,6 +1296,7 @@ fun ShabekiApp(
                     onSetMonoBass = viewModel::setMonoBass,
                     onSetTapeWarmth = viewModel::setTapeWarmth,
                     onSetEightD = viewModel::setEightD,
+                    onSetSurround3D = viewModel::setSurround3D,
                     onSetLoudnessBoostDb = viewModel::setLoudnessBoostDb,
                     liveLyricsPillEnabled = uiState.liveLyricsPillEnabled,
                     floatingLyricsEnabled = uiState.floatingLyricsEnabled,
@@ -1271,24 +1307,16 @@ fun ShabekiApp(
                 )
             }
 
-            // Full-screen Expandable Turntable Platter Sheet (only collects positionMs when open!)
+            // Now Playing sheet. It rises out of the mini player and follows the finger both
+            // ways; it is only composed (and only collects position ticks) while visible.
             val reduceMotion = rememberReduceMotion()
-            AnimatedVisibility(
-                visible = uiState.isPlatterExpanded,
-                enter = if (reduceMotion) {
-                    fadeIn(tween(150))
-                } else {
-                    slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 3 } +
-                        scaleIn(initialScale = 0.94f, animationSpec = tween(320, easing = FastOutSlowInEasing)) +
-                        fadeIn(tween(260))
-                },
-                exit = if (reduceMotion) {
-                    fadeOut(tween(120))
-                } else {
-                    slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it / 3 } +
-                        scaleOut(targetScale = 0.94f, animationSpec = tween(260)) +
-                        fadeOut(tween(200))
-                }
+            val isPlatterExpanded = uiState.isPlatterExpanded
+            val isNowPlayingVisible by remember(isPlatterExpanded) {
+                derivedStateOf { isPlatterExpanded || nowPlayingSheet.progress > 0f }
+            }
+            if (isNowPlayingVisible) NowPlayingSheetHost(
+                state = nowPlayingSheet,
+                nestedScrollEnabled = uiState.deckMode != PlatterDeckMode.LYRICS
             ) {
                 val activeTrack = playback.currentTrack
                 val activeCacheKey = activeTrack?.offlineCacheKey
@@ -1345,9 +1373,18 @@ fun ShabekiApp(
                     romanizationEnabled = uiState.lyricsRomanizationEnabled,
                     smoothMotion = !reduceMotion && uiState.lyricsMotionStyle == LyricsMotionStyle.SMOOTH,
                     onToggleRomanization = viewModel::setLyricsRomanizationEnabled,
-                    onRefreshLyrics = viewModel::refreshActiveLyrics
+                    onRefreshLyrics = viewModel::refreshActiveLyrics,
+                    surround3DActive = acoustics.surround3D.isActive && !acoustics.usbBitPerfectActive,
+                    onToggleSurround3D = viewModel::toggleSurround3D
                 )
             }
+
+            // The cover that flies between the mini player and the Now Playing deck.
+            NowPlayingHeroOverlay(
+                state = nowPlayingSheet,
+                track = playback.currentTrack,
+                resolveCoverResId = viewModel::resolveCoverResId
+            )
 
             // Fullscreen Karaoke Lyrics Stage (above Now Playing)
             AnimatedVisibility(

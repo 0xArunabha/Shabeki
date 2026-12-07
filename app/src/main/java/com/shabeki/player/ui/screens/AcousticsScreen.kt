@@ -84,6 +84,7 @@ import com.shabeki.player.data.model.AcousticsState
 import com.shabeki.player.data.model.AudioGearProfile
 import com.shabeki.player.data.model.CrossfeedConfig
 import com.shabeki.player.data.model.EightDRotationConfig
+import com.shabeki.player.data.model.Surround3DConfig
 import com.shabeki.player.data.model.MonoBassConfig
 import com.shabeki.player.data.model.ReplayGainMode
 import com.shabeki.player.data.model.Stage3DPreset
@@ -161,6 +162,7 @@ fun AcousticsScreen(
     onSetMonoBass: (MonoBassConfig) -> Unit = {},
     onSetTapeWarmth: (TapeWarmthConfig) -> Unit = {},
     onSetEightD: (EightDRotationConfig) -> Unit = {},
+    onSetSurround3D: (Surround3DConfig) -> Unit = {},
     onSetLoudnessBoostDb: (Float) -> Unit = {}
 ) {
     val colors = LocalShabekiColors.current
@@ -197,6 +199,7 @@ fun AcousticsScreen(
             isVoiceClarityAutoActive = isVoiceClarityAutoActive,
             showDirectUsb = usbConnected,
             onSelectFlat = {
+                if (acoustics.surround3D.enabled) onSetSurround3D(acoustics.surround3D.copy(enabled = false))
                 onToggleEq(false)
                 onApplyPreset("Flat")
                 onSetCrossfeed(acoustics.crossfeed.copy(enabled = false))
@@ -212,11 +215,13 @@ fun AcousticsScreen(
             onSelectHeadphones = {
                 onToggleEq(true)
                 onApplyPreset("Warm tube")
-                onSetCrossfeed(acoustics.crossfeed.copy(enabled = true))
+                // Surround already covers headphones; crossfeed would switch it off.
+                if (!acoustics.surround3D.isActive) onSetCrossfeed(acoustics.crossfeed.copy(enabled = true))
                 onSetVoiceClarity(acoustics.voiceClarity.copy(enabled = false))
                 onSetEightD(acoustics.eightD.copy(enabled = false))
             },
             onSelectVoice = {
+                if (acoustics.surround3D.enabled) onSetSurround3D(acoustics.surround3D.copy(enabled = false))
                 onToggleEq(true)
                 onApplyPreset("Flat")
                 onSetVoiceClarity(acoustics.voiceClarity.copy(enabled = true))
@@ -225,6 +230,15 @@ fun AcousticsScreen(
                 onSetEightD(acoustics.eightD.copy(enabled = false))
             },
             onToggleUsbBitPerfect = onToggleUsbBitPerfect
+        )
+
+        Surround3DCard(
+            config = acoustics.surround3D,
+            resolvedMode = acoustics.surround3DResolvedMode,
+            bitPerfectBypassed = bitPerfectBypass,
+            builtInSpeakerOutput = acoustics.outputDeviceType == "INTERNAL",
+            live = acoustics.surround3DLive,
+            onSetSurround3D = onSetSurround3D
         )
 
         SoundAdvancedToggleRow(
@@ -2152,8 +2166,10 @@ private fun SoundSimpleCard(
     val typo = LocalShabekiTypography.current
     val activePreset = when {
         acoustics.voiceClarity.enabled -> SimpleSoundPreset.VOICE
-        acoustics.crossfeed.enabled || acoustics.stage3D.enabled -> SimpleSoundPreset.HEADPHONES
+        acoustics.crossfeed.enabled || acoustics.stage3D.enabled || acoustics.surround3D.isActive ->
+            SimpleSoundPreset.HEADPHONES
         !acoustics.eqEnabled &&
+            !acoustics.surround3D.isActive &&
             !acoustics.stage3D.enabled &&
             !acoustics.tapeWarmth.enabled &&
             !acoustics.monoBass.enabled &&
@@ -2164,6 +2180,7 @@ private fun SoundSimpleCard(
     val statusText = when {
         bitPerfectBypass -> "Direct USB is on. Sound effects are off."
         acoustics.voiceClarity.enabled || isVoiceClarityAutoActive -> "Voice preset is active for clear speech."
+        acoustics.surround3D.isActive -> "3D surround is on."
         acoustics.crossfeed.enabled || acoustics.stage3D.enabled -> "Headphones preset is active."
         acoustics.eqEnabled ||
             acoustics.tapeWarmth.enabled ||

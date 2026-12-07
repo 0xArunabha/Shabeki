@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.shabeki.player.ShabekiApplication
 import com.shabeki.player.audio.ReadAloudState
+import com.shabeki.player.audio.ShabekiPlaybackService
 import com.shabeki.player.data.db.BookBookmarkEntity
 import com.shabeki.player.data.db.BookHighlightEntity
 import com.shabeki.player.data.model.AcousticsState
@@ -26,6 +27,8 @@ import com.shabeki.player.data.model.DailyReadingStat
 import com.shabeki.player.data.model.DostoyCatalogFilter
 import com.shabeki.player.data.model.DostoyDestination
 import com.shabeki.player.data.model.EightDRotationConfig
+import com.shabeki.player.data.model.Surround3DConfig
+import com.shabeki.player.data.model.Surround3DPreset
 import com.shabeki.player.data.model.LastSessionMode
 import com.shabeki.player.data.model.LibraryLayoutMode
 import com.shabeki.player.data.model.LibraryQuickHub
@@ -118,11 +121,10 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
     val sleepRemainingSec: StateFlow<Int?> = controller.sleepRemainingSec
     val readAloudState: StateFlow<ReadAloudState> = readAloudEngine.state
     val acoustics: StateFlow<AcousticsState> = acousticsEngine.state
-    val surfaceMode: StateFlow<SurfaceMode> = repository.surfaceModeFlow.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        SurfaceMode.DAYLIGHT_STONE
+    private val _surfaceMode = MutableStateFlow(
+        repository.peekCachedSurfaceMode() ?: SurfaceMode.DAYLIGHT_STONE
     )
+    val surfaceMode: StateFlow<SurfaceMode> = _surfaceMode.asStateFlow()
     val listeningLogs: StateFlow<List<ListeningLogEntry>> = repository.listeningLogsFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -267,16 +269,19 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         musicCoordinator = musicCoordinator
     )
 
-    private val migrationCoordinator = ShabekiPlaylistMigrationCoordinator(
-        scope = viewModelScope,
-        uiState = _uiState,
-        repository = repository,
-        migrationEngine = playlistMigrationEngine
-    )
+    private val migrationCoordinator by lazy {
+        ShabekiPlaylistMigrationCoordinator(
+            scope = viewModelScope,
+            uiState = _uiState,
+            repository = repository,
+            migrationEngine = playlistMigrationEngine
+        )
+    }
 
     init {
-        controller.connect()
-        acousticsEngine.refreshOutputDevice()
+        if (ShabekiPlaybackService.isServiceRunning) {
+            controller.connect()
+        }
 
         readAloudEngine.onPositionUpdated = { bookId, pos ->
             booksCoordinator.handleReadAloudPosition(bookId, pos)
@@ -288,39 +293,6 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                 isLoadingFeaturedHiRes = true,
                 streamCacheLimitMb = container.currentStreamCacheLimitMb
             )
-        }
-
-        viewModelScope.launch {
-            val usedBytes = container.currentStreamCacheUsedBytes()
-            val summary = CrashReporter.readLastCrashReportAsync(application)
-            _uiState.update {
-                it.copy(
-                    streamCacheUsedBytes = usedBytes,
-                    crashReportSummary = summary
-                )
-            }
-        }
-
-        viewModelScope.launch {
-            val featured = repository.archiveOrgProvider.loadFeaturedHiResPressings()
-            _uiState.update {
-                it.copy(
-                    featuredHiResTracks = featured,
-                    isLoadingFeaturedHiRes = false
-                )
-            }
-        }
-
-        viewModelScope.launch {
-            combine(
-                repository.savedYtmTracksFlow,
-                repository.savedHiResTracksFlow,
-                rescanTrigger
-            ) { savedYtm, savedHiRes, _ ->
-                savedYtm to savedHiRes
-            }.collect { (savedYtm, savedHiRes) ->
-                musicCoordinator.reloadCrates(savedYtm, savedHiRes)
-            }
         }
 
         viewModelScope.launch {
@@ -347,7 +319,6 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                             musicCoordinator.extendQueueWithAutoplayIfNeeded(snap.queue, idx)
                         }
                     } ?: musicCoordinator.onQueueCleared()
-                    _uiState.update { it.copy(streamCacheUsedBytes = container.currentStreamCacheUsedBytes()) }
                 }
         }
 
@@ -377,349 +348,6 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                 }
-        }
-
-        viewModelScope.launch {
-            repository.favoriteTrackIdsFlow.collect { ids ->
-                _uiState.update { it.copy(favoriteIds = ids) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.playlistsFlow.collect { pls ->
-                _uiState.update { it.copy(playlists = pls) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.libraryLayoutModeFlow.collect { mode ->
-                _uiState.update { it.copy(libraryLayoutMode = mode) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.importBatchesFlow.collect { batches ->
-                _uiState.update { it.copy(importBatches = batches) }
-            }
-        }
-
-        viewModelScope.launch {
-            ytmCacheManager.cachedVideoIdsFlow.collect { cached ->
-                _uiState.update { it.copy(cachedVideoIds = cached) }
-            }
-        }
-
-        viewModelScope.launch {
-            ytmCacheManager.downloadingIds.collect { active ->
-                _uiState.update { it.copy(downloadingVideoIds = active) }
-            }
-        }
-
-        viewModelScope.launch {
-            ytmCacheManager.cacheSummaryFlow.collect { summary ->
-                _uiState.update { it.copy(cacheSummary = summary) }
-            }
-        }
-
-        viewModelScope.launch {
-            ytmCacheManager.cachedTracksFlow.collect { tracks ->
-                _uiState.update { it.copy(cachedTracks = tracks) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.crossfadeSecondsFlow.collect { sec ->
-                controller.setCrossfadeSeconds(sec)
-                _uiState.update { it.copy(crossfadeSeconds = sec) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.lyricsMotionStyleFlow.collect { style ->
-                _uiState.update { it.copy(lyricsMotionStyle = style) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.lyricsFocusModeFlow.collect { focus ->
-                _uiState.update { it.copy(lyricsFocusMode = focus) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.lyricsRomanizationEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(lyricsRomanizationEnabled = enabled) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.liveLyricsPillEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(liveLyricsPillEnabled = enabled) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.floatingLyricsEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(floatingLyricsEnabled = enabled) }
-            }
-        }
-
-        viewModelScope.launch {
-            _uiState
-                .map { it.isPlatterExpanded && it.isLyricsStageOpen }
-                .distinctUntilChanged()
-                .collect { suppressed ->
-                    container.setFloatingLyricsSuppressed(suppressed)
-                }
-        }
-
-        viewModelScope.launch {
-            repository.usbBitPerfectFlow.distinctUntilChanged().collect { enabled ->
-                if (acousticsEngine.state.value.usbBitPerfectRequested != enabled) {
-                    acousticsEngine.setUsbBitPerfectEnabled(enabled)
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.listenerProfileFlow.collect { profile ->
-                _uiState.update { it.copy(listenerProfile = profile) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.audioGearProfilesFlow.collect { profiles ->
-                _uiState.update { it.copy(audioGearProfiles = profiles) }
-            }
-        }
-
-        viewModelScope.launch {
-            acousticsEngine.isVoiceClarityAutoActive.collect { autoActive ->
-                _uiState.update { it.copy(isVoiceClarityAutoActive = autoActive) }
-            }
-        }
-
-        viewModelScope.launch {
-            acousticsEngine.resolvedTrackSpecs.collect { spec ->
-                musicCoordinator.onTrackAudioSpecResolved(spec)
-            }
-        }
-
-        @OptIn(ExperimentalCoroutinesApi::class)
-        viewModelScope.launch {
-            combine(
-                _uiState.map { it.isSettingsOpen && it.settingsSection == SettingsSection.ACOUSTICS }
-                    .distinctUntilChanged(),
-                playback.map { it.isPlaying }.distinctUntilChanged()
-            ) { acousticsVisible, isPlaying -> acousticsVisible && isPlaying }
-                .distinctUntilChanged()
-                .flatMapLatest { active ->
-                    if (!active) {
-                        acousticsEngine.pollLiveTelemetry(false)
-                        flowOf(Unit)
-                    } else {
-                        kotlinx.coroutines.flow.flow {
-                            while (true) {
-                                acousticsEngine.pollLiveTelemetry(true)
-                                emit(Unit)
-                                delay(45L)
-                            }
-                        }
-                    }
-                }
-                .collect {}
-        }
-
-        viewModelScope.launch {
-            repository.streamCacheLimitMbFlow.collect { limitMb ->
-                _uiState.update { it.copy(streamCacheLimitMb = limitMb) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.opdsFeedsFlow.collect { feeds ->
-                _uiState.update { it.copy(opdsFeeds = feeds) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.navidromeConfigFlow.collect { cfg ->
-                _uiState.update { it.copy(navidromeConfig = cfg) }
-            }
-        }
-
-        viewModelScope.launch {
-            combine(
-                repository.vinylCrackleEnabledFlow,
-                repository.vinylCrackleVolumeFlow
-            ) { en, vol -> en to vol }.collect { (en, vol) ->
-                _uiState.update { it.copy(vinylCrackleEnabled = en, vinylCrackleVolume = vol) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.bookMusicPairingsFlow.collect { pairings ->
-                _uiState.update { it.copy(bookMusicPairings = pairings) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.scrobbleConfigFlow.collect { cfg ->
-                _uiState.update { it.copy(scrobbleConfig = cfg) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.pendingScrobblesFlow.collect { pending ->
-                _uiState.update { it.copy(pendingScrobbleCount = pending.size) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.wifiOnlyDownloadsFlow.collect { wifiOnly ->
-                _uiState.update { it.copy(wifiOnlyDownloads = wifiOnly) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.onboardingCompletedFlow.collect { completed ->
-                _uiState.update {
-                    it.copy(
-                        hasLoadedOnboardingState = true,
-                        showWelcomeOnboarding = !completed
-                    )
-                }
-            }
-        }
-
-        // Phase 4 Resume: restore last open book or last track + exact second on startup
-        viewModelScope.launch {
-            val onboarded = repository.onboardingCompletedFlow.first()
-            _uiState.update {
-                it.copy(
-                    hasLoadedOnboardingState = true,
-                    showWelcomeOnboarding = !onboarded
-                )
-            }
-            if (!onboarded) return@launch
-            delay(140L)
-            if (startupExternalIntentActive) return@launch
-            val lastMode = repository.lastSessionModeFlow.first()
-            val trackResume = repository.trackResumeStateFlow.first()
-            val lastBookId = repository.lastOpenBookIdFlow.first()
-            val allSaved = repository.savedBooksFlow.first()
-            val progressMap = repository.bookProgressFlow.first()
-            allSaved.firstOrNull { it.id == lastBookId }?.let { book ->
-                ShabekiWidgetProvider.updateBookState(application, book, progressMap[book.id])
-            }
-            when (SessionResumeEngine.chooseStartupTarget(lastMode, trackResume, lastBookId)) {
-                LastSessionMode.BOOK -> {
-                    val book = allSaved.firstOrNull { it.id == lastBookId }
-                    if (book != null) {
-                        _uiState.update { it.copy(activeRoom = ShabekiRoom.DOSTOY) }
-                        if (book.mediaType == BookMediaType.EBOOK) {
-                            booksCoordinator.openEbookInReader(book)
-                        } else {
-                            val prog = progressMap[book.id]
-                            booksCoordinator.listenToAudiobook(
-                                book = book,
-                                chapterIndex = prog?.chapterIndex ?: 0,
-                                positionMs = prog?.positionMs ?: 0L,
-                                openDeckAfter = true
-                            )
-                        }
-                    } else if (trackResume != null) {
-                        musicCoordinator.restoreSavedTrackSession(trackResume)
-                    }
-                }
-                LastSessionMode.TRACK -> {
-                    if (trackResume != null) {
-                        musicCoordinator.restoreSavedTrackSession(trackResume)
-                    }
-                }
-                LastSessionMode.NONE -> Unit
-            }
-        }
-
-        // Quietly check GitHub Releases on every cold launch even if onboarding or external intents bypass resume.
-        settingsCoordinator.markColdStartUpdateScheduled()
-        viewModelScope.launch {
-            delay(2_200L)
-            settingsCoordinator.maybeAutoCheckAppUpdate(fromColdStart = true)
-        }
-
-        // Load Dostoy featured audiobooks + ebooks concurrently
-        booksCoordinator.refreshFeaturedBooks()
-
-        // Warm cached Hot charts & observe taste + personal stats
-        discoveryCoordinator.initialize()
-
-        viewModelScope.launch {
-            repository.tastePreferencesFlow.collect { prefs ->
-                discoveryCoordinator.applyTastePreferences(prefs)
-            }
-        }
-
-        viewModelScope.launch {
-            repository.recentMusicSearchesFlow.collect { queries ->
-                _uiState.update { it.copy(recentMusicSearches = queries) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.recentBookSearchesFlow.collect { queries ->
-                _uiState.update { it.copy(recentBookSearches = queries) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.skipSignalsFlow.collect { signals ->
-                _uiState.update { it.copy(skipSignals = signals) }
-                discoveryCoordinator.updatePersonalHot()
-            }
-        }
-
-        viewModelScope.launch {
-            repository.notRecommendedIdsFlow.collect { blockedIds ->
-                _uiState.update { it.copy(notRecommendedIds = blockedIds) }
-                discoveryCoordinator.updatePersonalHot()
-            }
-        }
-
-        viewModelScope.launch {
-            repository.autoplayEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(autoplayEnabled = enabled) }
-            }
-        }
-
-        viewModelScope.launch {
-            _uiState.map { ShabekiSettingsCoordinator.isBusyInDeckOrReader(it) }
-                .distinctUntilChanged()
-                .collect { busy ->
-                    if (!busy) {
-                        settingsCoordinator.maybeRevealPendingUpdatePrompt()
-                    }
-                }
-        }
-
-        viewModelScope.launch {
-            combine(
-                listeningLogs,
-                savedBooks,
-                bookProgressMap,
-                _uiState.map { it.allTracks }.distinctUntilChanged(),
-                _uiState.map { it.favoriteIds }.distinctUntilChanged()
-            ) { _, _, _, _, _ -> Unit }
-                .collect {
-                    discoveryCoordinator.updatePersonalHot()
-                }
-        }
-
-        // Track offline book IDs from bookCacheManager
-        viewModelScope.launch {
-            savedBooks.collect { books ->
-                booksCoordinator.refreshOfflineBookSet(books)
-            }
         }
 
         // Persist audiobook progress, track resume state, and scrobble threshold periodically
@@ -770,18 +398,451 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                     val track = snap.currentTrack
                     if (track != null && !snap.isPlaying && track.sourceType != SourceType.AUDIOBOOK && !track.isLiveStream) {
                         val posMs = playbackPositionMs.value
-                        lastSavedResumeTrackId = track.id
-                        lastSavedResumeMs = posMs
-                        repository.saveTrackResumeState(
-                            TrackResumeState(
-                                currentTrack = track,
-                                queue = snap.queue.ifEmpty { listOf(track) },
-                                positionMs = posMs,
-                                updatedAtMs = System.currentTimeMillis()
+                        if (lastSavedResumeTrackId != track.id || kotlin.math.abs(posMs - lastSavedResumeMs) >= 1500L) {
+                            lastSavedResumeTrackId = track.id
+                            lastSavedResumeMs = posMs
+                            repository.saveTrackResumeState(
+                                TrackResumeState(
+                                    currentTrack = track,
+                                    queue = snap.queue.ifEmpty { listOf(track) },
+                                    positionMs = posMs,
+                                    updatedAtMs = System.currentTimeMillis()
+                                )
                             )
-                        )
+                        }
                     }
                 }
+        }
+
+        // Fast startup path: resolve surface theme + onboarding + saved track/book from a single cached snapshot
+        viewModelScope.launch {
+            val snap = container.awaitStartupSnapshot()
+            _surfaceMode.value = snap.surfaceMode
+            val cachedPalette = if (snap.onboardingCompleted && !startupExternalIntentActive &&
+                snap.lastSessionMode != LastSessionMode.BOOK
+            ) {
+                snap.cachedAlbumBackdrop
+            } else null
+            _uiState.update {
+                it.copy(
+                    hasLoadedOnboardingState = true,
+                    showWelcomeOnboarding = !snap.onboardingCompleted,
+                    albumSeedColor = cachedPalette?.seed ?: it.albumSeedColor,
+                    albumBackdropPalette = cachedPalette ?: it.albumBackdropPalette
+                )
+            }
+
+            var startedInBookRoom = false
+            if (snap.onboardingCompleted && !startupExternalIntentActive) {
+                val target = SessionResumeEngine.chooseStartupTarget(
+                    snap.lastSessionMode,
+                    snap.trackResumeState,
+                    snap.lastOpenBookId
+                )
+                when (target) {
+                    LastSessionMode.BOOK -> {
+                        val allSaved = repository.savedBooksFlow.first()
+                        val progressMap = repository.bookProgressFlow.first()
+                        val book = allSaved.firstOrNull { it.id == snap.lastOpenBookId }
+                        if (book != null) {
+                            startedInBookRoom = true
+                            ShabekiWidgetProvider.updateBookState(application, book, progressMap[book.id])
+                            _uiState.update { it.copy(activeRoom = ShabekiRoom.DOSTOY) }
+                            if (book.mediaType == BookMediaType.EBOOK) {
+                                booksCoordinator.openEbookInReader(book)
+                            } else {
+                                val prog = progressMap[book.id]
+                                booksCoordinator.listenToAudiobook(
+                                    book = book,
+                                    chapterIndex = prog?.chapterIndex ?: 0,
+                                    positionMs = prog?.positionMs ?: 0L,
+                                    openDeckAfter = true
+                                )
+                            }
+                        } else if (snap.trackResumeState != null) {
+                            lastSavedResumeTrackId = snap.trackResumeState.currentTrack.id
+                            lastSavedResumeMs = snap.trackResumeState.positionMs
+                            musicCoordinator.restoreSavedTrackSession(snap.trackResumeState)
+                        }
+                    }
+                    LastSessionMode.TRACK -> {
+                        val trackResume = snap.trackResumeState
+                        if (trackResume != null &&
+                            (!ShabekiPlaybackService.isServiceRunning || controller.snapshot.value.currentTrack == null)
+                        ) {
+                            lastSavedResumeTrackId = trackResume.currentTrack.id
+                            lastSavedResumeMs = trackResume.positionMs
+                            musicCoordinator.restoreSavedTrackSession(trackResume)
+                        }
+                        if (snap.lastOpenBookId != null) {
+                            launch {
+                                delay(1_400L)
+                                val allSaved = repository.savedBooksFlow.first()
+                                val progressMap = repository.bookProgressFlow.first()
+                                allSaved.firstOrNull { it.id == snap.lastOpenBookId }?.let { book ->
+                                    ShabekiWidgetProvider.updateBookState(application, book, progressMap[book.id])
+                                }
+                            }
+                        }
+                    }
+                    LastSessionMode.NONE -> Unit
+                }
+            }
+
+            musicCoordinator.finishStartupResumeCheck()
+            _uiState.update { it.copy(isStartupStateReady = true) }
+
+            startSecondaryObservers(startedInBookRoom = startedInBookRoom)
+        }
+
+        // Quietly check GitHub Releases on every cold launch even if onboarding or external intents bypass resume.
+        settingsCoordinator.markColdStartUpdateScheduled()
+        viewModelScope.launch {
+            delay(2_200L)
+            settingsCoordinator.maybeAutoCheckAppUpdate(fromColdStart = true)
+        }
+    }
+
+    private fun startSecondaryObservers(startedInBookRoom: Boolean) {
+        viewModelScope.launch {
+            repository.surfaceModeFlow.collect { mode ->
+                _surfaceMode.value = mode
+            }
+        }
+
+        viewModelScope.launch {
+            repository.onboardingCompletedFlow.collect { completed ->
+                _uiState.update {
+                    it.copy(
+                        hasLoadedOnboardingState = true,
+                        showWelcomeOnboarding = !completed
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            delay(40L)
+
+            discoveryCoordinator.initialize()
+
+            launch(Dispatchers.Default) {
+                delay(260L)
+                acousticsEngine.refreshOutputDevice()
+            }
+
+            launch {
+                delay(1_800L)
+                val usedBytes = container.currentStreamCacheUsedBytes()
+                val summary = CrashReporter.readLastCrashReportAsync(getApplication())
+                _uiState.update {
+                    it.copy(
+                        streamCacheUsedBytes = usedBytes,
+                        crashReportSummary = summary
+                    )
+                }
+            }
+
+            launch {
+                delay(650L)
+                val featured = repository.archiveOrgProvider.loadFeaturedHiResPressings()
+                _uiState.update {
+                    it.copy(
+                        featuredHiResTracks = featured,
+                        isLoadingFeaturedHiRes = false
+                    )
+                }
+            }
+
+            if (startedInBookRoom) {
+                booksCoordinator.refreshFeaturedBooks()
+            } else {
+                launch {
+                    delay(900L)
+                    booksCoordinator.refreshFeaturedBooks()
+                }
+            }
+
+            launch {
+                combine(
+                    repository.savedYtmTracksFlow,
+                    repository.savedHiResTracksFlow,
+                    rescanTrigger
+                ) { savedYtm, savedHiRes, _ ->
+                    savedYtm to savedHiRes
+                }.collect { (savedYtm, savedHiRes) ->
+                    musicCoordinator.reloadCrates(savedYtm, savedHiRes)
+                }
+            }
+
+            launch {
+                repository.favoriteTrackIdsFlow.collect { ids ->
+                    _uiState.update { it.copy(favoriteIds = ids) }
+                }
+            }
+
+            launch {
+                repository.playlistsFlow.collect { pls ->
+                    _uiState.update { it.copy(playlists = pls) }
+                }
+            }
+
+            launch {
+                repository.libraryLayoutModeFlow.collect { mode ->
+                    _uiState.update { it.copy(libraryLayoutMode = mode) }
+                }
+            }
+
+            launch {
+                repository.importBatchesFlow.collect { batches ->
+                    _uiState.update { it.copy(importBatches = batches) }
+                }
+            }
+
+            launch {
+                ytmCacheManager.cachedVideoIdsFlow.collect { cached ->
+                    _uiState.update { it.copy(cachedVideoIds = cached) }
+                }
+            }
+
+            launch {
+                ytmCacheManager.downloadingIds.collect { active ->
+                    _uiState.update { it.copy(downloadingVideoIds = active) }
+                }
+            }
+
+            launch {
+                ytmCacheManager.cacheSummaryFlow.collect { summary ->
+                    _uiState.update { it.copy(cacheSummary = summary) }
+                }
+            }
+
+            launch {
+                ytmCacheManager.cachedTracksFlow.collect { tracks ->
+                    _uiState.update { it.copy(cachedTracks = tracks) }
+                }
+            }
+
+            launch {
+                repository.crossfadeSecondsFlow.collect { sec ->
+                    controller.setCrossfadeSeconds(sec)
+                    _uiState.update { it.copy(crossfadeSeconds = sec) }
+                }
+            }
+
+            launch {
+                repository.lyricsMotionStyleFlow.collect { style ->
+                    _uiState.update { it.copy(lyricsMotionStyle = style) }
+                }
+            }
+
+            launch {
+                repository.lyricsFocusModeFlow.collect { focus ->
+                    _uiState.update { it.copy(lyricsFocusMode = focus) }
+                }
+            }
+
+            launch {
+                repository.lyricsRomanizationEnabledFlow.collect { enabled ->
+                    _uiState.update { it.copy(lyricsRomanizationEnabled = enabled) }
+                }
+            }
+
+            launch {
+                repository.liveLyricsPillEnabledFlow.collect { enabled ->
+                    _uiState.update { it.copy(liveLyricsPillEnabled = enabled) }
+                }
+            }
+
+            launch {
+                repository.floatingLyricsEnabledFlow.collect { enabled ->
+                    _uiState.update { it.copy(floatingLyricsEnabled = enabled) }
+                }
+            }
+
+            launch {
+                _uiState
+                    .map { it.isPlatterExpanded && it.isLyricsStageOpen }
+                    .distinctUntilChanged()
+                    .collect { suppressed ->
+                        container.setFloatingLyricsSuppressed(suppressed)
+                    }
+            }
+
+            launch {
+                repository.usbBitPerfectFlow.distinctUntilChanged().collect { enabled ->
+                    if (acousticsEngine.state.value.usbBitPerfectRequested != enabled) {
+                        acousticsEngine.setUsbBitPerfectEnabled(enabled)
+                    }
+                }
+            }
+
+            launch {
+                repository.listenerProfileFlow.collect { profile ->
+                    _uiState.update { it.copy(listenerProfile = profile) }
+                }
+            }
+
+            launch {
+                repository.audioGearProfilesFlow.collect { profiles ->
+                    _uiState.update { it.copy(audioGearProfiles = profiles) }
+                }
+            }
+
+            launch {
+                acousticsEngine.isVoiceClarityAutoActive.collect { autoActive ->
+                    _uiState.update { it.copy(isVoiceClarityAutoActive = autoActive) }
+                }
+            }
+
+            launch {
+                acousticsEngine.resolvedTrackSpecs.collect { spec ->
+                    musicCoordinator.onTrackAudioSpecResolved(spec)
+                }
+            }
+
+            @OptIn(ExperimentalCoroutinesApi::class)
+            launch {
+                combine(
+                    _uiState.map { it.isSettingsOpen && it.settingsSection == SettingsSection.ACOUSTICS }
+                        .distinctUntilChanged(),
+                    playback.map { it.isPlaying }.distinctUntilChanged()
+                ) { acousticsVisible, isPlaying -> acousticsVisible && isPlaying }
+                    .distinctUntilChanged()
+                    .flatMapLatest { active ->
+                        if (!active) {
+                            acousticsEngine.pollLiveTelemetry(false)
+                            flowOf(Unit)
+                        } else {
+                            kotlinx.coroutines.flow.flow {
+                                while (true) {
+                                    acousticsEngine.pollLiveTelemetry(true)
+                                    emit(Unit)
+                                    delay(45L)
+                                }
+                            }
+                        }
+                    }
+                    .collect {}
+            }
+
+            launch {
+                repository.streamCacheLimitMbFlow.collect { limitMb ->
+                    _uiState.update { it.copy(streamCacheLimitMb = limitMb) }
+                }
+            }
+
+            launch {
+                repository.opdsFeedsFlow.collect { feeds ->
+                    _uiState.update { it.copy(opdsFeeds = feeds) }
+                }
+            }
+
+            launch {
+                repository.navidromeConfigFlow.collect { cfg ->
+                    _uiState.update { it.copy(navidromeConfig = cfg) }
+                }
+            }
+
+            launch {
+                combine(
+                    repository.vinylCrackleEnabledFlow,
+                    repository.vinylCrackleVolumeFlow
+                ) { en, vol -> en to vol }.collect { (en, vol) ->
+                    _uiState.update { it.copy(vinylCrackleEnabled = en, vinylCrackleVolume = vol) }
+                }
+            }
+
+            launch {
+                repository.bookMusicPairingsFlow.collect { pairings ->
+                    _uiState.update { it.copy(bookMusicPairings = pairings) }
+                }
+            }
+
+            launch {
+                repository.scrobbleConfigFlow.collect { cfg ->
+                    _uiState.update { it.copy(scrobbleConfig = cfg) }
+                }
+            }
+
+            launch {
+                repository.pendingScrobblesFlow.collect { pending ->
+                    _uiState.update { it.copy(pendingScrobbleCount = pending.size) }
+                }
+            }
+
+            launch {
+                repository.wifiOnlyDownloadsFlow.collect { wifiOnly ->
+                    _uiState.update { it.copy(wifiOnlyDownloads = wifiOnly) }
+                }
+            }
+
+            launch {
+                repository.tastePreferencesFlow.collect { prefs ->
+                    discoveryCoordinator.applyTastePreferences(prefs)
+                }
+            }
+
+            launch {
+                repository.recentMusicSearchesFlow.collect { queries ->
+                    _uiState.update { it.copy(recentMusicSearches = queries) }
+                }
+            }
+
+            launch {
+                repository.recentBookSearchesFlow.collect { queries ->
+                    _uiState.update { it.copy(recentBookSearches = queries) }
+                }
+            }
+
+            launch {
+                repository.skipSignalsFlow.collect { signals ->
+                    _uiState.update { it.copy(skipSignals = signals) }
+                    discoveryCoordinator.updatePersonalHot()
+                }
+            }
+
+            launch {
+                repository.notRecommendedIdsFlow.collect { blockedIds ->
+                    _uiState.update { it.copy(notRecommendedIds = blockedIds) }
+                    discoveryCoordinator.updatePersonalHot()
+                }
+            }
+
+            launch {
+                repository.autoplayEnabledFlow.collect { enabled ->
+                    _uiState.update { it.copy(autoplayEnabled = enabled) }
+                }
+            }
+
+            launch {
+                _uiState.map { ShabekiSettingsCoordinator.isBusyInDeckOrReader(it) }
+                    .distinctUntilChanged()
+                    .collect { busy ->
+                        if (!busy) {
+                            settingsCoordinator.maybeRevealPendingUpdatePrompt()
+                        }
+                    }
+            }
+
+            launch {
+                combine(
+                    listeningLogs,
+                    savedBooks,
+                    bookProgressMap,
+                    _uiState.map { it.allTracks }.distinctUntilChanged(),
+                    _uiState.map { it.favoriteIds }.distinctUntilChanged()
+                ) { _, _, _, _, _ -> Unit }
+                    .collect {
+                        discoveryCoordinator.updatePersonalHot()
+                    }
+            }
+
+            launch {
+                savedBooks.collect { books ->
+                    booksCoordinator.refreshOfflineBookSet(books)
+                }
+            }
         }
     }
 
@@ -826,10 +887,16 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
             discoveryCoordinator.setSearchScope(SearchScope.BOOKS)
         }
     }
-    fun openActiveDeck() = settingsCoordinator.openActiveDeck(
-        playback.value.currentTrack?.sourceType == SourceType.AUDIOBOOK && _uiState.value.activeAudiobook != null
-    )
-    fun openPlatter() = settingsCoordinator.openPlatter()
+    fun openActiveDeck() {
+        controller.ensureConnected()
+        settingsCoordinator.openActiveDeck(
+            playback.value.currentTrack?.sourceType == SourceType.AUDIOBOOK && _uiState.value.activeAudiobook != null
+        )
+    }
+    fun openPlatter() {
+        controller.ensureConnected()
+        settingsCoordinator.openPlatter()
+    }
     fun closePlatter() = settingsCoordinator.closePlatter()
     fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
         settingsCoordinator.openSettings(section)
@@ -938,8 +1005,14 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
     fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
     fun skipNext() = controller.skipNext()
     fun skipPrevious() = controller.skipPrevious()
-    fun toggleShuffle() = controller.toggleShuffle()
-    fun toggleRepeatOne() = controller.toggleRepeatOne()
+    fun toggleShuffle() {
+        controller.ensureConnected()
+        controller.toggleShuffle()
+    }
+    fun toggleRepeatOne() {
+        controller.ensureConnected()
+        controller.toggleRepeatOne()
+    }
     fun playNext(track: Track) = musicCoordinator.playNext(track)
     fun addToQueue(track: Track) = musicCoordinator.addToQueue(track)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = musicCoordinator.moveQueueItem(fromIndex, toIndex)
@@ -1294,6 +1367,18 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
     fun setMonoBass(config: MonoBassConfig) = settingsCoordinator.setMonoBass(config)
     fun setTapeWarmth(config: TapeWarmthConfig) = settingsCoordinator.setTapeWarmth(config)
     fun setEightD(config: EightDRotationConfig) = settingsCoordinator.setEightD(config)
+    fun setSurround3D(config: Surround3DConfig) = settingsCoordinator.setSurround3D(config)
+
+    /** Now Playing quick toggle. Turning on with no level left picks the Natural preset. */
+    fun toggleSurround3D() {
+        val current = acoustics.value.surround3D
+        val next = when {
+            current.isActive -> current.copy(enabled = false)
+            current.intensity > 0.005f -> current.copy(enabled = true)
+            else -> current.withPreset(Surround3DPreset.NATURAL)
+        }
+        setSurround3D(next)
+    }
     fun setLoudnessBoostDb(db: Float) = settingsCoordinator.setLoudnessBoostDb(db)
     fun updateLogNote(entryId: Long, note: String) = musicCoordinator.updateLogNote(entryId, note)
     fun toggleFavorite(trackId: String) = musicCoordinator.toggleFavorite(trackId)

@@ -47,6 +47,7 @@ class ShabekiController(
     private var flipJob: Job? = null
     private var lastAudiobookPausedAtMs: Long = 0L
     private var pendingResumePositionMs: Long = 0L
+    private var stagedQueueNeedsApply: Boolean = false
     private var windowStartIndex: Int = 0
     private var sideBFirstTrackId: String? = null
     private var flipPauseDurationMs: Long = 2800L
@@ -98,6 +99,12 @@ class ShabekiController(
         }
     }
 
+    fun ensureConnected() {
+        if (mediaController == null) {
+            connect()
+        }
+    }
+
     fun connect() {
         if (controllerFuture != null) return
         val sessionToken = SessionToken(context, ComponentName(context, ShabekiPlaybackService::class.java))
@@ -114,9 +121,7 @@ class ShabekiController(
                     pendingPlay = null
                     if (pending != null) {
                         pending.invoke(controller)
-                    } else if (controller.mediaItemCount == 0 && activeQueue.isNotEmpty()) {
-                        prepareStagedQueuePaused(controller)
-                    } else {
+                    } else if (!stagedQueueNeedsApply && controller.mediaItemCount > 0) {
                         syncFromPlayer(controller)
                     }
                 }
@@ -147,6 +152,7 @@ class ShabekiController(
         val selected = tracks[clamped]
         val safePos = startPositionMs.coerceAtLeast(0L)
         pendingResumePositionMs = safePos
+        stagedQueueNeedsApply = true
         _positionMs.value = safePos
         _snapshot.update {
             it.copy(
@@ -156,24 +162,7 @@ class ShabekiController(
                 durationMs = selected.durationMs
             )
         }
-        val controller = mediaController
-        if (controller != null && (forceStage || controller.mediaItemCount == 0) && !controller.isPlaying) {
-            prepareStagedQueuePaused(controller)
-        }
-    }
-
-    private fun prepareStagedQueuePaused(controller: MediaController) {
-        if (activeQueue.isEmpty()) return
-        val currentId = _snapshot.value.currentTrack?.id
-        val startIdx = activeQueue.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
-        val maxWindow = 100
-        val winStart = if (activeQueue.size <= maxWindow) 0 else (startIdx - 35).coerceIn(0, activeQueue.size - maxWindow)
-        val winEnd = (winStart + maxWindow).coerceAtMost(activeQueue.size)
-        windowStartIndex = winStart
-        val windowedTracks = activeQueue.subList(winStart, winEnd)
-        val windowedStart = (startIdx - winStart).coerceIn(0, windowedTracks.lastIndex)
-        controller.setMediaItems(windowedTracks.map(::trackToMediaItem), windowedStart, pendingResumePositionMs)
-        controller.prepare()
+        ShabekiWidgetProvider.updateTrackState(context, selected, false)
     }
 
     fun playQueue(
@@ -242,6 +231,7 @@ class ShabekiController(
         val newQueue = activeQueue + fresh
         activeQueue = newQueue
         _snapshot.update { it.copy(queue = newQueue) }
+        if (stagedQueueNeedsApply) return
         val controller = mediaController ?: return
         val remainingSpace = (100 - controller.mediaItemCount).coerceAtLeast(0)
         if (remainingSpace > 0) {
@@ -288,6 +278,7 @@ class ShabekiController(
         flipJob?.cancel()
         sideBFirstTrackId = null
         activeQueue = emptyList()
+        stagedQueueNeedsApply = false
         windowStartIndex = 0
         pendingResumePositionMs = 0L
         _positionMs.value = 0L
@@ -321,7 +312,7 @@ class ShabekiController(
                 durationMs = nextTrack?.durationMs ?: it.durationMs
             )
         }
-        if (controller != null && newQueue.isNotEmpty()) {
+        if (controller != null && !stagedQueueNeedsApply && controller.mediaItemCount > 0 && newQueue.isNotEmpty()) {
             if (windowStartIndex == 0 && newQueue.size <= 100 && nextTrack?.id == prevCurId) {
                 val curPlayerIdx = controller.currentMediaItemIndex
                 val pos = controller.currentPosition.coerceAtLeast(0L)
@@ -454,6 +445,7 @@ class ShabekiController(
         val windowedStartIndex = (startIndex - winStart).coerceIn(0, windowedTracks.lastIndex)
 
         activeQueue = tracks
+        stagedQueueNeedsApply = false
         lastAudiobookPausedAtMs = 0L
         fadeInJob?.cancel()
         controller.volume = 1f
@@ -487,7 +479,7 @@ class ShabekiController(
             }
             return
         }
-        if (controller.mediaItemCount == 0 && activeQueue.isNotEmpty()) {
+        if ((stagedQueueNeedsApply || controller.mediaItemCount == 0) && activeQueue.isNotEmpty()) {
             val index = activeQueue.indexOfFirst { it.id == _snapshot.value.currentTrack?.id }.coerceAtLeast(0)
             playQueue(activeQueue, index, pendingResumePositionMs)
             return
@@ -505,7 +497,16 @@ class ShabekiController(
     }
 
     fun play() {
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null || stagedQueueNeedsApply || controller.mediaItemCount == 0) {
+            if (activeQueue.isNotEmpty()) {
+                val index = activeQueue.indexOfFirst { it.id == _snapshot.value.currentTrack?.id }.coerceAtLeast(0)
+                playQueue(activeQueue, index, pendingResumePositionMs)
+            } else {
+                connect()
+            }
+            return
+        }
         applySmartRewindIfNeeded(controller)
         controller.play()
     }
@@ -524,7 +525,16 @@ class ShabekiController(
     }
 
     fun seekTo(positionMs: Long) {
-        val controller = mediaController ?: return
+        val controller = mediaController?.takeIf { !stagedQueueNeedsApply && it.mediaItemCount > 0 }
+        if (controller == null) {
+            if (activeQueue.isEmpty()) return
+            val dur = _snapshot.value.durationMs
+            val target = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+            pendingResumePositionMs = target
+            _positionMs.value = target
+            _snapshot.update { it.copy(positionMs = target) }
+            return
+        }
         val dur = controller.duration.takeIf { it > 0 } ?: _snapshot.value.durationMs
         val target = positionMs.coerceIn(0L, dur.coerceAtLeast(1L))
         controller.seekTo(target)
@@ -532,7 +542,18 @@ class ShabekiController(
     }
 
     fun seekRelativeMs(deltaMs: Long) {
-        val controller = mediaController ?: return
+        val controller = mediaController?.takeIf { !stagedQueueNeedsApply && it.mediaItemCount > 0 }
+        if (controller == null) {
+            if (activeQueue.isEmpty()) return
+            val current = _positionMs.value.coerceAtLeast(0L)
+            val dur = _snapshot.value.durationMs
+            val maxPos = if (dur > 0L) dur else (current + kotlin.math.abs(deltaMs))
+            val target = (current + deltaMs).coerceIn(0L, maxPos)
+            pendingResumePositionMs = target
+            _positionMs.value = target
+            _snapshot.update { it.copy(positionMs = target) }
+            return
+        }
         val current = controller.currentPosition.coerceAtLeast(0L)
         val dur = controller.duration.takeIf { it > 0 } ?: _snapshot.value.durationMs
         val maxPos = if (dur > 0L) dur else (current + kotlin.math.abs(deltaMs))
@@ -546,14 +567,34 @@ class ShabekiController(
     }
 
     fun skipNext() {
-        val controller = mediaController ?: return
+        val controller = mediaController?.takeIf { !stagedQueueNeedsApply && it.mediaItemCount > 0 }
+        if (controller == null) {
+            if (activeQueue.isEmpty()) return
+            val curIdx = activeQueue.indexOfFirst { it.id == _snapshot.value.currentTrack?.id }.coerceAtLeast(0)
+            if (curIdx + 1 < activeQueue.size) {
+                stageQueue(activeQueue, curIdx + 1, 0L, forceStage = true)
+            }
+            return
+        }
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
         }
     }
 
     fun skipPrevious() {
-        val controller = mediaController ?: return
+        val controller = mediaController?.takeIf { !stagedQueueNeedsApply && it.mediaItemCount > 0 }
+        if (controller == null) {
+            if (activeQueue.isEmpty()) return
+            val curIdx = activeQueue.indexOfFirst { it.id == _snapshot.value.currentTrack?.id }.coerceAtLeast(0)
+            if (_positionMs.value > 3000L || curIdx <= 0) {
+                pendingResumePositionMs = 0L
+                _positionMs.value = 0L
+                _snapshot.update { it.copy(positionMs = 0L) }
+            } else {
+                stageQueue(activeQueue, curIdx - 1, 0L, forceStage = true)
+            }
+            return
+        }
         if (controller.currentPosition > 3000L || !controller.hasPreviousMediaItem()) {
             controller.seekTo(0L)
         } else {

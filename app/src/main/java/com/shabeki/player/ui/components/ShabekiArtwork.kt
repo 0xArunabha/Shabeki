@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +43,9 @@ fun TrackCoverImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    targetSizePx: Int = 360
+    targetSizePx: Int = 360,
+    showPlaceholder: Boolean = true,
+    onImageReady: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val bundledRes = remember(track?.localCoverRes) { resolveCoverResId(track?.localCoverRes) }
@@ -67,7 +71,7 @@ fun TrackCoverImage(
             val cacheKey = track.albumId?.takeIf { it > 0L }?.let { "album_${bucket}_$it" }
                 ?: "track_${bucket}_${track.id}"
             Box(modifier = modifier.fillMaxSize()) {
-                if (showMonogram) {
+                if (showPlaceholder && showMonogram) {
                     MonogramVinylPlaceholder(track = track)
                 }
                 AsyncImage(
@@ -102,7 +106,7 @@ fun TrackCoverImage(
                 else resolveArtworkDisplayUrl(track.artworkUri, targetSizePx) ?: track.artworkUri
             }
             Box(modifier = modifier.fillMaxSize()) {
-                if (showMonogram) {
+                if (showPlaceholder && showMonogram) {
                     MonogramVinylPlaceholder(track = track)
                 }
                 AsyncImage(
@@ -129,6 +133,20 @@ fun TrackCoverImage(
         }
         else -> {
             MonogramVinylPlaceholder(track = track, modifier = modifier)
+        }
+    }
+
+    if (onImageReady != null) {
+        // Ready once the cover shows what it will keep showing: the loaded art, a bundled
+        // drawable, or the placeholder when there is no art (or it failed to load).
+        val loadsAsync = bundledRes == 0 && track != null && !loadFailed && (
+            (track.sourceType == SourceType.LOCAL && track.mediaUri.isNotBlank()) ||
+                track.artworkUri != null
+            )
+        val ready = !loadsAsync || !showMonogram
+        val latestOnImageReady by rememberUpdatedState(onImageReady)
+        LaunchedEffect(track?.id, ready) {
+            if (ready) latestOnImageReady()
         }
     }
 }

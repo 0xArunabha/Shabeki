@@ -19,9 +19,12 @@ import com.shabeki.player.data.source.RecommendationEngine.toRankedShelf
 import com.shabeki.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -54,6 +57,7 @@ internal class ShabekiDiscoveryCoordinator(
     private var topChartsJob: Job? = null
     private var personalRecsJob: Job? = null
     private var resolveHotJob: Job? = null
+    private var personalHotDebounceJob: Job? = null
     private var initialized = false
     private var lastAppliedPreferences: TastePreferences? = null
     private var lastRecRefreshAtMs: Long = 0L
@@ -66,9 +70,10 @@ internal class ShabekiDiscoveryCoordinator(
             lastAppliedPreferences = initialPrefs
             applyTastePreferencesInternal(initialPrefs)
             initialized = true
-            updatePersonalHot()
+            updatePersonalHotImmediate()
+            delay(750L)
             refreshAllHotCharts(forceRefresh = false)
-            refreshPersonalizedRecommendations(forceRefresh = true)
+            refreshPersonalizedRecommendations(forceRefresh = false)
         }
     }
 
@@ -113,20 +118,35 @@ internal class ShabekiDiscoveryCoordinator(
     }
 
     fun updatePersonalHot() {
+        personalHotDebounceJob?.cancel()
+        personalHotDebounceJob = scope.launch {
+            delay(80L)
+            updatePersonalHotImmediate()
+        }
+    }
+
+    private suspend fun updatePersonalHotImmediate() {
         val state = uiState.value
-        val profile = currentTasteProfile(state)
-        val knownTracks = (state.allTracks + state.radioStations + state.hotCatalog.musicRadio.items.map { it.item })
-            .distinctBy { it.id }
-        val personalTracks = HotChartsProvider.computePersonalHotTracks(
-            logs = listeningLogs.value,
-            knownTracks = knownTracks,
-            notRecommendedIds = profile.excludedTrackIds,
-            mutedArtists = profile.mutedArtists
-        )
-        val personalBooks = HotChartsProvider.computePersonalHotBooks(
-            savedBooks = savedBooks.value,
-            progressMap = bookProgressMap.value
-        )
+        val logsSnapshot = listeningLogs.value
+        val savedBooksSnapshot = savedBooks.value
+        val progressSnapshot = bookProgressMap.value
+        val computed = withContext(Dispatchers.Default) {
+            val profile = currentTasteProfile(state)
+            val knownTracks = (state.allTracks + state.radioStations + state.hotCatalog.musicRadio.items.map { it.item })
+                .distinctBy { it.id }
+            val personalTracks = HotChartsProvider.computePersonalHotTracks(
+                logs = logsSnapshot,
+                knownTracks = knownTracks,
+                notRecommendedIds = profile.excludedTrackIds,
+                mutedArtists = profile.mutedArtists
+            )
+            val personalBooks = HotChartsProvider.computePersonalHotBooks(
+                savedBooks = savedBooksSnapshot,
+                progressMap = progressSnapshot
+            )
+            Triple(profile, personalTracks, personalBooks)
+        }
+        val (profile, personalTracks, personalBooks) = computed
         uiState.update { cur ->
             val cat = cur.hotCatalog
             cur.copy(

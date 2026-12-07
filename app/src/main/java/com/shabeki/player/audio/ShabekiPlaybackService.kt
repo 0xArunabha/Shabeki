@@ -107,6 +107,7 @@ class ShabekiPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        isServiceRunning = true
         val appContainer = (application as ShabekiApplication).container
         liveLyricsNotificationManager = LiveLyricsNotificationManager(this)
         floatingLyricsOverlayManager = FloatingLyricsOverlayManager(this) {
@@ -971,6 +972,7 @@ class ShabekiPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        isServiceRunning = false
         surfaceTickerJob?.cancel()
         surfaceLyricsLoadJob?.cancel()
         floatingLyricsOverlayManager.hide()
@@ -1096,6 +1098,9 @@ class ShabekiPlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        @Volatile
+        var isServiceRunning: Boolean = false
+            private set
         const val CMD_TOGGLE_FAVORITE = "com.sabeki.player.CMD_TOGGLE_FAVORITE"
         const val CMD_CYCLE_REPEAT = "com.sabeki.player.CMD_CYCLE_REPEAT"
         private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"

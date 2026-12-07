@@ -45,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +72,8 @@ fun MiniPlatterStrip(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
-    isBuffering: Boolean = false
+    isBuffering: Boolean = false,
+    nowPlayingSheet: NowPlayingSheetState? = null
 ) {
     if (track == null) return
     val colors = LocalShabekiColors.current
@@ -87,6 +90,9 @@ fun MiniPlatterStrip(
     var accumDragY by remember { mutableFloatStateOf(0f) }
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
     var swipeOffsetY by remember { mutableFloatStateOf(0f) }
+    // When a sheet is attached, pulling up moves Now Playing with the finger instead of
+    // nudging the strip and waiting for a threshold.
+    val velocityTracker = remember { VelocityTracker() }
     val animatedSwipeX by animateFloatAsState(
         targetValue = swipeOffsetX,
         animationSpec = spring(
@@ -107,11 +113,19 @@ fun MiniPlatterStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { translationY = animatedSwipeY }
+            .nowPlayingMiniStrip(nowPlayingSheet)
+            .graphicsLayer {
+                if (nowPlayingSheet != null) {
+                    alpha = nowPlayingSheet.miniStripAlpha()
+                } else {
+                    translationY = animatedSwipeY
+                }
+            }
             .background(colors.surfaceContainerLow)
-            .pointerInput(track.id) {
+            .pointerInput(track.id, nowPlayingSheet) {
                 detectDragGestures(
                     onDragStart = {
+                        velocityTracker.resetTracking()
                         dragAxis = 0
                         accumDragX = 0f
                         accumDragY = 0f
@@ -130,7 +144,9 @@ fun MiniPlatterStrip(
                                 }
                             }
                             2 -> {
-                                if (swipeOffsetY <= -expandThresholdPx) {
+                                if (nowPlayingSheet != null) {
+                                    nowPlayingSheet.release(velocityTracker.calculateVelocity().y)
+                                } else if (swipeOffsetY <= -expandThresholdPx) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onOpenPlatter()
                                 }
@@ -143,6 +159,7 @@ fun MiniPlatterStrip(
                         swipeOffsetY = 0f
                     },
                     onDragCancel = {
+                        if (dragAxis == 2) nowPlayingSheet?.release(0f)
                         dragAxis = 0
                         accumDragX = 0f
                         accumDragY = 0f
@@ -151,6 +168,7 @@ fun MiniPlatterStrip(
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
+                        velocityTracker.addPointerInputChange(change)
                         if (dragAxis == 0) {
                             accumDragX += dragAmount.x
                             accumDragY += dragAmount.y
@@ -158,7 +176,11 @@ fun MiniPlatterStrip(
                             val ay = kotlin.math.abs(accumDragY)
                             if (maxOf(ax, ay) >= axisLockSlopPx) {
                                 dragAxis = if (ay >= ax && accumDragY < 0f) {
-                                    swipeOffsetY = (accumDragY * 0.65f).coerceIn(-expandThresholdPx * 1.6f, 0f)
+                                    if (nowPlayingSheet != null) {
+                                        nowPlayingSheet.dragBy(accumDragY)
+                                    } else {
+                                        swipeOffsetY = (accumDragY * 0.65f).coerceIn(-expandThresholdPx * 1.6f, 0f)
+                                    }
                                     2
                                 } else {
                                     swipeOffsetX = (accumDragX * 0.55f).coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
@@ -166,8 +188,12 @@ fun MiniPlatterStrip(
                                 }
                             }
                         } else if (dragAxis == 2) {
-                            swipeOffsetY = (swipeOffsetY + dragAmount.y * 0.65f)
-                                .coerceIn(-expandThresholdPx * 1.6f, 0f)
+                            if (nowPlayingSheet != null) {
+                                nowPlayingSheet.dragBy(dragAmount.y)
+                            } else {
+                                swipeOffsetY = (swipeOffsetY + dragAmount.y * 0.65f)
+                                    .coerceIn(-expandThresholdPx * 1.6f, 0f)
+                            }
                         } else {
                             swipeOffsetX = (swipeOffsetX + dragAmount.x * 0.55f)
                                 .coerceIn(-swipeThresholdPx * 1.4f, swipeThresholdPx * 1.4f)
@@ -189,6 +215,7 @@ fun MiniPlatterStrip(
             AnimatedContent(
                 targetState = track,
                 contentKey = { it.id },
+                modifier = Modifier.nowPlayingHeroSource(nowPlayingSheet),
                 transitionSpec = {
                     (scaleIn(initialScale = 0.88f, animationSpec = tween(200)) + fadeIn(tween(200))) togetherWith
                         (scaleOut(targetScale = 0.88f, animationSpec = tween(140)) + fadeOut(tween(140)))

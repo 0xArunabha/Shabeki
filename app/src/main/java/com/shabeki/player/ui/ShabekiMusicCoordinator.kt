@@ -86,6 +86,20 @@ internal class ShabekiMusicCoordinator(
     @Volatile
     var hasCustomSessionLoaded: Boolean = false
 
+    @Volatile
+    var isStartupResumePending: Boolean = true
+    private var lastHandledTrackId: String? = null
+
+    fun finishStartupResumeCheck() {
+        isStartupResumePending = false
+        if (playback.value.currentTrack == null && !hasCustomSessionLoaded) {
+            val firstTracks = uiState.value.crates.firstOrNull()?.tracks.orEmpty()
+            if (firstTracks.isNotEmpty()) {
+                stageInitialTrack(firstTracks)
+            }
+        }
+    }
+
     fun reloadCrates(
         savedYtm: List<Track> = emptyList(),
         savedHiRes: List<Track> = emptyList()
@@ -113,7 +127,7 @@ internal class ShabekiMusicCoordinator(
                     selectedCrateId = validSelected
                 )
             }
-            if (playback.value.currentTrack == null && !hasCustomSessionLoaded) {
+            if (playback.value.currentTrack == null && !hasCustomSessionLoaded && !isStartupResumePending) {
                 val firstTracks = crates.firstOrNull()?.tracks.orEmpty()
                 if (firstTracks.isNotEmpty()) {
                     stageInitialTrack(firstTracks)
@@ -124,6 +138,7 @@ internal class ShabekiMusicCoordinator(
 
     fun restoreSavedTrackSession(resumeState: TrackResumeState) {
         hasCustomSessionLoaded = true
+        isStartupResumePending = false
         val idx = resumeState.queue.indexOfFirst { it.id == resumeState.currentTrack.id }.coerceAtLeast(0)
         controller.stageQueue(
             tracks = resumeState.queue,
@@ -1013,6 +1028,8 @@ internal class ShabekiMusicCoordinator(
     }
 
     fun onActiveTrackChanged(track: Track) {
+        if (lastHandledTrackId == track.id) return
+        lastHandledTrackId = track.id
         autoSyncJob?.cancel()
         if (track.sourceType == SourceType.AUDIOBOOK) {
             uiState.update {
@@ -1051,11 +1068,16 @@ internal class ShabekiMusicCoordinator(
         activeTrackJob = scope.launch {
             val backdrop = repository.extractAlbumBackdropPalette(track)
             if (playback.value.currentTrack?.id != track.id) return@launch
-            uiState.update {
-                it.copy(
-                    albumSeedColor = backdrop?.seed,
-                    albumBackdropPalette = backdrop
-                )
+            repository.persistActiveAlbumBackdrop(track.id, backdrop)
+            if (uiState.value.albumSeedColor != backdrop?.seed ||
+                uiState.value.albumBackdropPalette != backdrop
+            ) {
+                uiState.update {
+                    it.copy(
+                        albumSeedColor = backdrop?.seed,
+                        albumBackdropPalette = backdrop
+                    )
+                }
             }
 
             if (track.sourceType == SourceType.ARCHIVE_ORG) {
@@ -1287,6 +1309,7 @@ internal class ShabekiMusicCoordinator(
     }
 
     fun onQueueCleared() {
+        lastHandledTrackId = null
         activeTrackJob?.cancel()
         lyricsRefreshJob?.cancel()
         autoSyncJob?.cancel()

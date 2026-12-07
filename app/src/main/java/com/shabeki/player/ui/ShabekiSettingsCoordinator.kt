@@ -13,6 +13,7 @@ import com.shabeki.player.data.model.CrateViewMode
 import com.shabeki.player.data.model.CrossfeedConfig
 import com.shabeki.player.data.model.DostoyDestination
 import com.shabeki.player.data.model.EightDRotationConfig
+import com.shabeki.player.data.model.Surround3DConfig
 import com.shabeki.player.data.model.ListenerProfile
 import com.shabeki.player.data.model.MainDestination
 import com.shabeki.player.data.model.MonoBassConfig
@@ -44,6 +45,7 @@ import com.shabeki.player.data.source.NonRetryableUpdateDownloadException
 import com.shabeki.player.data.source.OpdsBooksProvider
 import com.shabeki.player.data.source.ScrobbleClient
 import com.shabeki.player.data.source.hasZipMagicHeader
+import com.shabeki.player.ui.screens.SURROUND_BUILT_IN_SPEAKER_BANNER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -275,7 +277,7 @@ internal class ShabekiSettingsCoordinator(
     }
 
     fun setCrossfeed(config: CrossfeedConfig) {
-        acousticsEngine.setCrossfeed(config)
+        watchSurroundSwitchOff { acousticsEngine.setCrossfeed(config) }
         persistAcousticsSnapshot(immediate = false)
     }
 
@@ -285,17 +287,17 @@ internal class ShabekiSettingsCoordinator(
     }
 
     fun setStage3DConfig(config: Stage3DConfig, immediate: Boolean = false) {
-        acousticsEngine.setStage3DConfig(config)
+        watchSurroundSwitchOff { acousticsEngine.setStage3DConfig(config) }
         persistAcousticsSnapshot(immediate = immediate)
     }
 
     fun setStage3DEnabled(enabled: Boolean) {
-        acousticsEngine.setStage3DEnabled(enabled)
+        watchSurroundSwitchOff { acousticsEngine.setStage3DEnabled(enabled) }
         persistAcousticsSnapshot(immediate = true)
     }
 
     fun selectStage3DPreset(preset: Stage3DPreset) {
-        acousticsEngine.selectStage3DPreset(preset)
+        watchSurroundSwitchOff { acousticsEngine.selectStage3DPreset(preset) }
         persistAcousticsSnapshot(immediate = true)
     }
 
@@ -338,8 +340,46 @@ internal class ShabekiSettingsCoordinator(
     }
 
     fun setEightD(config: EightDRotationConfig) {
-        acousticsEngine.setEightD(config)
+        watchSurroundSwitchOff { acousticsEngine.setEightD(config) }
         persistAcousticsSnapshot(immediate = false)
+    }
+
+    /**
+     * Sets 3D Surround. Switching it on, picking a preset or changing a device setting saves at
+     * once; slider drags are debounced. Tells the user which effects it switched off, if any.
+     */
+    fun setSurround3D(config: Surround3DConfig) {
+        val before = acoustics.value.surround3D
+        val turnedOff = acousticsEngine.setSurround3D(config)
+        val structural = before.enabled != config.enabled ||
+            before.preset != config.preset ||
+            before.outputMode != config.outputMode ||
+            before.speakerSpan != config.speakerSpan ||
+            before.roomSize != config.roomSize
+        persistAcousticsSnapshot(immediate = structural)
+        val switchedOn = !before.isActive && acoustics.value.surround3D.isActive
+        val speakerNote = SURROUND_BUILT_IN_SPEAKER_BANNER
+            .takeIf { switchedOn && acoustics.value.outputDeviceType == "INTERNAL" }
+        val offNote = if (turnedOff.isEmpty()) {
+            null
+        } else {
+            val names = when (turnedOff.size) {
+                1 -> turnedOff[0]
+                2 -> "${turnedOff[0]} and ${turnedOff[1]}"
+                else -> turnedOff.dropLast(1).joinToString(", ") + " and " + turnedOff.last()
+            }
+            "${names.replaceFirstChar { it.uppercase() }} turned off for 3D surround"
+        }
+        val message = listOfNotNull(offNote, speakerNote).joinToString(". ").ifEmpty { null }
+        if (message != null) uiState.update { it.copy(statusBanner = message) }
+    }
+
+    private inline fun watchSurroundSwitchOff(change: () -> Unit) {
+        val wasOn = acoustics.value.surround3D.isActive
+        change()
+        if (wasOn && !acoustics.value.surround3D.isActive) {
+            uiState.update { it.copy(statusBanner = "3D surround turned off") }
+        }
     }
 
     fun importAutoEqText(rawText: String, fileName: String? = null) {

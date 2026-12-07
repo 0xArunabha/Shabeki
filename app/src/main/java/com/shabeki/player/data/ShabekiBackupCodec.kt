@@ -11,6 +11,11 @@ import com.shabeki.player.data.model.AcousticsBackupSnapshot
 import com.shabeki.player.data.model.AudioGearProfile
 import com.shabeki.player.data.model.CrossfeedConfig
 import com.shabeki.player.data.model.EightDRotationConfig
+import com.shabeki.player.data.model.Surround3DConfig
+import com.shabeki.player.data.model.Surround3DOutputMode
+import com.shabeki.player.data.model.Surround3DPreset
+import com.shabeki.player.data.model.Surround3DRoomSize
+import com.shabeki.player.data.model.Surround3DSpeakerSpan
 import com.shabeki.player.data.model.EqFilterType
 import com.shabeki.player.data.model.ListenerPassTheme
 import com.shabeki.player.data.model.ListenerProfile
@@ -480,6 +485,7 @@ object ShabekiBackupCodec {
             monoBass = profile.monoBass,
             tapeWarmth = profile.tapeWarmth,
             eightD = profile.eightD,
+            surround3D = profile.surround3D,
             loudnessBoostDb = profile.loudnessBoostDb,
             replayGainMode = profile.replayGainMode,
             vinylCrackleEnabled = profile.vinylCrackleEnabled,
@@ -509,6 +515,7 @@ object ShabekiBackupCodec {
             monoBass = common.monoBass,
             tapeWarmth = common.tapeWarmth,
             eightD = common.eightD,
+            surround3D = common.surround3D,
             loudnessBoostDb = common.loudnessBoostDb,
             replayGainMode = common.replayGainMode,
             vinylCrackleEnabled = common.vinylCrackleEnabled,
@@ -535,6 +542,7 @@ object ShabekiBackupCodec {
             monoBass = snapshot.monoBass,
             tapeWarmth = snapshot.tapeWarmth,
             eightD = snapshot.eightD,
+            surround3D = snapshot.surround3D,
             loudnessBoostDb = snapshot.loudnessBoostDb,
             replayGainMode = snapshot.replayGainMode,
             vinylCrackleEnabled = snapshot.vinylCrackleEnabled,
@@ -564,6 +572,7 @@ object ShabekiBackupCodec {
             monoBass = common.monoBass,
             tapeWarmth = common.tapeWarmth,
             eightD = common.eightD,
+            surround3D = common.surround3D,
             loudnessBoostDb = common.loudnessBoostDb,
             activeGearProfileId = obj.optNullableString("activeGearProfileId")
         )
@@ -582,6 +591,7 @@ object ShabekiBackupCodec {
         val monoBass: MonoBassConfig,
         val tapeWarmth: TapeWarmthConfig,
         val eightD: EightDRotationConfig,
+        val surround3D: Surround3DConfig,
         val loudnessBoostDb: Float,
         val replayGainMode: ReplayGainMode,
         val vinylCrackleEnabled: Boolean,
@@ -601,6 +611,7 @@ object ShabekiBackupCodec {
         monoBass: MonoBassConfig,
         tapeWarmth: TapeWarmthConfig,
         eightD: EightDRotationConfig,
+        surround3D: Surround3DConfig,
         loudnessBoostDb: Float,
         replayGainMode: ReplayGainMode,
         vinylCrackleEnabled: Boolean,
@@ -661,6 +672,18 @@ object ShabekiBackupCodec {
             put("enabled", eightD.enabled)
             putFiniteDouble("rateHz", eightD.rateHz.toDouble(), 0.18)
             putFiniteDouble("depth", eightD.depth.toDouble(), 0.75)
+        })
+        put("surround3D", JSONObject().apply {
+            put("enabled", surround3D.enabled)
+            put("preset", surround3D.preset.name)
+            put("outputMode", surround3D.outputMode.name)
+            put("speakerSpan", surround3D.speakerSpan.name)
+            putFiniteDouble("intensity", surround3D.intensity.toDouble(), 0.70)
+            putFiniteDouble("width", surround3D.width.toDouble(), 0.45)
+            putFiniteDouble("surround", surround3D.surround.toDouble(), 0.40)
+            putFiniteDouble("vocalFocus", surround3D.vocalFocus.toDouble(), 0.55)
+            putFiniteDouble("room", surround3D.room.toDouble(), 0.25)
+            put("roomSize", surround3D.roomSize.name)
         })
         putFiniteDouble("loudnessBoostDb", loudnessBoostDb.toDouble(), 0.0)
         put("replayGainMode", replayGainMode.name)
@@ -762,6 +785,28 @@ object ShabekiBackupCodec {
             depth = (edObj?.optFiniteFloat("depth", 0.75f) ?: 0.75f).coerceIn(0f, 1f)
         )
 
+        val sdObj = optJSONObject("surround3D")
+        val surround3D = if (sdObj == null) {
+            Surround3DConfig()
+        } else {
+            Surround3DConfig(
+                enabled = sdObj.optBoolean("enabled", false),
+                preset = Surround3DPreset.entries.firstOrNull { it.name == sdObj.optString("preset") }
+                    ?: Surround3DPreset.NATURAL,
+                outputMode = Surround3DOutputMode.entries.firstOrNull { it.name == sdObj.optString("outputMode") }
+                    ?: Surround3DOutputMode.AUTO,
+                speakerSpan = Surround3DSpeakerSpan.entries.firstOrNull { it.name == sdObj.optString("speakerSpan") }
+                    ?: Surround3DSpeakerSpan.PHONE,
+                intensity = sdObj.optFiniteFloat("intensity", 0.70f),
+                width = sdObj.optFiniteFloat("width", 0.45f),
+                surround = sdObj.optFiniteFloat("surround", 0.40f),
+                vocalFocus = sdObj.optFiniteFloat("vocalFocus", 0.55f),
+                room = sdObj.optFiniteFloat("room", 0.25f),
+                roomSize = Surround3DRoomSize.entries.firstOrNull { it.name == sdObj.optString("roomSize") }
+                    ?: Surround3DRoomSize.SMALL
+            ).sanitized()
+        }
+
         val rgMode = ReplayGainMode.entries.firstOrNull { it.name == optString("replayGainMode") }
             ?: ReplayGainMode.TRACK
 
@@ -778,6 +823,7 @@ object ShabekiBackupCodec {
             monoBass = monoBass,
             tapeWarmth = tapeWarmth,
             eightD = eightD,
+            surround3D = surround3D,
             loudnessBoostDb = optFiniteFloat("loudnessBoostDb", 0f).coerceIn(0f, 3f),
             replayGainMode = rgMode,
             vinylCrackleEnabled = optBoolean("vinylCrackleEnabled", false),

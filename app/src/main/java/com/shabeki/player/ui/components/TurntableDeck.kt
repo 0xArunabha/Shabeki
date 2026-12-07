@@ -308,6 +308,7 @@ fun TurntableDeck(
                 Box(
                     modifier = Modifier
                         .fillMaxSize(0.48f)
+                        .nowPlayingHeroTarget(cornerRadius = 0.dp, targetSizePx = 720, circle = true)
                         .graphicsLayer { rotationZ = platterAngle }
                         .clip(CircleShape)
                         .background(colors.surfaceContainerHigh)
@@ -334,7 +335,8 @@ fun TurntableDeck(
                                 track = renderedTrack,
                                 resolveCoverResId = resolveCoverResId,
                                 contentDescription = renderedTrack?.album ?: "Record label",
-                                targetSizePx = 720
+                                targetSizePx = 720,
+                                onImageReady = rememberNowPlayingHeroImageReady()
                             )
 
                             // Soft warm glaze + printed label ring
