@@ -93,6 +93,34 @@ object LyricsTimingEngine {
         return line.text.length.toFloat()
     }
 
+    /**
+     * Variant of [computeActiveCharOffset] for Focus lyrics mode that keeps line-synced sweeps
+     * paced naturally across vocals instead of stalling over multi-second instrumental breaks.
+     */
+    fun computeFocusCharOffset(
+        line: LyricLine,
+        nextLineStartMs: Long,
+        positionMs: Long
+    ): Float {
+        if (line.words.isNotEmpty() || line.text.isEmpty() || line.timeMs < 0L) {
+            return computeActiveCharOffset(line, nextLineStartMs, positionMs)
+        }
+        if (positionMs < line.timeMs) return 0f
+        val resolvedLineEnd = when {
+            line.endTimeMs > line.timeMs -> line.endTimeMs
+            nextLineStartMs > line.timeMs -> nextLineStartMs
+            else -> line.timeMs + DEFAULT_LINE_SPAN_MS
+        }
+        val rawSpan = (resolvedLineEnd - line.timeMs).coerceAtLeast(1L)
+        val vocalSpan = if (line.endTimeMs <= line.timeMs && rawSpan > 5_000L) {
+            minOf(rawSpan, maxOf(2_400L, line.text.length * 135L))
+        } else {
+            rawSpan
+        }
+        val frac = ((positionMs - line.timeMs).toFloat() / vocalSpan.toFloat()).coerceIn(0f, 1f)
+        return frac * line.text.length.toFloat()
+    }
+
     fun applyLineTimingShift(lines: List<LyricLine>, deltaMs: Long): List<LyricLine> =
         lines.map { line ->
             if (line.timeMs < 0L) {

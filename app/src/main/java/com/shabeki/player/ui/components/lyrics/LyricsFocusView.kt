@@ -4,7 +4,6 @@ import android.graphics.PathMeasure
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -58,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -220,6 +220,24 @@ fun LyricsFocusView(
         label = "focusAccentGlow"
     )
     val glowSecondary = remember(leftTone, rightTone) { lerp(leftTone, rightTone, 0.5f) }
+
+    // Continuous 60/120fps playhead clock extrapolated cleanly between 300ms engine ticks.
+    val smoothRawPositionProvider = rememberSmoothPlayheadProvider(
+        trackKey = track?.id,
+        isPlaying = isPlaying,
+        smoothMotion = smoothMotion,
+        rawPositionProvider = positionProvider
+    )
+    val smoothEffectivePositionProvider: () -> Long = remember(
+        smoothRawPositionProvider,
+        positionProvider,
+        effectivePositionProvider
+    ) {
+        {
+            val offsetMs = effectivePositionProvider() - positionProvider()
+            smoothRawPositionProvider() + offsetMs
+        }
+    }
 
     val heroClipShape = remember { buildCurvedHeroClipShape() }
 
@@ -481,7 +499,7 @@ fun LyricsFocusView(
 
                         onDrawBehind {
                             if (totalLen <= 0f) return@onDrawBehind
-                            val liveFrac = (positionProvider().toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                            val liveFrac = (smoothRawPositionProvider().toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
                             val frac = if (isScrubbing) scrubFraction else liveFrac
 
                             drawPath(
@@ -697,7 +715,7 @@ fun LyricsFocusView(
                         smoothMotion = smoothMotion,
                         motionStyle = motionStyle,
                         accentGlow = accentGlow,
-                        positionProvider = effectivePositionProvider,
+                        positionProvider = smoothEffectivePositionProvider,
                         onSeekToMs = onSeekToMs,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -909,7 +927,7 @@ private fun FocusSyncedLyricStage(
             val animScaleState = animateFloatAsState(
                 targetValue = if (!hasRealTimestamps || isActive) 1f else FOCUS_INACTIVE_SCALE,
                 animationSpec = if (smoothMotion) {
-                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f)
+                    spring(dampingRatio = 0.72f, stiffness = 340f)
                 } else {
                     snap()
                 },
@@ -968,6 +986,9 @@ private fun FocusSyncedLyricStage(
                         pastColor = pastColor,
                         textAlign = textAlign,
                         useSerif = false,
+                        sweepAllSyncedLines = true,
+                        expressiveWave = true,
+                        spotlightColor = accentGlow,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1079,4 +1100,68 @@ private fun formatFocusClock(ms: Long): String {
     val min = totalSec / 60L
     val sec = totalSec % 60L
     return "${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}"
+}
+
+/**
+ * Smooths discrete ~300ms playback position updates onto the display's VSync cadence
+ * without triggering Compose recomposition, so letter-by-letter sweep and curve playheads
+ * advance seamlessly at 60/120fps.
+ */
+@Composable
+private fun rememberSmoothPlayheadProvider(
+    trackKey: String?,
+    isPlaying: Boolean,
+    smoothMotion: Boolean,
+    rawPositionProvider: () -> Long
+): () -> Long {
+    val latestRaw by rememberUpdatedState(rawPositionProvider)
+    val smoothPosState = remember(trackKey) { mutableLongStateOf(latestRaw()) }
+
+    LaunchedEffect(trackKey, isPlaying, smoothMotion) {
+        var lastReportedMs = latestRaw()
+        var anchorPosMs = lastReportedMs
+        var anchorFrameNs = 0L
+        smoothPosState.longValue = anchorPosMs
+        if (!isPlaying || !smoothMotion) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            withFrameNanos { frameNs ->
+                val reported = latestRaw()
+                if (anchorFrameNs == 0L) {
+                    lastReportedMs = reported
+                    anchorPosMs = reported
+                    anchorFrameNs = frameNs
+                    smoothPosState.longValue = reported
+                    return@withFrameNanos
+                }
+
+                val elapsedMs = ((frameNs - anchorFrameNs) / 1_000_000L).coerceAtLeast(0L)
+                val predicted = anchorPosMs + elapsedMs
+
+                if (reported != lastReportedMs) {
+                    lastReportedMs = reported
+                    val isSeekJump = reported < predicted - 140L || abs(reported - predicted) > 420L
+                    val nextAnchor = if (isSeekJump) {
+                        reported
+                    } else {
+                        maxOf(reported, predicted.coerceAtMost(reported + 90L))
+                    }
+                    anchorPosMs = nextAnchor
+                    anchorFrameNs = frameNs
+                    smoothPosState.longValue = nextAnchor
+                } else {
+                    smoothPosState.longValue = predicted.coerceAtMost(lastReportedMs + 480L)
+                }
+            }
+        }
+    }
+
+    return remember(smoothPosState, isPlaying, smoothMotion) {
+        if (isPlaying && smoothMotion) {
+            { smoothPosState.longValue }
+        } else {
+            rawPositionProvider
+        }
+    }
 }

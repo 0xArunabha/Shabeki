@@ -10,13 +10,16 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -199,10 +202,15 @@ private class SweepFrameCache {
         line: LyricLine,
         nextLineStartMs: Long,
         textLength: Int,
-        posMs: Long
+        posMs: Long,
+        paceLongGaps: Boolean = false
     ): SweepHeadMetrics? {
         if (posMs == this.posMs && layout === this.layout) return metrics
-        val charOffset = LyricsTimingEngine.computeActiveCharOffset(line, nextLineStartMs, posMs)
+        val charOffset = if (paceLongGaps) {
+            LyricsTimingEngine.computeFocusCharOffset(line, nextLineStartMs, posMs)
+        } else {
+            LyricsTimingEngine.computeActiveCharOffset(line, nextLineStartMs, posMs)
+        }
         val resolved = computeSweepHeadMetrics(layout, textLength, charOffset)
         this.posMs = posMs
         this.layout = layout
@@ -235,16 +243,21 @@ fun LyricSweepText(
     pastColor: Color,
     textAlign: TextAlign,
     modifier: Modifier = Modifier,
-    useSerif: Boolean = true
+    useSerif: Boolean = true,
+    sweepAllSyncedLines: Boolean = false,
+    expressiveWave: Boolean = false,
+    spotlightColor: Color = Color.Unspecified
 ) {
     val density = LocalDensity.current
-    val featherPx = remember(density) { with(density) { 22.dp.toPx() } }
-    val spanBehindPx = remember(density) { with(density) { 96.dp.toPx() } }
-    val spanAheadPx = remember(density) { with(density) { 42.dp.toPx() } }
-    val liftPx = remember(density) { with(density) { 2.2.dp.toPx() } }
-    val bloomLagPx = remember(density) { with(density) { 18.dp.toPx() } }
-    val bloomSpanPx = remember(density) { with(density) { 78.dp.toPx() } }
-    val bloomRPx = remember(density) { with(density) { 2.0.dp.toPx() } }
+    val featherPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 30.dp else 22.dp).toPx() } }
+    val spanBehindPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 118.dp else 96.dp).toPx() } }
+    val spanAheadPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 56.dp else 42.dp).toPx() } }
+    val liftPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 4.8.dp else 2.2.dp).toPx() } }
+    val bloomLagPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 22.dp else 18.dp).toPx() } }
+    val bloomSpanPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 96.dp else 78.dp).toPx() } }
+    val bloomRPx = remember(density, expressiveWave) { with(density) { (if (expressiveWave) 3.0.dp else 2.0.dp).toPx() } }
+    val spotlightRadiusPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val waveZoomAmt = if (expressiveWave) 0.125f else 0.055f
 
     val displayText = remember(line.text, useSerif) { stylizeScriptText(line.text, useSerif = useSerif) }
     val resolvedStyle = remember(baseStyle, line.text, textAlign, useSerif) {
@@ -258,7 +271,7 @@ fun LyricSweepText(
 
     val effectiveMotion = if (reduceMotion) LyricsMotionStyle.STATIC else motionStyle
     val hasWordTiming = line.words.isNotEmpty()
-    val useSweep = isActive && hasWordTiming && effectiveMotion != LyricsMotionStyle.STATIC
+    val useSweep = isActive && (hasWordTiming || sweepAllSyncedLines) && effectiveMotion != LyricsMotionStyle.STATIC
 
     // The base text keeps one position in the tree whether the line is idle, active, or sweeping,
     // so going active only changes its colour. No re-measure, no re-wrap.
@@ -288,28 +301,36 @@ fun LyricSweepText(
                 clip = false
                 val layout = textLayout
                 val headMetrics = if (layout != null && size.width > 0f && size.height > 0f) {
-                    frameCache.resolve(layout, line, nextLineStartMs, displayText.length, positionProvider())
+                    frameCache.resolve(
+                        layout = layout,
+                        line = line,
+                        nextLineStartMs = nextLineStartMs,
+                        textLength = displayText.length,
+                        posMs = positionProvider(),
+                        paceLongGaps = sweepAllSyncedLines
+                    )
                 } else {
                     null
                 }
+                val clipTopOffsetPx = if (expressiveWave) 5.dp.toPx() else 0f
                 if (headMetrics != null) {
                     shader.setFloatUniform("layerSize", size.width, size.height)
                     shader.setFloatUniform("headX", headMetrics.headX)
                     shader.setFloatUniform("spanBehind", spanBehindPx)
                     shader.setFloatUniform("spanAhead", spanAheadPx)
                     shader.setFloatUniform("liftPx", if (enableLift) liftPx else 0f)
-                    shader.setFloatUniform("zoomAmt", if (enableLift) 0.055f else 0f)
-                    shader.setFloatUniform("baseY", headMetrics.baseY)
-                    shader.setFloatUniform("lineTop", headMetrics.lineTop)
-                    shader.setFloatUniform("lineBottom", headMetrics.lineBottom)
+                    shader.setFloatUniform("zoomAmt", if (enableLift) waveZoomAmt else 0f)
+                    shader.setFloatUniform("baseY", headMetrics.baseY + clipTopOffsetPx)
+                    shader.setFloatUniform("lineTop", headMetrics.lineTop + clipTopOffsetPx)
+                    shader.setFloatUniform("lineBottom", headMetrics.lineBottom + clipTopOffsetPx)
                     shader.setFloatUniform("lineStart", headMetrics.lineStart)
-                    shader.setFloatUniform("prevTop", headMetrics.prevTop)
-                    shader.setFloatUniform("prevBottom", headMetrics.prevBottom)
+                    shader.setFloatUniform("prevTop", headMetrics.prevTop + clipTopOffsetPx)
+                    shader.setFloatUniform("prevBottom", headMetrics.prevBottom + clipTopOffsetPx)
                     shader.setFloatUniform("prevEnd", headMetrics.prevEnd)
-                    shader.setFloatUniform("prevBaseY", headMetrics.prevBaseY)
+                    shader.setFloatUniform("prevBaseY", headMetrics.prevBaseY + clipTopOffsetPx)
                     shader.setFloatUniform("hasPrev", if (headMetrics.hasPrev) 1f else 0f)
                     shader.setFloatUniform("flowDir", if (headMetrics.isRtl) -1f else 1f)
-                    shader.setFloatUniform("bloom", if (enableLift) 0.34f else 0.22f)
+                    shader.setFloatUniform("bloom", if (enableLift) (if (expressiveWave) 0.58f else 0.34f) else 0.22f)
                     shader.setFloatUniform("bloomR", bloomRPx)
                     shader.setFloatUniform("bloomLag", bloomLagPx)
                     shader.setFloatUniform("bloomSpan", bloomSpanPx)
@@ -330,13 +351,60 @@ fun LyricSweepText(
         Modifier
     }
 
-    Box(modifier = modifier.then(shaderModifier)) {
+    val glowModifier = if (useSweep && spotlightColor != Color.Unspecified) {
+        Modifier.drawWithCache {
+            val orbBrush = Brush.radialGradient(
+                colors = listOf(spotlightColor.copy(alpha = 0.28f), Color.Transparent),
+                center = Offset.Zero,
+                radius = spotlightRadiusPx
+            )
+            onDrawWithContent {
+                val layout = textLayout
+                val metrics = if (layout != null && size.width > 0f) {
+                    frameCache.resolve(
+                        layout = layout,
+                        line = line,
+                        nextLineStartMs = nextLineStartMs,
+                        textLength = displayText.length,
+                        posMs = positionProvider(),
+                        paceLongGaps = sweepAllSyncedLines
+                    )
+                } else {
+                    null
+                }
+                if (metrics != null) {
+                    val cx = metrics.headX
+                    val cy = (metrics.lineTop + metrics.lineBottom) * 0.5f + if (expressiveWave) 5.dp.toPx() else 0f
+                    translate(left = cx, top = cy) {
+                        drawCircle(
+                            brush = orbBrush,
+                            radius = spotlightRadiusPx,
+                            center = Offset.Zero
+                        )
+                    }
+                }
+                drawContent()
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    val textInnerModifier = if (expressiveWave) {
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 5.dp, bottom = 2.dp)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+
+    Box(modifier = modifier.then(glowModifier).then(shaderModifier)) {
         Text(
             text = displayText,
             style = resolvedStyle,
             color = baseColor,
             onTextLayout = { textLayout = it },
-            modifier = Modifier.fillMaxWidth()
+            modifier = textInnerModifier
         )
         if (useSweep) {
             Box(
@@ -348,8 +416,14 @@ fun LyricSweepText(
                         // activated line can never flash fully lit for one frame.
                         val layout = textLayout ?: return@drawWithContent
                         val metrics = frameCache.resolve(
-                            layout, line, nextLineStartMs, displayText.length, positionProvider()
+                            layout = layout,
+                            line = line,
+                            nextLineStartMs = nextLineStartMs,
+                            textLength = displayText.length,
+                            posMs = positionProvider(),
+                            paceLongGaps = sweepAllSyncedLines
                         ) ?: return@drawWithContent
+                        val topOffsetPx = if (expressiveWave) 5.dp.toPx() else 0f
                         drawContent()
                         val count = layout.lineCount
                         val cur = metrics.curVisualLine.coerceIn(0, count - 1)
@@ -357,8 +431,8 @@ fun LyricSweepText(
                         // Visual lines above the head stay fully lit: a DstIn with an opaque source
                         // is a no-op, so they need no draw call at all. Only the head line (feathered
                         // gradient) and everything below it (cleared) are masked.
-                        val curTop = if (cur == 0) 0f else layout.getLineTop(cur)
-                        val curBottom = if (cur == count - 1) size.height else layout.getLineBottom(cur)
+                        val curTop = (if (cur == 0) 0f else layout.getLineTop(cur) + topOffsetPx)
+                        val curBottom = if (cur == count - 1) size.height else layout.getLineBottom(cur) + topOffsetPx
                         val curHeight = (curBottom - curTop).coerceAtLeast(0f)
                         if (curHeight > 0f) {
                             val gradStart = metrics.headX - featherPx
@@ -388,7 +462,7 @@ fun LyricSweepText(
                     text = displayText,
                     style = resolvedStyle,
                     color = litColor,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = textInnerModifier
                 )
             }
         }

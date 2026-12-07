@@ -88,4 +88,16 @@ class LyricsTimingEngineTest {
         assertEquals(6_500L, LyricsTimingEngine.resolveNextLineStartMs(lyrics, 0))
         assertEquals(-1L, LyricsTimingEngine.resolveNextLineStartMs(lyrics, 2))
     }
+
+    @Test
+    fun computeFocusCharOffsetPacesLongInstrumentalBreaks() {
+        val longGapLine = LyricLine(timeMs = 1_000L, text = "Short chorus")
+        // Next line is 12s away, so 12-char line paces smoothly within ~2.4s instead of stalling.
+        val pacedAtTwoFourSec = LyricsTimingEngine.computeFocusCharOffset(longGapLine, 13_000L, 3_400L)
+        assertEquals(longGapLine.text.length.toFloat(), pacedAtTwoFourSec, 0.01f)
+
+        val normalLine = LyricLine(timeMs = 1_000L, text = "Short chorus")
+        val halfwayNormal = LyricsTimingEngine.computeFocusCharOffset(normalLine, 4_000L, 2_500L)
+        assertEquals(normalLine.text.length / 2f, halfwayNormal, 0.01f)
+    }
 }
