@@ -1,41 +1,26 @@
 package com.shabeki.player.ui.screens
 
-import com.shabeki.player.ui.components.nowPlayingHeroTarget
-import com.shabeki.player.ui.components.rememberNowPlayingHeroImageReady
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,29 +40,16 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
@@ -98,7 +70,7 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
-import com.shabeki.player.ui.components.TrackCoverImage
+import com.shabeki.player.ui.components.LivingCoverDeck
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
 import com.shabeki.player.ui.theme.ShabekiTheme
@@ -378,53 +350,13 @@ internal fun MonolithSleeveDeck(
     lyricOffsetMs: Long = 0L,
     isPlaying: Boolean = false,
     onSkipPrevious: () -> Unit = {},
-    onSkipNext: () -> Unit = {}
+    onSkipNext: () -> Unit = {},
+    queue: List<Track> = emptyList(),
+    albumSeedColor: Color? = null,
+    onOpenQueue: () -> Unit = onOpenLinerNotes
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val swipeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
-
-    var swipeDragOffset by remember { mutableFloatStateOf(0f) }
-    val animatedSwipeOffset by animateFloatAsState(
-        targetValue = swipeDragOffset,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = 420f
-        ),
-        label = "sleeveSwipeOffset"
-    )
-
-    // Smooth peeking vinyl disc emergence + inertial rotation while playing
-    val peekingDiscOffset by animateDpAsState(
-        targetValue = if (isPlaying) 0.dp else (-18).dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = 320f
-        ),
-        label = "sleeveDiscPeek"
-    )
-    var vinylAngle by remember { mutableFloatStateOf(0f) }
-    var vinylVel by remember { mutableFloatStateOf(if (isPlaying) 54f else 0f) }
-    LaunchedEffect(isPlaying) {
-        var last = 0L
-        while (isPlaying || vinylVel > 0.1f) {
-            withFrameNanos { now ->
-                if (last != 0L) {
-                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    if (isPlaying) {
-                        vinylVel += (54f - vinylVel) * (dt * 6f).coerceIn(0f, 1f)
-                    } else {
-                        vinylVel = (vinylVel - 120f * dt).coerceAtLeast(0f)
-                    }
-                    vinylAngle = (vinylAngle + vinylVel * dt) % 360f
-                }
-                last = now
-            }
-            if (!isPlaying && vinylVel <= 0.1f) break
-        }
-    }
 
     val isUnsyncedOnly = remember(lyrics) {
         lyrics.isNotEmpty() && lyrics.none { it.timeMs >= 0L }
@@ -453,148 +385,23 @@ internal fun MonolithSleeveDeck(
     }
 
     val hasRealLyrics = activeLine != null
-    val editionTag = remember(track?.sourceType, track?.catalogNumber) {
-        if (track?.sourceType == SourceType.ARCHIVE_ORG) {
-            track.catalogNumber.takeIf { it.isNotBlank() } ?: "HI-RES"
-        } else {
-            null
-        }
-    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            val sleeveSize = (maxWidth * 0.78f).coerceAtMost(292.dp)
-            val vinylSize = sleeveSize * 0.93f
-            val vinylPeek = 40.dp
-
-            Box(
-                modifier = Modifier
-                    .width(sleeveSize + vinylPeek)
-                    .height(sleeveSize),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                // Lit vinyl record peeking out the right edge behind the sleeve
-                VinylDiscCanvas(
-                    accentColor = colors.primary,
-                    coreColor = colors.surfaceContainerLowest,
-                    modifier = Modifier
-                        .size(vinylSize)
-                        .align(Alignment.CenterEnd)
-                        .offset {
-                            androidx.compose.ui.unit.IntOffset(
-                                ((peekingDiscOffset.toPx()) * 0.4f).toInt(),
-                                0
-                            )
-                        }
-                        .graphicsLayer { rotationZ = vinylAngle }
-                )
-
-                // Frameless Gatefold Cover Sleeve with swipe-to-skip gesture
-                AnimatedContent(
-                    targetState = track,
-                    contentKey = { it?.id ?: "" },
-                    modifier = Modifier
-                        .size(sleeveSize)
-                        .nowPlayingHeroTarget(cornerRadius = 8.dp, targetSizePx = 1024, elevation = 24.dp)
-                        .align(Alignment.CenterStart)
-                        .pointerInput(track?.id) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (swipeDragOffset <= -swipeThresholdPx) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onSkipNext()
-                                    } else if (swipeDragOffset >= swipeThresholdPx) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onSkipPrevious()
-                                    }
-                                    swipeDragOffset = 0f
-                                },
-                                onDragCancel = { swipeDragOffset = 0f },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    swipeDragOffset = (swipeDragOffset + dragAmount * 0.72f)
-                                        .coerceIn(-swipeThresholdPx * 1.45f, swipeThresholdPx * 1.45f)
-                                }
-                            )
-                        }
-                        .graphicsLayer {
-                            translationX = animatedSwipeOffset
-                            rotationZ = (animatedSwipeOffset / swipeThresholdPx) * 2.5f
-                        },
-                    transitionSpec = {
-                        (slideInHorizontally(tween(240)) { it / 5 } +
-                            scaleIn(initialScale = 0.94f, animationSpec = tween(240)) +
-                            fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
-                    },
-                    label = "sleeveArtworkSwap"
-                ) { renderedTrack ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .shadow(
-                                elevation = 24.dp,
-                                shape = RoundedCornerShape(8.dp),
-                                ambientColor = Color.Black,
-                                spotColor = Color.Black
-                            )
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainer)
-                    ) {
-                        TrackCoverImage(
-                            track = renderedTrack,
-                            resolveCoverResId = resolveCoverResId,
-                            contentDescription = renderedTrack?.album ?: "Cover",
-                            targetSizePx = 1024,
-                            onImageReady = rememberNowPlayingHeroImageReady()
-                        )
-
-                        // Subtle physical paper-sleeve crease + hairline catchlight
-                        Canvas(Modifier.fillMaxSize()) {
-                            val creaseX = 10.dp.toPx()
-                            drawLine(
-                                color = Color.Black.copy(alpha = 0.24f),
-                                start = Offset(creaseX, 0f),
-                                end = Offset(creaseX, size.height),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            drawRect(
-                                color = Color.White.copy(alpha = 0.08f),
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                        }
-
-                        // Flush Obi Strip rendered only for curated archival pressings
-                        if (!editionTag.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(24.dp)
-                                    .background(Color(0xFF141B1A).copy(alpha = 0.90f))
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = editionTag.uppercase(),
-                                    color = colors.primary,
-                                    style = typo.monoMicro.copy(fontSize = 8.sp, letterSpacing = 1.4.sp),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.graphicsLayer { rotationZ = -90f }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Living cover: tilting jacket that turns over to its back, with the record sliding out.
+        LivingCoverDeck(
+            track = track,
+            queue = queue,
+            isPlaying = isPlaying,
+            resolveCoverResId = resolveCoverResId,
+            albumSeedColor = albumSeedColor,
+            onSkipPrevious = onSkipPrevious,
+            onSkipNext = onSkipNext,
+            onOpenQueue = onOpenQueue
+        )
 
         // Clean inline synced lyrics pill (single subtle line below sleeve, opens full Lyrics)
         val allowLyricsEntry = track != null && !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK
@@ -678,84 +485,6 @@ internal fun MonolithSleeveDeck(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun VinylDiscCanvas(
-    accentColor: Color,
-    coreColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val outerRadius = size.minDimension / 2f
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF161A1A), Color(0xFF0A0D0D), Color(0xFF050707)),
-                center = center,
-                radius = outerRadius
-            ),
-            radius = outerRadius,
-            center = center
-        )
-
-        val grooveStart = outerRadius * 0.42f
-        val grooveEnd = outerRadius * 0.96f
-        val step = 3.2.dp.toPx()
-        var r = grooveStart
-        var index = 0
-        while (r < grooveEnd) {
-            val alpha = if (index % 3 == 0) 0.11f else 0.05f
-            drawCircle(
-                color = Color.White.copy(alpha = alpha),
-                radius = r,
-                center = center,
-                style = Stroke(width = 0.75.dp.toPx())
-            )
-            r += step
-            index++
-        }
-
-        val sheenInset = outerRadius * 0.18f
-        val sheenSize = Size(size.width - sheenInset * 2f, size.height - sheenInset * 2f)
-        val sheenTopLeft = Offset(sheenInset, sheenInset)
-        drawArc(
-            color = Color.White.copy(alpha = 0.09f),
-            startAngle = -55f,
-            sweepAngle = 42f,
-            useCenter = false,
-            topLeft = sheenTopLeft,
-            size = sheenSize,
-            style = Stroke(width = outerRadius * 0.34f, cap = StrokeCap.Butt)
-        )
-        drawArc(
-            color = Color.White.copy(alpha = 0.05f),
-            startAngle = 125f,
-            sweepAngle = 42f,
-            useCenter = false,
-            topLeft = sheenTopLeft,
-            size = sheenSize,
-            style = Stroke(width = outerRadius * 0.34f, cap = StrokeCap.Butt)
-        )
-
-        drawCircle(
-            color = accentColor.copy(alpha = 0.65f),
-            radius = outerRadius * 0.32f,
-            center = center
-        )
-        drawCircle(
-            color = coreColor,
-            radius = outerRadius * 0.06f,
-            center = center
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.16f),
-            radius = outerRadius - 0.5.dp.toPx(),
-            center = center,
-            style = Stroke(width = 1.dp.toPx())
-        )
     }
 }
 

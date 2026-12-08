@@ -420,7 +420,10 @@ fun PlatterScreen(
                         lyricOffsetMs = lyricOffsetMs,
                         isPlaying = playback.isPlaying,
                         onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext
+                        onSkipNext = onSkipNext,
+                        queue = playback.queue,
+                        albumSeedColor = albumSeedColor,
+                        onOpenQueue = onOpenQueue
                     )
                 }
             }

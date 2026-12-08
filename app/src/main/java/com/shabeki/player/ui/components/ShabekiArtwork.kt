@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -35,6 +36,10 @@ import com.shabeki.player.ui.theme.NewsreaderFamily
 /**
  * Shared artwork renderer supporting local embedded audio thumbnails, remote album art URLs,
  * bundled archival drawables, and a lightweight zero-Canvas monogram placeholder when missing/loading.
+ *
+ * Pass [richFallback] on large covers (Now playing) to print a generated jacket instead of the
+ * plain monogram tile when a track has no artwork. Keep it off in lists so rows stay cheap.
+ * [richParallax] lets that jacket drift with tilt.
  */
 @Composable
 fun TrackCoverImage(
@@ -45,7 +50,9 @@ fun TrackCoverImage(
     contentScale: ContentScale = ContentScale.Crop,
     targetSizePx: Int = 360,
     showPlaceholder: Boolean = true,
-    onImageReady: (() -> Unit)? = null
+    onImageReady: (() -> Unit)? = null,
+    richFallback: Boolean = false,
+    richParallax: () -> Offset = NoParallax
 ) {
     val context = LocalContext.current
     val bundledRes = remember(track?.localCoverRes) { resolveCoverResId(track?.localCoverRes) }
@@ -130,6 +137,13 @@ fun TrackCoverImage(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+        }
+        richFallback -> {
+            GenerativeTrackJacket(
+                track = track,
+                modifier = modifier.fillMaxSize(),
+                parallax = richParallax
+            )
         }
         else -> {
             MonogramVinylPlaceholder(track = track, modifier = modifier)

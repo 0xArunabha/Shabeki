@@ -328,6 +328,7 @@ fun LyricsFocusView(
                 contentDescription = track?.album ?: "Cover artwork",
                 targetSizePx = 720,
                 onImageReady = rememberNowPlayingHeroImageReady(),
+                richFallback = true,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()

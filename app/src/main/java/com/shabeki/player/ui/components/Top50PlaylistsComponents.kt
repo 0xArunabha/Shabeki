@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.shabeki.player.R
 import com.shabeki.player.data.model.TopChartPlaylist
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -331,8 +335,21 @@ fun Top50PlaylistCard(
 }
 
 /**
- * Bespoke editorial vinyl-jacket cover for Top 50 Chart playlists with region-specific Canvas
- * geometry, Newsreader "50" numeral, and overlapping mini album thumbnails from the chart's top songs.
+ * Printed Country Edition sleeve for a country chart, keyed by chart id, or 0 when the chart has none
+ * (World and Pop keep the typographic jacket). The artwork is drawn in design/country-editions.
+ */
+internal fun editionCoverRes(chartId: String): Int = when (chartId) {
+    "top50_in" -> R.drawable.edition_in
+    "top50_us" -> R.drawable.edition_us
+    "top50_gb" -> R.drawable.edition_gb
+    "top50_jp" -> R.drawable.edition_jp
+    else -> 0
+}
+
+/**
+ * Cover for Top 50 Chart playlists. Country charts show their printed Country Edition sleeve; the others get the
+ * bespoke editorial vinyl-jacket with Newsreader "50" numeral and overlapping mini album thumbnails from the
+ * chart's top songs.
  */
 @Composable
 fun Top50PlaylistCover(
@@ -342,6 +359,17 @@ fun Top50PlaylistCover(
     showTrackStack: Boolean = true,
     compactHeader: Boolean = false
 ) {
+    val editionRes = editionCoverRes(playlist.id)
+    if (editionRes != 0) {
+        Image(
+            painter = painterResource(editionRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+        return
+    }
+
     val colors = LocalShabekiColors.current
 
     Box(

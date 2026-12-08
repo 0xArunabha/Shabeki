@@ -140,14 +140,14 @@ object PlaylistCoverStyleStore {
     }
 }
 
-private data class PressingColorway(
+internal data class PressingColorway(
     val paper: Color,
     val accent: Color,
     val secondary: Color,
     val ink: Color
 )
 
-private val PRESSING_COLORWAYS = listOf(
+internal val PRESSING_COLORWAYS = listOf(
     PressingColorway(
         paper = Color(0xFFECE2CF),
         accent = Color(0xFFBF5335),
