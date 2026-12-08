@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,10 +25,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -36,8 +47,11 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.shabeki.player.data.model.Track
@@ -47,13 +61,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Scale and dim applied to the room behind a fully open Now Playing sheet. */
 private const val SHELL_SCALE_AT_FULL = 0.945f
 private const val SHELL_ALPHA_AT_FULL = 0.78f
+
+/** Corner radius the room behind the sheet rounds off to as it recedes, like a card sliding back. */
+private val ShellCornerRadiusAtFull = 22.dp
+
+/** How much the flying cover swells at the middle of its flight, and the extra shadow it throws. */
+private const val HERO_LIFT_SCALE = 0.045f
+private val HeroLiftElevation = 14.dp
+
+/** Seconds of coasting added to the sheet's position on release, to judge where it was headed. */
+private const val RELEASE_PROJECTION_SEC = 0.16f
 
 /** Corner radius of the mini player's thumbnail, where the flying cover starts and lands. */
 private val MiniArtCornerRadius = 6.dp
@@ -61,8 +86,36 @@ private val MiniArtCornerRadius = 6.dp
 /** Corner radius of the sheet's top edge while it is partly open. */
 private val SheetTopCornerRadius = 20.dp
 
-/** Where the flying cover hands over to the real one: it fades out across this progress window. */
-private const val HERO_HANDOFF_START = 0.82f
+/** Sheet progress by which the sheet has faded all the way in and is fully opaque. */
+private const val SHEET_OPAQUE_AT = 0.22f
+
+/**
+ * The part of the room that is still on view while Now Playing covers it: from the top down to
+ * [bottom], with the top corners rounded by [corner]. Clipping the room's layer to this lets the GPU
+ * skip everything below the sheet's edge, and only the clip's numbers change from frame to frame.
+ *
+ * The bottom corners are rounded too, so [bottom] is set a corner's radius past the line it is
+ * meant to stop at; that keeps the rounded-off bits underneath the sheet.
+ */
+internal data class RoomWindowShape(val bottom: Float, val corner: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val b = bottom.coerceIn(0f, size.height)
+        return if (corner > 0.5f) {
+            Outline.Rounded(RoundRect(0f, 0f, size.width, b, CornerRadius(corner, corner)))
+        } else {
+            Outline.Rectangle(Rect(0f, 0f, size.width, b))
+        }
+    }
+}
+
+/**
+ * The flying cover rides on the sheet, a little ahead of the slot the deck's own cover will fill, and
+ * closes that gap as the sheet rises. By [HERO_LOCK_END] it sits exactly on the deck's cover, so the
+ * hand-over (the flying cover fading out above an already opaque deck cover) cannot be seen, and it
+ * is gone by [HERO_FADE_END].
+ */
+private const val HERO_LOCK_END = 0.88f
+private const val HERO_FADE_END = 0.97f
 
 /** Longest the flying cover waits on the open deck for the deck's own cover to load. */
 private const val HERO_LANDING_TIMEOUT_MS = 700L
@@ -103,6 +156,7 @@ class NowPlayingSheetState internal constructor(
     internal var flingThresholdPx = 1000f
     internal var onOpen: () -> Unit = {}
     internal var onClose: () -> Unit = {}
+    internal var haptic: HapticFeedback? = null
 
     private var settleJob: Job? = null
     private var velocity = 0f
@@ -136,15 +190,73 @@ class NowPlayingSheetState internal constructor(
         return containerHeightPx
     }
 
+    /**
+     * True while the sheet's content is composed and laid out. The first frames of a drag can be
+     * spent building it; until it exists nothing about the room or the mini player should move,
+     * or the mini player would fade away with nothing arriving in its place.
+     */
+    internal var sheetUp by mutableStateOf(false)
+
+    /** The progress the room, the mini player and the flying cover are drawn at. */
+    private val visualProgress: Float get() = if (sheetUp) clampedProgress else 0f
+
     /** Scale for the room behind the sheet at the current progress. */
     fun shellScale(): Float =
-        if (reduceMotion) 1f else lerpFloat(1f, SHELL_SCALE_AT_FULL, clampedProgress)
+        if (reduceMotion) 1f else lerpFloat(1f, SHELL_SCALE_AT_FULL, visualProgress)
 
-    /** Alpha for the room behind the sheet at the current progress. */
-    fun shellAlpha(): Float = lerpFloat(1f, SHELL_ALPHA_AT_FULL, clampedProgress)
+    /**
+     * How strongly the room's own colour is painted over it as the sheet rises. That looks the
+     * same as fading the room, without making the GPU copy a whole screen on every frame.
+     */
+    fun roomDimAlpha(): Float = (1f - SHELL_ALPHA_AT_FULL) * visualProgress
+
+    /** True once the sheet fills the screen: the room behind it can't be seen, so it isn't drawn. */
+    internal val coversRoom: Boolean get() = sheetUp && progress >= 0.999f
+
+    /**
+     * Screen y (0 at the top, [screenHeightPx] at the bottom) above which the room can still be
+     * seen. Once the sheet is opaque it hides everything below its top edge, so anything the room
+     * paints down there is wasted GPU work on every frame of the rise. It is [screenHeightPx]
+     * (nothing hidden) until the sheet has faded all the way in.
+     */
+    fun roomVisibleBottomPx(screenHeightPx: Float, density: Density): Float {
+        val p = visualProgress
+        if (p < SHEET_OPAQUE_AT) return screenHeightPx
+        // The sheet's rounded top corners let a little of the room show beside them.
+        val corner = with(density) { SheetTopCornerRadius.toPx() } * (1f - p)
+        return (collapsedOffsetPx() * (1f - p) + corner).coerceIn(0f, screenHeightPx)
+    }
+
+    /**
+     * [roomVisibleBottomPx] expressed in the room's own coordinates. The room is drawn scaled
+     * about its centre by [roomScale], so a position on the screen maps back through that scale.
+     */
+    fun roomWindowBottomPx(roomHeightPx: Float, roomScale: Float, density: Density): Float {
+        val visible = roomVisibleBottomPx(roomHeightPx, density)
+        if (visible >= roomHeightPx) return roomHeightPx
+        val centre = roomHeightPx / 2f
+        return (centre + (visible - centre) / roomScale.coerceAtLeast(0.01f)).coerceIn(0f, roomHeightPx)
+    }
+
+    /** Corner radius for the room behind the sheet: it rounds off as it recedes. */
+    fun shellCornerRadius(): Dp =
+        if (reduceMotion) 0.dp else ShellCornerRadiusAtFull * smoothStep(0f, 0.6f, visualProgress)
 
     /** Alpha for the mini player: it gives way quickly as the sheet rises out of it. */
-    fun miniStripAlpha(): Float = 1f - smoothStep(0f, 0.25f, clampedProgress)
+    fun miniStripAlpha(): Float = 1f - smoothStep(0f, 0.25f, visualProgress)
+
+    /**
+     * 0 at both ends of the cover's flight and 1 at its middle: how far it has lifted off the
+     * page. It is spent before the hand-over to the deck's own cover, so the two always match.
+     */
+    internal fun heroLift(): Float {
+        if (reduceMotion) return 0f
+        val t = (clampedProgress / HERO_LOCK_END).coerceIn(0f, 1f)
+        return sin(PI.toFloat() * t)
+    }
+
+    /** 0 where the flying cover leaves the mini player, 1 once it has settled onto the deck's cover. */
+    internal fun heroSettle(): Float = smoothStep(0f, HERO_LOCK_END, clampedProgress)
 
     /** True while the cover is flying between the mini player and the deck. */
     internal val heroInFlight: Boolean
@@ -163,7 +275,17 @@ class NowPlayingSheetState internal constructor(
      * It stays fully drawn while the deck's cover is still loading.
      */
     internal fun heroAlpha(): Float =
-        if (!heroTargetReady) 1f else 1f - smoothStep(HERO_HANDOFF_START, 1f, clampedProgress)
+        if (!heroTargetReady) 1f else 1f - smoothStep(HERO_LOCK_END, HERO_FADE_END, clampedProgress)
+
+    /**
+     * Alpha of the deck's own cover while the flying cover is in the air. It stays out of sight until
+     * the flying cover sits exactly on it, and is then opaque underneath, so the flying cover fading
+     * out reveals the identical cover instead of dissolving into it (two covers cross-fading with
+     * complementary alphas would dip to three quarters opacity halfway, and read as the cover
+     * fading out).
+     */
+    internal fun heroDeckAlpha(): Float =
+        if (heroTargetReady && clampedProgress >= HERO_LOCK_END) 1f else 0f
 
     /** Called by the deck's cover once its image is showing. */
     internal fun markHeroTargetReady() {
@@ -186,18 +308,36 @@ class NowPlayingSheetState internal constructor(
         if (!isDragging) return
         isDragging = false
         val travel = collapsedOffsetPx()
+        // Judge by where the sheet was headed, not only where it is: a firm flick that has not
+        // yet passed the middle still carries it across, and a slow drag back does not.
+        val projected = if (travel > 0f) {
+            progress - velocityYPxPerSec / travel * RELEASE_PROJECTION_SEC
+        } else {
+            progress
+        }
         val target = when {
             velocityYPxPerSec < -flingThresholdPx -> 1f
             velocityYPxPerSec > flingThresholdPx -> 0f
-            progress >= 0.5f -> 1f
+            projected >= 0.5f -> 1f
             else -> 0f
         }
         velocity = if (travel > 0f) -velocityYPxPerSec / travel else 0f
         val wantsOpen = target >= 1f
         if (wantsOpen != expanded) {
+            commitHaptic()
             if (wantsOpen) onOpen() else onClose()
         }
         animateTo(target)
+    }
+
+    /** A light tick at the moment a drag commits the sheet to opening or closing. */
+    private fun commitHaptic() {
+        val type = if (Build.VERSION.SDK_INT >= 30) {
+            HapticFeedbackType.GestureThresholdActivate
+        } else {
+            HapticFeedbackType.TextHandleMove
+        }
+        haptic?.performHapticFeedback(type)
     }
 
     internal fun animateTo(target: Float) {
@@ -282,15 +422,23 @@ class NowPlayingSheetState internal constructor(
             size = Size(miniRest.width * scale, miniRest.height * scale)
         )
 
-        // The deck's cover rides on the sheet, so it moves with the sheet's slide.
-        val end = sheet.localBoundingBoxOf(target, clipBounds = false)
-            .translate(0f, collapsedOffsetPx() * (1f - p))
+        // The deck's cover rides on the sheet, so it moves with the sheet's slide. `slot` is where it
+        // is right now; `slotAtRest` is where it would be with the sheet fully collapsed.
+        val travel = collapsedOffsetPx()
+        val rest = sheet.localBoundingBoxOf(target, clipBounds = false)
+        val slot = rest.translate(0f, travel * (1f - p))
+        val slotAtRest = rest.translate(0f, travel)
 
+        // The flying cover is the slot plus an offset that starts out placing it exactly on the mini
+        // player's cover and fades to nothing. It therefore rises at the speed of the sheet, which is
+        // the speed of the finger, from the first pixel, and meets the deck's cover where it will land.
+        val g = heroSettle()
+        val keep = 1f - g
         return Rect(
-            left = lerpFloat(start.left, end.left, p),
-            top = lerpFloat(start.top, end.top, p),
-            right = lerpFloat(start.right, end.right, p),
-            bottom = lerpFloat(start.bottom, end.bottom, p)
+            left = slot.left + (start.left - slotAtRest.left) * keep,
+            top = slot.top + (start.top - slotAtRest.top) * keep,
+            right = slot.right + (start.right - slotAtRest.right) * keep,
+            bottom = slot.bottom + (start.bottom - slotAtRest.bottom) * keep
         )
     }
 
@@ -324,10 +472,12 @@ fun rememberNowPlayingSheetState(
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberReduceMotion()
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val state = remember { NowPlayingSheetState(scope, if (expanded) 1f else 0f) }
     SideEffect {
         state.onOpen = onOpen
         state.onClose = onClose
+        state.haptic = haptic
         state.reduceMotion = reduceMotion
         state.heroSuppressed = heroSuppressed
         state.flingThresholdPx = with(density) { 600.dp.toPx() }
@@ -353,31 +503,64 @@ fun NowPlayingSheetHost(
     content: @Composable () -> Unit
 ) {
     SideEffect { state.nestedScrollEnabled = nestedScrollEnabled }
+    // Once the content is gone the room and the mini player go back to their resting look.
+    DisposableEffect(state) {
+        onDispose { state.sheetUp = false }
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
                 val p = state.progress.coerceIn(0f, 1f)
                 translationY = state.collapsedOffsetPx() * (1f - p)
-                alpha = smoothStep(0f, 0.22f, p)
-                if (p < 1f) {
-                    val corner = SheetTopCornerRadius.toPx() * (1f - p)
-                    shape = RoundedCornerShape(topStart = corner, topEnd = corner)
-                    clip = true
-                } else {
-                    clip = false
-                }
+                alpha = smoothStep(0f, SHEET_OPAQUE_AT, p)
+                // The fade-in is a short, early part of the rise. Fading each draw by itself looks
+                // the same here and spares the GPU a full-screen offscreen pass on those frames.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                // No clip here. The rounded top corners are painted by the deck's own backdrop (see
+                // nowPlayingBackdrop): clipping the whole sheet would make the GPU clip everything
+                // drawn inside it on every frame, and clipping through a rectangle with unequal
+                // corners drew nothing at all on the test phone until it was switched off.
             }
             .nestedScroll(state.nestedScrollConnection)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onGloballyPositioned { state.sheetContentCoords = it }
+                .onGloballyPositioned {
+                    state.sheetContentCoords = it
+                    // The content has been built and laid out, so the room and mini player may start
+                    // giving way to it.
+                    state.sheetUp = true
+                }
         ) {
             CompositionLocalProvider(LocalNowPlayingSheet provides state) {
                 content()
             }
+        }
+    }
+}
+
+/**
+ * Paints [brush] as the deck's backdrop. While the sheet is rising its top corners are rounded, so
+ * it reads as a card sliding up out of the mini player, and they square off as it reaches the top.
+ * Outside the Now Playing sheet it is a plain fill.
+ */
+@Composable
+fun Modifier.nowPlayingBackdrop(brush: Brush): Modifier {
+    val state = LocalNowPlayingSheet.current
+    return this.drawBehind {
+        val p = state?.progress?.coerceIn(0f, 1f) ?: 1f
+        val r = SheetTopCornerRadius.toPx() * (1f - p)
+        if (r < 0.5f) {
+            drawRect(brush)
+        } else {
+            // Drawn taller than the sheet so only the top corners are rounded; the rest is off its end.
+            drawRoundRect(
+                brush = brush,
+                size = Size(size.width, size.height + r),
+                cornerRadius = CornerRadius(r, r)
+            )
         }
     }
 }
@@ -435,7 +618,7 @@ fun Modifier.nowPlayingHeroTarget(
     return this
         .onGloballyPositioned { if (state.heroOwner === owner) state.heroTargetCoords = it }
         .graphicsLayer {
-            alpha = if (state.heroOwner === owner && state.heroInFlight) 1f - state.heroAlpha() else 1f
+            alpha = if (state.heroOwner === owner && state.heroInFlight) state.heroDeckAlpha() else 1f
         }
 }
 
@@ -447,6 +630,25 @@ fun Modifier.nowPlayingHeroTarget(
 fun rememberNowPlayingHeroImageReady(): (() -> Unit)? {
     val state = LocalNowPlayingSheet.current ?: return null
     return remember(state) { { state.markHeroTargetReady() } }
+}
+
+/**
+ * Rises and fades one row of the Now Playing deck in as the sheet opens, so the deck settles
+ * into place row by row instead of arriving as one flat slab. [start] and [end] are the sheet
+ * progress between which the row appears. It follows the sheet rather than a clock, so
+ * dragging the sheet back down plays it exactly in reverse. Does nothing outside the sheet.
+ */
+@Composable
+fun Modifier.nowPlayingReveal(start: Float, end: Float, rise: Dp = 14.dp): Modifier {
+    val state = LocalNowPlayingSheet.current ?: return this
+    return this.graphicsLayer {
+        val t = if (state.reduceMotion) 1f else smoothStep(start, end, state.progress)
+        alpha = t
+        translationY = (1f - t) * rise.toPx()
+        // Fading each draw on its own matches fading the row as a group for a fade this short,
+        // and spares the GPU an offscreen copy of every row on every frame of the rise.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
 }
 
 /**
@@ -495,23 +697,43 @@ fun NowPlayingHeroOverlay(
         modifier = Modifier
             .fillMaxSize()
             .layout { measurable, constraints ->
-                val rect = state.currentHeroRect()
-                val width = (rect?.width ?: 0f).roundToInt().coerceAtLeast(1)
-                val height = (rect?.height ?: 0f).roundToInt().coerceAtLeast(1)
+                // Measured once, at the size of the deck's cover, and then moved and scaled by its
+                // layer. The flight costs a handful of layer properties per frame and no layout or
+                // redraw of the cover.
+                val deck = state.heroTargetCoords?.takeIf { it.isAttached }?.size
+                val width = (deck?.width ?: (constraints.maxWidth / 2)).coerceAtLeast(1)
+                val height = (deck?.height ?: (constraints.maxWidth / 2)).coerceAtLeast(1)
                 val placeable = measurable.measure(Constraints.fixed(width, height))
                 layout(constraints.maxWidth, constraints.maxHeight) {
-                    if (rect == null) return@layout
-                    val x = rect.left.roundToInt()
-                    val y = rect.top.roundToInt()
-                    placeable.placeWithLayer(x, y) {
-                        translationX = rect.left - x
-                        translationY = rect.top - y
-                        val p = state.progress.coerceIn(0f, 1f)
-                        val endRadius = if (spec.circle) min(width, height) / 2f else spec.cornerRadius.toPx()
-                        val radius = lerpFloat(MiniArtCornerRadius.toPx(), endRadius, p)
-                        shape = RoundedCornerShape(radius)
+                    placeable.placeWithLayer(0, 0) {
+                        val rect = state.currentHeroRect()
+                        if (rect == null) {
+                            alpha = 0f
+                            return@placeWithLayer
+                        }
+                        // How far the cover has settled onto the deck's cover: its corners and
+                        // shadow follow that, not the sheet, so they match at the hand-over.
+                        val g = state.heroSettle()
+                        // The cover lifts off the page on its way up: it swells a little and
+                        // throws a deeper shadow at mid-flight, then settles flat to match the
+                        // deck's own cover at hand-over.
+                        val lift = state.heroLift()
+                        val swell = 1f + HERO_LIFT_SCALE * lift
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        val fitX = rect.width / width * swell
+                        val fitY = rect.height / height * swell
+                        scaleX = fitX
+                        scaleY = fitY
+                        translationX = rect.left - (swell - 1f) * rect.width / 2f
+                        translationY = rect.top - (swell - 1f) * rect.height / 2f
+                        // The corner is set in the layer's own units, so it is divided by the
+                        // scale to land at the right size on screen.
+                        val endRadius =
+                            if (spec.circle) min(rect.width, rect.height) / 2f else spec.cornerRadius.toPx()
+                        val onScreenRadius = lerpFloat(MiniArtCornerRadius.toPx(), endRadius, g) * swell
+                        shape = RoundedCornerShape(onScreenRadius / ((fitX + fitY) / 2f).coerceAtLeast(0.01f))
                         clip = true
-                        shadowElevation = spec.elevation.toPx() * p
+                        shadowElevation = spec.elevation.toPx() * g + HeroLiftElevation.toPx() * lift
                         alpha = state.heroAlpha()
                     }
                 }

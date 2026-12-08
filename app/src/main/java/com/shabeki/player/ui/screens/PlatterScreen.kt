@@ -93,6 +93,8 @@ import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.AnimatedHeartIcon
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
 import com.shabeki.player.ui.components.ThreadSeekbar
+import com.shabeki.player.ui.components.nowPlayingBackdrop
+import com.shabeki.player.ui.components.nowPlayingReveal
 import com.shabeki.player.ui.components.TurntableDeck
 import com.shabeki.player.ui.components.lyrics.LyricsFocusView
 import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
@@ -264,8 +266,8 @@ fun PlatterScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(colors.surface)
-                        .background(backdropBrush)
+                        // One opaque fill, rounded at the top while the sheet is still rising.
+                        .nowPlayingBackdrop(backdropBrush)
                         .statusBarsPadding()
                         .navigationBarsPadding()
                 ) {
@@ -280,7 +282,9 @@ fun PlatterScreen(
                         // Borderless top bar. Pulling down anywhere on this deck (once it is
                         // scrolled to the top) drags the whole sheet; see NowPlayingSheetHost.
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nowPlayingReveal(start = 0.16f, end = 0.54f, rise = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                 Row(
@@ -432,7 +436,9 @@ fun PlatterScreen(
 
             // Track Title + Subtitle + Balanced Borderless Actions
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nowPlayingReveal(start = 0.34f, end = 0.72f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedContent(
@@ -531,6 +537,7 @@ fun PlatterScreen(
                 }
             }
             ThreadSeekbar(
+                modifier = Modifier.nowPlayingReveal(start = 0.42f, end = 0.80f),
                 positionMs = playback.positionMs,
                 durationMs = safeDuration,
                 onSeekToMs = onSeekToMs,
@@ -561,7 +568,9 @@ fun PlatterScreen(
             val repeatActive = playback.repeatOne || playback.repeatMode != 0
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nowPlayingReveal(start = 0.50f, end = 0.88f, rise = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -669,6 +678,7 @@ fun PlatterScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .nowPlayingReveal(start = 0.58f, end = 0.96f, rise = 16.dp)
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically

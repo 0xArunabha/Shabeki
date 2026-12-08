@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +112,8 @@ fun GenerativeJacket(
     BoxWithConstraints(modifier = modifier) {
         val w = maxWidth
         val showType = w >= 96.dp
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Its own layer: the print-in and the parallax redraw it, but not the type over it.
+        Canvas(modifier = Modifier.fillMaxSize().graphicsLayer()) {
             drawJacketGraphic(spec, reveal.value, parallax())
         }
         if (showType) {

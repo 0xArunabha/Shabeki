@@ -77,6 +77,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -124,6 +126,7 @@ import com.shabeki.player.ui.components.MiniPlatterStrip
 import com.shabeki.player.ui.components.NowPlayingHeroOverlay
 import com.shabeki.player.ui.components.NowPlayingSheetHost
 import com.shabeki.player.ui.components.nowPlayingSheetContainer
+import com.shabeki.player.ui.components.RoomWindowShape
 import com.shabeki.player.ui.components.nowPlayingShell
 import com.shabeki.player.ui.components.rememberNowPlayingSheetState
 import com.shabeki.player.ui.components.PlaylistImportSheet
@@ -622,7 +625,17 @@ fun ShabekiApp(
                         val scale = minOf(shellScale, nowPlayingSheet.shellScale())
                         scaleX = scale
                         scaleY = scale
-                        alpha = minOf(shellAlpha, nowPlayingSheet.shellAlpha())
+                        // Under a fully open sheet the room is out of sight, so it is not drawn at
+                        // all. Its dimming while the sheet rises is the scrim after this column.
+                        alpha = if (nowPlayingSheet.coversRoom) 0f else shellAlpha
+                        // The room rounds off its corners as Now Playing slides over it, and is only
+                        // drawn down to where the opaque sheet starts: below that is hidden anyway.
+                        val corner = nowPlayingSheet.shellCornerRadius().toPx()
+                        val bottom = nowPlayingSheet.roomWindowBottomPx(size.height, scale, this)
+                        if (corner > 0.5f || bottom < size.height) {
+                            shape = RoomWindowShape(bottom = bottom + corner, corner = corner)
+                            clip = true
+                        }
                     }
                     .nowPlayingShell(nowPlayingSheet)
                     .then(if (hasFullScreenOverlay) Modifier.clearAndSetSemantics {} else Modifier)
@@ -1026,6 +1039,21 @@ fun ShabekiApp(
                     )
                 }
             }
+
+            // The room dims as Now Playing rises over it. Painting the room's own colour over it
+            // at the same strength looks the same as fading it, without an offscreen copy, and it
+            // only needs to cover the strip the sheet hasn't reached yet.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val dim = nowPlayingSheet.roomDimAlpha()
+                        if (dim > 0.001f) {
+                            val bottom = nowPlayingSheet.roomVisibleBottomPx(size.height, this)
+                            drawRect(colors.surface, size = Size(size.width, bottom), alpha = dim)
+                        }
+                    }
+            )
 
             uiState.selectedBookForDetail?.let { detailBook ->
                 BookDetailPage(

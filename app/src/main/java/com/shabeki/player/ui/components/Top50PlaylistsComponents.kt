@@ -336,13 +336,15 @@ fun Top50PlaylistCard(
 
 /**
  * Printed Country Edition sleeve for a country chart, keyed by chart id, or 0 when the chart has none
- * (World and Pop keep the typographic jacket). The artwork is drawn in design/country-editions.
+ * (only a chart without a printed sleeve keeps the typographic jacket). The artwork is drawn in design/country-editions.
  */
 internal fun editionCoverRes(chartId: String): Int = when (chartId) {
     "top50_in" -> R.drawable.edition_in
     "top50_us" -> R.drawable.edition_us
     "top50_gb" -> R.drawable.edition_gb
     "top50_jp" -> R.drawable.edition_jp
+    "top50_world" -> R.drawable.edition_world
+    "top50_pop" -> R.drawable.edition_pop
     else -> 0
 }
 

@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.components.lyrics
 
+import com.shabeki.player.ui.components.nowPlayingBackdrop
 import com.shabeki.player.ui.components.nowPlayingSheetDrag
 import com.shabeki.player.ui.components.nowPlayingHeroTarget
 import com.shabeki.player.ui.components.rememberNowPlayingHeroImageReady
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
@@ -273,7 +275,8 @@ fun LyricsFocusView(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF090B0B))
+            // Rounded at the top while Now Playing is still rising; a plain fill otherwise.
+            .nowPlayingBackdrop(SolidColor(Color(0xFF090B0B)))
             // Single cached ambient shader set (zero idle per-frame gradient allocations)
             .drawWithCache {
                 val w = size.width

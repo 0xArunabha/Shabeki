@@ -1,6 +1,7 @@
 package com.shabeki.player.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,14 +35,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +64,7 @@ import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun MiniPlatterStrip(
@@ -201,7 +207,10 @@ fun MiniPlatterStrip(
                     }
                 )
             }
-            .clickable(onClick = onOpenPlatter)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenPlatter()
+            }
     ) {
         HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.7f))
 
@@ -356,27 +365,29 @@ private fun MiniProgressHairline(
     isLiveStream: Boolean
 ) {
     val colors = LocalShabekiColors.current
-    val pos by positionMsFlow.collectAsStateWithLifecycle()
-    val rawFraction = if (isLiveStream) 1f else (pos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    val smoothFraction by animateFloatAsState(
-        targetValue = rawFraction,
-        animationSpec = tween(240),
-        label = "miniProgressFill"
-    )
+    val trackColor = colors.surfaceContainerHighest
+    val fillColor = colors.primary
+    val pos = positionMsFlow.collectAsStateWithLifecycle()
+    val fractionNow = {
+        if (isLiveStream) 1f else (pos.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+    val fill = remember { Animatable(fractionNow()) }
+    LaunchedEffect(durationMs, isLiveStream) {
+        snapshotFlow(fractionNow).collectLatest { fill.animateTo(it, tween(240)) }
+    }
 
+    // The fill is read while drawing, in a layer of its own: each tick (and each frame of its
+    // easing) redraws two thin rectangles instead of recomposing and re-measuring the strip.
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(2.dp)
-            .background(colors.surfaceContainerHighest)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(smoothFraction)
-                .height(2.dp)
-                .background(colors.primary)
-        )
-    }
+            .graphicsLayer()
+            .drawBehind {
+                drawRect(trackColor)
+                drawRect(fillColor, size = Size(size.width * fill.value, size.height))
+            }
+    )
 }
 
 @Composable

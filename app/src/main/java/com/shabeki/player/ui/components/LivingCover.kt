@@ -5,6 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -65,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -101,6 +104,7 @@ import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -116,6 +120,9 @@ import kotlin.math.sin
 private const val JACKET_CORNER_DP = 8
 private const val RECORD_DEG_PER_SEC = 66f
 private const val CAMERA_DISTANCE = 14f
+
+/** Smallest change in the phone-tilt reading that is worth redrawing the jacket for (of a -1..1 range). */
+private const val TILT_PUBLISH_STEP = 0.004f
 
 /** The shake-it-once hint plays the first time the deck opens in a process, then never again. */
 private var jacketTeaserShown = false
@@ -274,14 +281,25 @@ fun LivingCoverDeck(
         }
     }
 
+    // Only the latest turn may run: a quick second tap must not be overtaken by the first one's launch.
+    val flipJob = remember { arrayOfNulls<Job>(1) }
+
     fun toggleFlip() {
         flipped = !flipped
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val target = if (flipped) 180f else 0f
-        scope.launch {
+        flipJob[0]?.cancel()
+        flipJob[0] = scope.launch {
             if (reduceState.value) {
                 flip.snapTo(target)
             } else {
+                // Turning to the back builds the back first (a tracklist of text). Starting the spring
+                // only after that frame keeps the build from eating the first frames of the turn, which
+                // showed as a stutter at the start.
+                if (target > 0f) {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                }
                 flip.animateTo(target, spring(dampingRatio = 0.7f, stiffness = 95f))
             }
         }
@@ -415,11 +433,26 @@ fun LivingCoverDeck(
                                     }
                                 }
                             }
+                            val moved = lastChange.position - down.position
+                            // A short tap that stays put turns the jacket over (below).
+                            val isTap = released && mode == 0 &&
+                                lastChange.uptimeMillis - down.uptimeMillis < 380L &&
+                                moved.getDistance() <= slop
                             scope.launch { press.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 300f)) }
-                            scope.launch { pressTilt.animateTo(Offset.Zero, spring(dampingRatio = 0.42f, stiffness = 140f)) }
+                            // Letting go of a drag springs the jacket back with a little wobble; a tap is about
+                            // to turn it over, and the wobble would shake the jacket as it turns.
+                            scope.launch {
+                                pressTilt.animateTo(
+                                    Offset.Zero,
+                                    if (isTap) {
+                                        spring(dampingRatio = 0.9f, stiffness = 260f)
+                                    } else {
+                                        spring(dampingRatio = 0.42f, stiffness = 140f)
+                                    }
+                                )
+                            }
                             // A very quick flick can arrive as little more than a down and an up, so judge it
                             // by where the finger ended rather than by the moves in between.
-                            val moved = lastChange.position - down.position
                             var flickDx = 0f
                             if (released && mode == 0 && !flipped &&
                                 abs(moved.x) > slop * 2f && abs(moved.x) > abs(moved.y) * 1.2f
@@ -438,10 +471,7 @@ fun LivingCoverDeck(
                                 } else {
                                     scope.launch { dragX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 320f)) }
                                 }
-                            } else if (released && mode == 0 &&
-                                lastChange.uptimeMillis - down.uptimeMillis < 380L &&
-                                moved.getDistance() <= slop
-                            ) {
+                            } else if (isTap) {
                                 toggleFlip()
                             }
                         }
@@ -474,7 +504,10 @@ fun LivingCoverDeck(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = if (flip.value <= 90f) 1f else 0f }
+                            // The faces swap when the jacket is edge-on, which includes the lean the phone's
+                            // tilt adds to the turn; swapping at 90 degrees of the turn alone would flash the
+                            // wrong face, back to front, for a few frames at the middle.
+                            .graphicsLayer { alpha = if (flip.value + tilt().x * 10f <= 90f) 1f else 0f }
                     ) {
                         leaving?.let { old ->
                             JacketCard(
@@ -529,7 +562,7 @@ fun LivingCoverDeck(
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     rotationY = 180f
-                                    alpha = if (flip.value > 90f) 1f else 0f
+                                    alpha = if (flip.value + tilt().x * 10f > 90f) 1f else 0f
                                 }
                                 .jacketShadow(NoTilt, isDark)
                         ) {
@@ -548,6 +581,16 @@ fun LivingCoverDeck(
         }
     }
 }
+
+/**
+ * Draws a face of the jacket (the front art or the printed back) into a texture of its own first.
+ * Turning or leaning the jacket then only moves that texture. Clipping the live content to rounded
+ * corners while it is tilted in 3D made the GPU rebuild the clip for every frame, which cost about
+ * 35 ms a frame on the test phone and was the whole stutter of turning the cover over. Place it
+ * before the face's own clip, so the clip is applied flat inside the texture.
+ */
+private fun Modifier.faceTexture(): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
 
 /** One jacket in the front stack: carries its own soft shadow so the shadow travels with it. */
 @Composable
@@ -597,7 +640,7 @@ private fun JacketFront(
         }
     }
 
-    Box(modifier = modifier.clip(shape).background(colors.surfaceContainer)) {
+    Box(modifier = modifier.faceTexture().clip(shape).background(colors.surfaceContainer)) {
         // The art sits slightly behind the glass: it shifts against the frame as the jacket leans.
         Box(
             modifier = Modifier
@@ -623,8 +666,9 @@ private fun JacketFront(
             )
         }
 
-        // Gloss catchlight, a slim moving sheen band, the spine crease, and a hairline edge.
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Gloss catchlight, a slim moving sheen band, the spine crease, and a hairline edge. In a
+        // layer of its own, so its per-frame redraw never re-records the art and type beneath it.
+        Canvas(modifier = Modifier.fillMaxSize().graphicsLayer()) {
             val t = tilt()
             val w = size.width
             val h = size.height
@@ -727,6 +771,7 @@ private fun JacketBack(
 
     BoxWithConstraints(
         modifier = modifier
+            .faceTexture()
             .clip(shape)
             .background(paper)
             .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), shape)
@@ -974,8 +1019,14 @@ private fun VinylRecord(
 ) {
     val colors = LocalShabekiColors.current
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) { drawRecordBody() }
-        Canvas(modifier = Modifier.fillMaxSize()) { drawRecordSheen(tilt()) }
+        // The grooves never change, so they are drawn once into a layer of their own that the GPU
+        // keeps; the moving light above redraws every frame without touching them.
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        ) { drawRecordBody() }
+        Canvas(modifier = Modifier.fillMaxSize().graphicsLayer()) { drawRecordSheen(tilt()) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1250,6 +1301,10 @@ private fun rememberSensorTilt(enabled: Boolean): State<Offset> {
             tilt.value = Offset.Zero
             return@DisposableEffect onDispose { }
         }
+        // Readings arrive about fifty times a second. They are filtered on a thread of their own, and
+        // only a change big enough to move the jacket is published, so a phone lying still costs the
+        // main thread nothing. Registering with the sensor service is slow and the thread's looper may
+        // not be ready yet, so both are left to a worker: the open of Now Playing never waits on them.
         val listener = object : SensorEventListener {
             private var ready = false
             private var lastTs = 0L
@@ -1273,10 +1328,12 @@ private fun rememberSensorTilt(enabled: Boolean): State<Offset> {
                 gy += (y - gy) * fast
                 bx += (gx - bx) * slow
                 by += (gy - by) * slow
-                tilt.value = Offset(
-                    ((gx - bx) / 3.2f).coerceIn(-1f, 1f),
-                    (-(gy - by) / 3.2f).coerceIn(-1f, 1f)
-                )
+                val nx = ((gx - bx) / 3.2f).coerceIn(-1f, 1f)
+                val ny = (-(gy - by) / 3.2f).coerceIn(-1f, 1f)
+                val shown = tilt.value
+                if (abs(nx - shown.x) > TILT_PUBLISH_STEP || abs(ny - shown.y) > TILT_PUBLISH_STEP) {
+                    tilt.value = Offset(nx, ny)
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -1284,13 +1341,21 @@ private fun rememberSensorTilt(enabled: Boolean): State<Offset> {
         var registered = false
         fun register() {
             if (!registered) {
-                registered = manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                registered = true
+                TiltSensorWorker.run {
+                    manager.registerListener(
+                        listener,
+                        sensor,
+                        SensorManager.SENSOR_DELAY_GAME,
+                        Handler(TiltSensorWorker.callbackLooper)
+                    )
+                }
             }
         }
         fun unregister() {
             if (registered) {
-                manager.unregisterListener(listener)
                 registered = false
+                TiltSensorWorker.run { manager.unregisterListener(listener) }
             }
         }
         val observer = LifecycleEventObserver { _, event ->
@@ -1307,6 +1372,27 @@ private fun rememberSensorTilt(enabled: Boolean): State<Offset> {
         }
     }
     return tilt
+}
+
+/**
+ * Where the tilt sensor is registered and where its readings are delivered. One worker thread does
+ * the (blocking) registration calls in order; a second thread with a looper receives the readings.
+ * Both live for the process, so opening and closing Now Playing never starts or waits on a thread.
+ */
+private object TiltSensorWorker {
+    private val setup = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "shabeki-tilt-setup").apply { isDaemon = true }
+    }
+    private val callbackThread: HandlerThread by lazy {
+        HandlerThread("shabeki-tilt").also { it.start() }
+    }
+
+    /** Only read from [run] blocks, which are on the setup thread, so waiting on the looper is harmless. */
+    val callbackLooper: android.os.Looper get() = callbackThread.looper
+
+    fun run(block: () -> Unit) {
+        setup.execute(block)
+    }
 }
 
 /** Two tracks share a cover when they would load the same artwork, so the jacket need not swap. */

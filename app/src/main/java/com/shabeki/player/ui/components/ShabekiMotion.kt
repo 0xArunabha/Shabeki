@@ -441,7 +441,8 @@ fun AnimatedEqualizerBars(
         }
     }
 
-    Canvas(modifier = modifier) {
+    // Its own layer: the bars redraw every frame, and that must not re-record the row around them.
+    Canvas(modifier = modifier.graphicsLayer()) {
         val count = barCount.coerceIn(2, 5)
         val gap = size.width * 0.14f
         val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.5f)
