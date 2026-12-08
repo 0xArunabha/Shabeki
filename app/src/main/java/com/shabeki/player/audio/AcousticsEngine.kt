@@ -2,11 +2,14 @@ package com.shabeki.player.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.audio.AudioProcessor
@@ -110,6 +113,31 @@ class AcousticsEngine(private val context: Context) {
 
     init {
         syncAllProcessors(forceEqUpdate = true, forceStageUpdate = true)
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val refreshAgain = Runnable { refreshOutputDevice() }
+
+    /**
+     * Watches for headphones, a USB DAC or a speaker coming or going for as long as the app process lives.
+     * The playback service also listens, but it only exists once music has started, so an idle app (for
+     * example the Sound page left open) kept showing the old output until the next play.
+     */
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = onOutputDevicesChanged()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onOutputDevicesChanged()
+    }
+
+    private fun onOutputDevicesChanged() {
+        refreshOutputDevice()
+        // Bluetooth and USB routes can finish registering a moment after the callback, so look once more.
+        mainHandler.removeCallbacks(refreshAgain)
+        mainHandler.postDelayed(refreshAgain, 1_000L)
+    }
+
+    init {
+        (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?.registerAudioDeviceCallback(deviceCallback, mainHandler)
     }
 
     fun buildOrderedAudioProcessors(): Array<AudioProcessor> = arrayOf(

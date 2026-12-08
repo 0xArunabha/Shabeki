@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,10 +53,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +76,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +110,8 @@ import com.shabeki.player.ui.components.rememberReduceMotion
 import com.shabeki.player.ui.theme.ShabekiTheme
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -172,14 +181,45 @@ fun AcousticsScreen(
     var showSaveGearDialog by remember { mutableStateOf(false) }
     var managingGearProfile by remember { mutableStateOf<AudioGearProfile?>(null) }
     var advancedExpanded by rememberSaveable { mutableStateOf(false) }
-    var deskExtrasExpanded by remember { mutableStateOf(false) }
+    var selectedGroup by rememberSaveable { mutableStateOf(SoundGroup.TONE) }
+    // The Extras tab opens with its drawer showing, so the tab is never just a closed header.
+    var deskExtrasExpanded by remember { mutableStateOf(true) }
     val usbConnected = acoustics.hasUsbDac || acoustics.usbBitPerfectActive
+
+    // Look at the output again whenever the page opens, in case a headphone event was missed while idle.
+    LaunchedEffect(Unit) { onRefreshDevices() }
+
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val anchors = remember { SoundScrollAnchors() }
+    val chainStages = remember(acoustics) { soundChainStages(acoustics) }
+    val activeGroups = remember(acoustics, crossfadeSeconds) {
+        SoundGroup.entries.filter { soundGroupIsActive(it, acoustics, crossfadeSeconds) }.toSet()
+    }
+    // A signal-path chip opens its tab and scrolls to it. Surround has no tab, so it only scrolls.
+    val jumpTo: (SoundTarget) -> Unit = { target ->
+        val group = target.group
+        val opening = group != null && (!advancedExpanded || selectedGroup != group)
+        if (group != null) {
+            advancedExpanded = true
+            selectedGroup = group
+        }
+        scope.launch {
+            // Let the tab content measure first, or the target moves while the scroll animates.
+            if (opening) delay(220)
+            val anchorY = if (target == SoundTarget.SURROUND) anchors.surroundTop else anchors.advancedTop
+            val offsetPx = anchorY - anchors.viewportTop - with(density) { 12.dp.toPx() }
+            scrollState.animateScrollTo((scrollState.value + offsetPx).roundToInt().coerceAtLeast(0))
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { anchors.viewportTop = it.positionInRoot().y }
             .then(if (embeddedHeader == null) Modifier.statusBarsPadding() else Modifier)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -192,6 +232,15 @@ fun AcousticsScreen(
                 color = colors.onSurface
             )
         }
+
+        SoundOverviewCard(
+            deviceName = acoustics.outputDeviceName,
+            deviceType = acoustics.outputDeviceType,
+            streamLabel = acoustics.sampleRateLabel,
+            directUsb = bitPerfectBypass,
+            stages = chainStages,
+            onJump = jumpTo
+        )
 
         SoundSimpleCard(
             acoustics = acoustics,
@@ -232,19 +281,23 @@ fun AcousticsScreen(
             onToggleUsbBitPerfect = onToggleUsbBitPerfect
         )
 
-        Surround3DCard(
-            config = acoustics.surround3D,
-            resolvedMode = acoustics.surround3DResolvedMode,
-            bitPerfectBypassed = bitPerfectBypass,
-            builtInSpeakerOutput = acoustics.outputDeviceType == "INTERNAL",
-            live = acoustics.surround3DLive,
-            onSetSurround3D = onSetSurround3D
-        )
+        Box(modifier = Modifier.onGloballyPositioned { anchors.surroundTop = it.positionInRoot().y }) {
+            Surround3DCard(
+                config = acoustics.surround3D,
+                resolvedMode = acoustics.surround3DResolvedMode,
+                bitPerfectBypassed = bitPerfectBypass,
+                builtInSpeakerOutput = acoustics.outputDeviceType == "INTERNAL",
+                live = acoustics.surround3DLive,
+                onSetSurround3D = onSetSurround3D
+            )
+        }
 
-        SoundAdvancedToggleRow(
-            expanded = advancedExpanded,
-            onToggle = { advancedExpanded = !advancedExpanded }
-        )
+        Box(modifier = Modifier.onGloballyPositioned { anchors.advancedTop = it.positionInRoot().y }) {
+            SoundAdvancedToggleRow(
+                expanded = advancedExpanded,
+                onToggle = { advancedExpanded = !advancedExpanded }
+            )
+        }
 
         AnimatedVisibility(
             visible = advancedExpanded,
@@ -255,75 +308,102 @@ fun AcousticsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Hardware Output Telemetry + USB Bit-Perfect + Gear Profiles
-                HardwareOutputAndGearCard(
-                    acoustics = acoustics,
-                    gearProfiles = gearProfiles,
-                    onRefreshDevices = onRefreshDevices,
-                    onToggleUsbBitPerfect = onToggleUsbBitPerfect,
-                    onApplyGearProfile = onApplyGearProfile,
-                    onManageGearProfile = { managingGearProfile = it },
-                    onOpenSaveGear = { showSaveGearDialog = true }
+                SoundGroupTabs(
+                    selected = selectedGroup,
+                    activeGroups = activeGroups,
+                    onSelect = { selectedGroup = it }
                 )
 
-                // 2. Twin Analog VU Limiter Meters (-0.5 dBTP True-Peak Ceiling)
-                TwinAnalogVuLimiterCard(
-                    limiterGrDb = acoustics.limiterGrDb,
-                    bitPerfectBypassed = bitPerfectBypass
-                )
+                AnimatedContent(
+                    targetState = selectedGroup,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "soundGroupContent"
+                ) { group ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        when (group) {
+                            SoundGroup.OUTPUT -> {
+                                // Hardware output telemetry, USB bit-perfect and gear profiles.
+                                HardwareOutputAndGearCard(
+                                    acoustics = acoustics,
+                                    gearProfiles = gearProfiles,
+                                    onRefreshDevices = onRefreshDevices,
+                                    onToggleUsbBitPerfect = onToggleUsbBitPerfect,
+                                    onApplyGearProfile = onApplyGearProfile,
+                                    onManageGearProfile = { managingGearProfile = it },
+                                    onOpenSaveGear = { showSaveGearDialog = true }
+                                )
 
-                // 3. Parametric EQ Console + AutoEQ (.txt) Import + Composite Curve
-                ParametricEqConsoleCard(
-                    acoustics = acoustics,
-                    presets = presets,
-                    bitPerfectBypassed = bitPerfectBypass,
-                    sampleEqResponseDb = sampleEqResponseDb,
-                    onToggleEq = onToggleEq,
-                    onApplyPreset = onApplyPreset,
-                    onBandLevelChange = onBandLevelChange,
-                    onLaunchAutoEqPicker = onLaunchAutoEqPicker,
-                    onClearAutoEq = onClearAutoEq
-                )
+                                // Twin analog VU limiter meters (-0.5 dBTP true-peak ceiling).
+                                TwinAnalogVuLimiterCard(
+                                    limiterGrDb = acoustics.limiterGrDb,
+                                    bitPerfectBypassed = bitPerfectBypass
+                                )
+                            }
 
-                // 4. Headphone Crossfeed & Voice Clarity
-                HeadphoneAndVoiceConsoleCard(
-                    crossfeed = acoustics.crossfeed,
-                    voiceClarity = acoustics.voiceClarity,
-                    isVoiceClarityAutoActive = isVoiceClarityAutoActive,
-                    bitPerfectBypassed = bitPerfectBypass,
-                    onSetCrossfeed = onSetCrossfeed,
-                    onSetVoiceClarity = onSetVoiceClarity
-                )
+                            SoundGroup.TONE -> {
+                                // Parametric EQ console, AutoEQ (.txt) import and composite curve.
+                                ParametricEqConsoleCard(
+                                    acoustics = acoustics,
+                                    presets = presets,
+                                    bitPerfectBypassed = bitPerfectBypass,
+                                    sampleEqResponseDb = sampleEqResponseDb,
+                                    onToggleEq = onToggleEq,
+                                    onApplyPreset = onApplyPreset,
+                                    onBandLevelChange = onBandLevelChange,
+                                    onLaunchAutoEqPicker = onLaunchAutoEqPicker,
+                                    onClearAutoEq = onClearAutoEq
+                                )
 
-                // 5. Interactive 3D Binaural Soundstage Polar Radar
-                Stage3DRadarPanel(
-                    stage3D = acoustics.stage3D,
-                    telemetryBands = acoustics.stage3DTelemetryBands,
-                    isAudioPlaying = isAudioPlaying,
-                    bitPerfectBypassed = bitPerfectBypass,
-                    onToggleEnabled = onSetStage3DEnabled,
-                    onSelectPreset = onSelectStage3DPreset,
-                    onSelectWallMaterial = onSelectStage3DWallMaterial,
-                    onUpdateParams = onUpdateStage3DParams
-                )
+                                // Headphone crossfeed and voice clarity.
+                                HeadphoneAndVoiceConsoleCard(
+                                    crossfeed = acoustics.crossfeed,
+                                    voiceClarity = acoustics.voiceClarity,
+                                    isVoiceClarityAutoActive = isVoiceClarityAutoActive,
+                                    bitPerfectBypassed = bitPerfectBypass,
+                                    onSetCrossfeed = onSetCrossfeed,
+                                    onSetVoiceClarity = onSetVoiceClarity
+                                )
+                            }
 
-                // 6. Collapsible More Effects Drawer
-                DeskExtrasDrawerCard(
-                    expanded = deskExtrasExpanded,
-                    onToggleExpanded = { deskExtrasExpanded = !deskExtrasExpanded },
-                    acoustics = acoustics,
-                    crossfadeSeconds = crossfadeSeconds,
-                    bitPerfectBypassed = bitPerfectBypass,
-                    onSetMonoBass = onSetMonoBass,
-                    onSetTapeWarmth = onSetTapeWarmth,
-                    onBassBoostChange = onBassBoostChange,
-                    onSetEightD = onSetEightD,
-                    onVinylCrackleChange = onVinylCrackleChange,
-                    onSpeedAndPitchChange = onSpeedAndPitchChange,
-                    onCrossfadeChange = onCrossfadeChange,
-                    onSelectReplayGainMode = onSelectReplayGainMode,
-                    onSetLoudnessBoostDb = onSetLoudnessBoostDb
-                )
+                            SoundGroup.SPACE -> {
+                                // Interactive 3D binaural soundstage polar radar.
+                                Stage3DRadarPanel(
+                                    stage3D = acoustics.stage3D,
+                                    telemetryBands = acoustics.stage3DTelemetryBands,
+                                    isAudioPlaying = isAudioPlaying,
+                                    bitPerfectBypassed = bitPerfectBypass,
+                                    onToggleEnabled = onSetStage3DEnabled,
+                                    onSelectPreset = onSelectStage3DPreset,
+                                    onSelectWallMaterial = onSelectStage3DWallMaterial,
+                                    onUpdateParams = onUpdateStage3DParams
+                                )
+                            }
+
+                            SoundGroup.EXTRAS -> {
+                                // Mono bass, warmth, 8D, crackle, speed and pitch, crossfade, loudness.
+                                DeskExtrasDrawerCard(
+                                    expanded = deskExtrasExpanded,
+                                    onToggleExpanded = { deskExtrasExpanded = !deskExtrasExpanded },
+                                    acoustics = acoustics,
+                                    crossfadeSeconds = crossfadeSeconds,
+                                    bitPerfectBypassed = bitPerfectBypass,
+                                    onSetMonoBass = onSetMonoBass,
+                                    onSetTapeWarmth = onSetTapeWarmth,
+                                    onBassBoostChange = onBassBoostChange,
+                                    onSetEightD = onSetEightD,
+                                    onVinylCrackleChange = onVinylCrackleChange,
+                                    onSpeedAndPitchChange = onSpeedAndPitchChange,
+                                    onCrossfadeChange = onCrossfadeChange,
+                                    onSelectReplayGainMode = onSelectReplayGainMode,
+                                    onSetLoudnessBoostDb = onSetLoudnessBoostDb
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -374,17 +454,7 @@ private fun HardwareOutputAndGearCard(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val isHiResStream = remember(acoustics.sampleRateLabel) {
-        val upper = acoustics.sampleRateLabel.uppercase(Locale.US)
-        upper.contains("24-BIT") ||
-            upper.contains("32-BIT") ||
-            upper.contains("88.2") ||
-            upper.contains("96 KHZ") ||
-            upper.contains("176.4") ||
-            upper.contains("192 KHZ") ||
-            upper.contains("352.8") ||
-            upper.contains("384 KHZ")
-    }
+    val isHiResStream = remember(acoustics.sampleRateLabel) { isHiResStreamLabel(acoustics.sampleRateLabel) }
     val isLosslessStream = isHiResStream || acoustics.sampleRateLabel.contains("FLAC", ignoreCase = true)
 
     Column(
@@ -424,15 +494,7 @@ private fun HardwareOutputAndGearCard(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val outputTypeLabel = when (acoustics.outputDeviceType) {
-                        "USB DAC" -> "USB DAC"
-                        "USB AUDIO" -> "USB audio"
-                        "BLUETOOTH" -> "Bluetooth"
-                        "BLE AUDIO" -> "Bluetooth LE"
-                        "WIRED" -> "Wired"
-                        "INTERNAL" -> "Speaker"
-                        else -> acoustics.outputDeviceType
-                    }
+                    val outputTypeLabel = soundOutputTypeLabel(acoustics.outputDeviceType)
                     Text(
                         text = "$outputTypeLabel, ${acoustics.mixerBehaviorLabel}",
                         style = typo.monoMicro,
@@ -2289,7 +2351,7 @@ private fun SimplePresetTile(
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
@@ -2298,12 +2360,15 @@ private fun SimplePresetTile(
             tint = fg,
             modifier = Modifier.size(18.dp)
         )
+        // Three equal tiles are narrow. No letter spacing and no ellipsis: "Headphones" may use the tile's
+        // own padding instead of being cut to "Headpho...".
         Text(
             text = label,
-            style = typo.uiLabel,
+            style = typo.uiLabel.copy(letterSpacing = 0.sp),
             color = fg,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false,
+            overflow = TextOverflow.Visible
         )
         Text(
             text = caption,
@@ -2349,7 +2414,7 @@ private fun SoundAdvancedToggleRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Advanced", style = typo.uiLabel, color = colors.onSurface)
             Text(
-                text = "Equaliser, effects and audio details",
+                text = "Output, tone, space and extras",
                 style = typo.body.copy(fontSize = 12.sp),
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
