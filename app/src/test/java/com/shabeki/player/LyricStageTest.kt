@@ -5,6 +5,8 @@ import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.LyricWord
 import com.shabeki.player.data.model.LyricsResult
 import com.shabeki.player.ui.screens.LYRIC_FOCUS_HOLD_MS
+import com.shabeki.player.ui.screens.LYRIC_STAGE_ANCHOR
+import com.shabeki.player.ui.screens.lyricStageAnchorTop
 import com.shabeki.player.ui.screens.lyricStageFocus
 import com.shabeki.player.ui.screens.lyricStageFocusStartMs
 import com.shabeki.player.ui.screens.lyricStageLines
@@ -100,5 +102,57 @@ class LyricStageTest {
             LyricsRepository.pickWordTimedOrSynced(listOf(null, null), listOf(lineTimed, null))
         )
         assertNull(LyricsRepository.pickWordTimedOrSynced(listOf(null), listOf(null)))
+    }
+
+    @Test
+    fun stageLineCentersAroundAnchorWithoutLeavingLowerHalfEmpty() {
+        val top = lyricStageAnchorTop(
+            stageHeight = 1000,
+            activeHeight = 200,
+            nextHeight = 200,
+            gapPx = 55,
+            bottomPadPx = 20
+        )
+        val expectedCenter = kotlin.math.round(1000 * LYRIC_STAGE_ANCHOR).toInt()
+        assertEquals(expectedCenter - 100, top)
+        assertTrue(top + 200 + 55 + 200 + 20 <= 1000)
+    }
+
+    @Test
+    fun stageLineReservesBottomRoomForNextLineOnCompactStages() {
+        val top = lyricStageAnchorTop(
+            stageHeight = 650,
+            activeHeight = 200,
+            nextHeight = 200,
+            gapPx = 55,
+            bottomPadPx = 20
+        )
+        assertEquals(175, top)
+        assertEquals(630, top + 200 + 55 + 200)
+    }
+
+    @Test
+    fun stageLineNeverPushesAboveTopOnVerySmallStages() {
+        val top = lyricStageAnchorTop(
+            stageHeight = 400,
+            activeHeight = 200,
+            nextHeight = 200,
+            gapPx = 55,
+            bottomPadPx = 20
+        )
+        assertEquals(0, top)
+    }
+
+    @Test
+    fun stageLastLineCentersWithoutReservingNextLine() {
+        val top = lyricStageAnchorTop(
+            stageHeight = 1000,
+            activeHeight = 120,
+            nextHeight = 0,
+            gapPx = 55,
+            bottomPadPx = 20
+        )
+        val expectedCenter = kotlin.math.round(1000 * LYRIC_STAGE_ANCHOR).toInt()
+        assertEquals(expectedCenter - 60, top)
     }
 }

@@ -231,11 +231,12 @@ internal const val LYRIC_SWELL_MAX = 0.5f
 /** How much the last word of a line timed only at its start swells as the line closes. */
 internal const val LYRIC_PHRASE_END_SWELL = 0.22f
 
-// The stage: the sung line large near the top of the card, the next one coming in below it.
+// The stage: the sung line centered on the stage, the next one coming in below it.
 
-/** How far down the card the sung line stands, as a share of the card's height. */
-private const val LYRIC_STAGE_ANCHOR = 0.15f
+/** Vertical center of the sung line as a share of the stage's height. */
+internal const val LYRIC_STAGE_ANCHOR = 0.58f
 private val LyricStageGap = 22.dp
+private val LyricStageBottomClearance = 8.dp
 
 /** How long the lines take to move up when the next line takes the stage, and the sung one to blur away. */
 private const val LYRIC_STAGE_SLIDE_MS = 420f
@@ -1857,7 +1858,25 @@ private fun easeOutCubic(t: Float): Float {
 }
 
 /**
- * A timed sheet sung on the card the way a singer reads it. The sung line stands large near the top,
+ * Top y-offset of the sung line inside a stage of [stageHeight] px. Centers [activeHeight] around
+ * [LYRIC_STAGE_ANCHOR] of the stage so the lower half stays balanced above the credit line, while
+ * reserving room below for [nextHeight] (plus [gapPx] and [bottomPadPx]) so neither line clips.
+ */
+internal fun lyricStageAnchorTop(
+    stageHeight: Int,
+    activeHeight: Int,
+    nextHeight: Int,
+    gapPx: Int,
+    bottomPadPx: Int
+): Int {
+    val centered = (stageHeight * LYRIC_STAGE_ANCHOR - activeHeight * 0.5f).roundToInt()
+    val needed = activeHeight + (if (nextHeight > 0) gapPx + nextHeight else 0) + bottomPadPx
+    val maxTop = (stageHeight - needed).coerceAtLeast(0)
+    return centered.coerceIn(0, maxTop)
+}
+
+/**
+ * A timed sheet sung on the card the way a singer reads it. The sung line stands large on the stage,
  * its words inking in as they are sung, a held word swelling and, at night, glowing under the lamp.
  * The next line comes in soft below just before it is sung; then the lines move up together, the
  * sung one blurring away above while the new one comes into focus in its place. Following the song is
@@ -1882,8 +1901,9 @@ private fun LyricStage(
         derivedStateOf { lyricStageFocus(lines, positionProvider()) }
     }
     val focus = focusState.value
-    // Each line's height as last set, for how far the lines move when the next one takes the stage.
+    // Each line's height and the stage height as last set, for seamless line-to-line transitions.
     val heights = remember(lines) { IntArray(lines.size) }
+    val stageHeight = remember { IntArray(1) }
     // Lines that join after the stage is up (after a seek, say) fade in rather than appear.
     val opened = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { opened.value = true }
@@ -1913,7 +1933,9 @@ private fun LyricStage(
         typo.body.copy(fontSize = 14.sp, lineHeight = 19.sp, fontStyle = FontStyle.Italic)
     }
     val blurOn = smoothMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val gapPx = with(LocalDensity.current) { LyricStageGap.roundToPx() }
+    val density = LocalDensity.current
+    val gapPx = with(density) { LyricStageGap.roundToPx() }
+    val bottomPadPx = with(density) { LyricStageBottomClearance.roundToPx() }
     val first = (focus - 2).coerceAtLeast(0)
     val last = (focus + 1).coerceAtMost(lines.lastIndex)
 
@@ -1924,9 +1946,13 @@ private fun LyricStage(
                 val w = size.width
                 val h = size.height
                 // The lamp is a wide, low pool round the sung line.
-                val lampCenter = Offset(w * 0.4f, h * LYRIC_STAGE_ANCHOR + 24.dp.toPx())
+                val lampCenter = Offset(w * 0.4f, h * LYRIC_STAGE_ANCHOR)
                 val lampRadius = (w * 0.64f).coerceAtLeast(1f)
-                val squash = (minOf(lampRadius * 0.5f, lampCenter.y + 24.dp.toPx()) / lampRadius).coerceIn(0.05f, 1f)
+                val verticalRoom = minOf(
+                    lampCenter.y + 24.dp.toPx(),
+                    (h - lampCenter.y).coerceAtLeast(0f) + 24.dp.toPx()
+                )
+                val squash = (minOf(lampRadius * 0.5f, verticalRoom) / lampRadius).coerceIn(0.05f, 1f)
                 val lampBrush = Brush.radialGradient(
                     0f to ink.lamp.copy(alpha = ink.lampAlpha),
                     0.5f to ink.lamp.copy(alpha = ink.lampAlpha * 0.4f),
@@ -1979,7 +2005,15 @@ private fun LyricStage(
                             } else {
                                 1f
                             }
-                            val rise = if (f >= 1) (heights[f - 1] + gapPx).toFloat() else 0f
+                            val rise = if (f >= 1) {
+                                val sh = stageHeight[0]
+                                val prevTop = lyricStageAnchorTop(sh, heights[f - 1], heights[f], gapPx, bottomPadPx)
+                                val curNextH = if (f + 1 < lines.size) heights[f + 1] else 0
+                                val curTop = lyricStageAnchorTop(sh, heights[f], curNextH, gapPx, bottomPadPx)
+                                (prevTop - curTop + heights[f - 1] + gapPx).toFloat()
+                            } else {
+                                0f
+                            }
                             translationY = rise * (1f - easeOutCubic(p))
                             var fade = appear.value
                             val blurDp: Float
@@ -2010,14 +2044,22 @@ private fun LyricStage(
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
+        stageHeight[0] = height
         val child = Constraints(minWidth = width, maxWidth = width)
         val placeables = measurables.map { it.measure(child) }
         for (i in placeables.indices) heights[first + i] = placeables[i].height
         val tops = IntArray(placeables.size)
         if (placeables.isNotEmpty()) {
-            // The line holding the stage stands at the anchor; the lines round it stack above and below.
+            // Center the active line around the stage anchor while keeping the next line inside the stage.
             val slot = (focus - first).coerceIn(0, placeables.lastIndex)
-            tops[slot] = (height * LYRIC_STAGE_ANCHOR).roundToInt()
+            val nextHeight = placeables.getOrNull(slot + 1)?.height ?: 0
+            tops[slot] = lyricStageAnchorTop(
+                stageHeight = height,
+                activeHeight = placeables[slot].height,
+                nextHeight = nextHeight,
+                gapPx = gapPx,
+                bottomPadPx = bottomPadPx
+            )
             for (i in slot + 1 until placeables.size) tops[i] = tops[i - 1] + placeables[i - 1].height + gapPx
             for (i in slot - 1 downTo 0) tops[i] = tops[i + 1] - gapPx - placeables[i].height
         }
