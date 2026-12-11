@@ -35,11 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,10 +71,12 @@ import com.shabeki.player.data.source.SearchHistoryEngine
 import com.shabeki.player.ui.components.HotSearchBooksGroup
 import com.shabeki.player.ui.components.SearchMotionShell
 import com.shabeki.player.ui.components.SearchTypingSuggestionRow
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberSearchScrollDismissConnection
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
+import com.shabeki.player.ui.components.ShabekiBusy
 
 internal val BOOK_DEFAULT_SUGGESTIONS = listOf(
     SearchQuerySuggestion("Fyodor Dostoevsky", "Russian prose"),
@@ -254,7 +251,7 @@ fun DostoyCatalogScreen(
                 ) {
                     if (isFocusedVisual) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = ShabekiIcons.ArrowBack,
                             contentDescription = "Exit search",
                             tint = colors.primary,
                             modifier = Modifier
@@ -268,7 +265,7 @@ fun DostoyCatalogScreen(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = ShabekiIcons.Search,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(19.dp)
@@ -324,7 +321,7 @@ fun DostoyCatalogScreen(
                     if (query.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ShabekiIcons.Close,
                             contentDescription = "Clear search",
                             tint = colors.outline,
                             modifier = Modifier
@@ -998,7 +995,7 @@ internal fun BooksSearchResultsPane(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isLoadingMore) {
-                                    CircularProgressIndicator(
+                                    ShabekiBusy(
                                         color = colors.primary,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(16.dp)

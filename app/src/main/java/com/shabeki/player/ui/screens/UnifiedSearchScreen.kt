@@ -3,7 +3,6 @@ package com.shabeki.player.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,10 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,10 +61,22 @@ import com.shabeki.player.data.model.TastePreferences
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.data.source.SearchHistoryEngine
 import com.shabeki.player.ui.components.SearchMotionShell
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberSearchScrollDismissConnection
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.PaddingValues
+import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.components.requestSlip
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.runtime.CompositionLocalProvider
+import com.shabeki.player.ui.components.LocalScreenParked
+import androidx.compose.runtime.LaunchedEffect
 
 /**
  * Shared Search surface hosting one anchored [SearchScopeToggleBar] and Search Pill while
@@ -167,6 +173,11 @@ fun UnifiedSearchScreen(
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
     val focusManager = LocalFocusManager.current
+    // Kept built while another screen is shown: let go of the keyboard.
+    val screenParked = LocalScreenParked.current
+    LaunchedEffect(screenParked) {
+        if (screenParked) focusManager.clearFocus()
+    }
     val searchFocusRequester = remember { FocusRequester() }
     val pillInteractionSource = remember { MutableInteractionSource() }
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -234,20 +245,17 @@ fun UnifiedSearchScreen(
         )
     }
 
-    val searchPillBg by animateColorAsState(
-        targetValue = if (isSearchFocused) colors.surfaceContainerLow else colors.surfaceContainerLowest,
-        animationSpec = tween(160),
-        label = "unifiedSearchPillBg"
+    // The search box is a request slip; it lifts off the table while it is being written on.
+    val slipLift by animateFloatAsState(
+        targetValue = if (isSearchFocused) 1f else 0f,
+        animationSpec = tween(180),
+        label = "requestSlipLift"
     )
-    val searchPillBorder by animateColorAsState(
-        targetValue = if (isSearchFocused) {
-            colors.primary.copy(alpha = 0.85f)
-        } else {
-            colors.outlineVariant.copy(alpha = 0.7f)
-        },
-        animationSpec = tween(160),
-        label = "unifiedSearchPillBorder"
-    )
+    val slipParts = currentPartColors()
+    // Amber like the lamps, so the handles show on the ivory slip and on the dark room under it.
+    val slipSelection = remember(colors.lamp) {
+        TextSelectionColors(handleColor = colors.lamp, backgroundColor = colors.lamp.copy(alpha = 0.35f))
+    }
 
     SearchMotionShell(
         isFocusedVisual = isFocusedVisual,
@@ -325,9 +333,7 @@ fun UnifiedSearchScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(searchPillBg)
-                        .border(1.dp, searchPillBorder, RoundedCornerShape(12.dp))
+                        .requestSlip(slipParts, lift = { slipLift })
                         .clickable(
                             interactionSource = pillInteractionSource,
                             indication = null
@@ -337,9 +343,9 @@ fun UnifiedSearchScreen(
                 ) {
                     if (isFocusedVisual) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = ShabekiIcons.ArrowBack,
                             contentDescription = "Exit search",
-                            tint = colors.primary,
+                            tint = slipParts.keyInk,
                             modifier = Modifier
                                 .size(20.dp)
                                 .clickable {
@@ -360,9 +366,9 @@ fun UnifiedSearchScreen(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = ShabekiIcons.Search,
                             contentDescription = null,
-                            tint = colors.primary,
+                            tint = slipParts.keyInk,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -382,19 +388,20 @@ fun UnifiedSearchScreen(
                                     }
                                 },
                                 style = typo.body,
-                                color = colors.outline,
+                                color = slipParts.keyInk.copy(alpha = 0.5f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        CompositionLocalProvider(LocalTextSelectionColors provides slipSelection) {
                         BasicTextField(
                             value = activeQuery,
                             onValueChange = { value ->
                                 if (isBooks) onBookQueryChange(value) else onMusicQueryChange(value)
                             },
                             singleLine = true,
-                            textStyle = typo.body.copy(color = colors.onSurface),
-                            cursorBrush = SolidColor(colors.primary),
+                            textStyle = typo.body.copy(color = slipParts.keyInk),
+                            cursorBrush = SolidColor(slipParts.keyInk),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = {
                                 if (isBooks) onSubmitBookSearch() else onSubmitMusicSearch()
@@ -405,32 +412,31 @@ fun UnifiedSearchScreen(
                                 .focusRequester(searchFocusRequester)
                                 .onFocusChanged { isSearchFocused = it.isFocused }
                         )
+                        }
                     }
                     if (activeTrimmed.length >= 2) {
                         Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.primary)
-                                .clickable {
-                                    if (isBooks) onSubmitBookSearch() else onSubmitMusicSearch()
-                                    focusManager.clearFocus()
-                                }
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ShabekiKey(
+                            onClick = {
+                                if (isBooks) onSubmitBookSearch() else onSubmitMusicSearch()
+                                focusManager.clearFocus()
+                            },
+                            finish = KeyFinish.Cap,
+                            depth = 2.dp,
+                            cornerRadius = 3.dp,
+                            minFaceHeight = 26.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            onClickLabel = "Find"
                         ) {
-                            Text(
-                                text = "Find",
-                                style = typo.uiMicro,
-                                color = colors.onPrimary
-                            )
+                            Text(text = "Find", style = typo.uiMicro)
                         }
                     }
                     if (activeQuery.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ShabekiIcons.Close,
                             contentDescription = "Clear search",
-                            tint = colors.outline,
+                            tint = slipParts.keyInk.copy(alpha = 0.55f),
                             modifier = Modifier
                                 .size(18.dp)
                                 .clickable {

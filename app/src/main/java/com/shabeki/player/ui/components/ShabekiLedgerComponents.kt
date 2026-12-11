@@ -5,20 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +22,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.isSpecified
 
 /** Standard calm header icon action with 40dp hit area and zero unnecessary border chrome. */
 @Composable
@@ -47,12 +36,15 @@ fun ShabekiHeaderIconButton(
     tint: Color? = null
 ) {
     val colors = LocalShabekiColors.current
+    // A printed icon: ink on the room, no container and no ripple; it dims under the finger.
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     Box(
         modifier = modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceContainer)
+            .size(44.dp)
             .clickable(
+                interactionSource = source,
+                indication = null,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = contentDescription,
                 onClick = onClick
@@ -62,8 +54,8 @@ fun ShabekiHeaderIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint ?: colors.onSurfaceVariant,
-            modifier = Modifier.size(19.dp)
+            tint = (tint ?: colors.onSurfaceVariant).copy(alpha = if (pressed) 0.55f else 1f),
+            modifier = Modifier.size(21.dp)
         )
     }
 }
@@ -93,7 +85,7 @@ fun ShabekiOfflineActionButton(
     ) {
         if (isDownloadingOffline) {
             Box(contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
+                ShabekiBusy(
                     color = colors.primary,
                     strokeWidth = 1.7.dp,
                     modifier = Modifier.size(16.dp)
@@ -107,7 +99,7 @@ fun ShabekiOfflineActionButton(
             }
         } else {
             Icon(
-                imageVector = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                imageVector = if (isCachedOffline) ShabekiIcons.DownloadDone else ShabekiIcons.DownloadForOffline,
                 contentDescription = if (isCachedOffline) "Cached offline" else "Download offline",
                 tint = if (isCachedOffline) colors.primary else colors.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -147,7 +139,8 @@ fun ShabekiTrackOverflowMenu(
     offlineActionLabel: String? = null,
     onToggleOffline: (() -> Unit)? = null,
     onStartRadio: (() -> Unit)? = null,
-    onNotRecommended: (() -> Unit)? = null
+    onNotRecommended: (() -> Unit)? = null,
+    iconTint: Color = Color.Unspecified
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -162,17 +155,16 @@ fun ShabekiTrackOverflowMenu(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.MoreVert,
+                imageVector = ShabekiIcons.MoreVert,
                 contentDescription = "More actions",
-                tint = colors.onSurfaceVariant,
+                tint = if (iconTint.isSpecified) iconTint else colors.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
         }
 
-        DropdownMenu(
+        PaperMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = colors.surfaceContainerLowest
+            onDismissRequest = { expanded = false }
         ) {
             if (onToggleFavorite != null) {
                 DropdownMenuItem(
@@ -185,7 +177,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            imageVector = if (isFavorite) ShabekiIcons.Favorite else ShabekiIcons.FavoriteBorder,
                             contentDescription = null,
                             tint = if (isFavorite) colors.primary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -209,7 +201,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            imageVector = ShabekiIcons.PlaylistAdd,
                             contentDescription = null,
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -281,7 +273,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (isSavedToCrate) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                            imageVector = if (isSavedToCrate) ShabekiIcons.BookmarkAdded else ShabekiIcons.BookmarkAdd,
                             contentDescription = null,
                             tint = if (isSavedToCrate) colors.primary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -305,7 +297,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.DownloadForOffline,
+                            imageVector = ShabekiIcons.DownloadForOffline,
                             contentDescription = null,
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -329,7 +321,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Radio,
+                            imageVector = ShabekiIcons.Radio,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(18.dp)
@@ -353,7 +345,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Block,
+                            imageVector = ShabekiIcons.Block,
                             contentDescription = null,
                             tint = colors.error,
                             modifier = Modifier.size(18.dp)
@@ -377,7 +369,7 @@ fun ShabekiTrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = ShabekiIcons.DeleteOutline,
                             contentDescription = null,
                             tint = colors.error,
                             modifier = Modifier.size(18.dp)

@@ -17,15 +17,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.ListeningLogEntry
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.formatTimecode
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -49,6 +44,9 @@ import com.shabeki.player.ui.theme.stylizeScriptText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.shabeki.player.ui.components.LedgerTextField
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PrintedButton
 
 @Composable
 fun LogbookScreen(
@@ -122,7 +120,7 @@ fun LogbookScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoStories,
+                        imageVector = ShabekiIcons.AutoStories,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(24.dp)
@@ -185,7 +183,7 @@ fun LogbookScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.EditNote,
+                            imageVector = ShabekiIcons.EditNote,
                             contentDescription = "Edit note",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
@@ -209,9 +207,8 @@ fun LogbookScreen(
 
     editingEntry?.let { entry ->
         var draft by remember(entry.id) { mutableStateOf(entry.note) }
-        AlertDialog(
+        PaperDialog(
             onDismissRequest = { editingEntry = null },
-            containerColor = colors.surfaceContainerLow,
             title = {
                 Text(
                     text = stylizeScriptText(entry.title, useSerif = true),
@@ -220,7 +217,7 @@ fun LogbookScreen(
                 )
             },
             text = {
-                OutlinedTextField(
+                LedgerTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     label = { Text("Note") },
@@ -229,17 +226,17 @@ fun LogbookScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                PrintedButton(
                     onClick = {
                         onUpdateNote(entry.id, draft.trim())
                         editingEntry = null
                     }
                 ) {
-                    Text("Save", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
+                    Text("Save", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingEntry = null }) {
+                PrintedButton(onClick = { editingEntry = null }) {
                     Text("Cancel", style = typo.bodyMedium.copy(fontSize = 13.sp), color = colors.onSurfaceVariant)
                 }
             }

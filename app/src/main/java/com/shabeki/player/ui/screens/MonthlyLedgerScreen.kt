@@ -17,12 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +36,7 @@ import com.shabeki.player.data.model.ListenerProfile
 import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.MonthlyLedgerSummary
 import com.shabeki.player.data.source.MonthlyLedgerEngine
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.ListenerPassCard
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -102,7 +97,7 @@ fun MonthlyLedgerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            imageVector = ShabekiIcons.KeyboardArrowLeft,
                             contentDescription = "Previous month",
                             tint = colors.onSurface
                         )
@@ -120,7 +115,7 @@ fun MonthlyLedgerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            imageVector = ShabekiIcons.KeyboardArrowRight,
                             contentDescription = "Next month",
                             tint = colors.onSurface
                         )
@@ -138,7 +133,7 @@ fun MonthlyLedgerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                    Icon(ShabekiIcons.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
                     Text("Share", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                 }
             }
@@ -212,7 +207,7 @@ fun MonthlyLedgerScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Icon(ShabekiIcons.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                     Text("Top artists", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                 }
                 if (summary.topArtists.isEmpty()) {
@@ -269,7 +264,7 @@ fun MonthlyLedgerScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Icon(ShabekiIcons.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                     Text("Finished in ${summary.monthTitle}", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                 }
                 if (summary.finishedBookTitles.isEmpty()) {

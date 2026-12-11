@@ -18,16 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +38,7 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.data.source.SideSplitEngine
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.ShabekiOfflineActionButton
 import com.shabeki.player.ui.components.ShabekiTrackOverflowMenu
@@ -59,6 +50,10 @@ import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import com.shabeki.player.ui.components.ShabekiBusy
+import androidx.compose.foundation.layout.PaddingValues
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.ledgerSection
 
 internal data class DiscoverCategoryTile(
     val title: String,
@@ -280,10 +275,8 @@ internal fun SearchPromptCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .padding(14.dp),
+            .ledgerSection(colors)
+            .padding(start = 2.dp, end = 2.dp, top = 17.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -294,18 +287,15 @@ internal fun SearchPromptCard(
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.primary)
-                .clickable(onClick = onAction)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ShabekiKey(
+            onClick = onAction,
+            depth = 3.dp,
+            cornerRadius = 3.dp,
+            minFaceHeight = 30.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            onClickLabel = actionLabel
         ) {
-            Text(
-                text = actionLabel,
-                style = typo.uiMicro,
-                color = colors.onPrimary
-            )
+            Text(text = actionLabel, style = typo.uiMicro)
         }
     }
 }
@@ -382,7 +372,7 @@ internal fun SearchRadioResultRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = ShabekiIcons.PlayArrow,
                     contentDescription = "Tune radio station",
                     tint = colors.primary,
                     modifier = Modifier.size(18.dp)
@@ -510,7 +500,7 @@ internal fun SearchCatalogResultRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                        imageVector = if (isSaved) ShabekiIcons.BookmarkAdded else ShabekiIcons.BookmarkAdd,
                         contentDescription = if (isSaved) "Remove from saved" else "Save",
                         tint = if (isSaved) colors.primary else colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -639,7 +629,7 @@ internal fun SearchArchiveAlbumCard(
                 )
             }
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (expanded) ShabekiIcons.ExpandLess else ShabekiIcons.ExpandMore,
                 contentDescription = if (expanded) "Hide track list" else "Show track list",
                 tint = colors.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
@@ -663,7 +653,7 @@ internal fun SearchArchiveAlbumCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = ShabekiIcons.PlayArrow,
                     contentDescription = null,
                     tint = colors.onPrimary,
                     modifier = Modifier.size(16.dp)
@@ -691,14 +681,14 @@ internal fun SearchArchiveAlbumCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (anyDownloading) {
-                    CircularProgressIndicator(
+                    ShabekiBusy(
                         color = colors.primary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(14.dp)
                     )
                 } else {
                     Icon(
-                        imageVector = if (allOffline) Icons.Rounded.CheckCircle else Icons.Rounded.DownloadForOffline,
+                        imageVector = if (allOffline) ShabekiIcons.CheckCircle else ShabekiIcons.DownloadForOffline,
                         contentDescription = null,
                         tint = if (allOffline) colors.primary else colors.onSurface,
                         modifier = Modifier.size(15.dp)
@@ -728,7 +718,7 @@ internal fun SearchArchiveAlbumCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Album,
+                        imageVector = ShabekiIcons.Album,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(15.dp)

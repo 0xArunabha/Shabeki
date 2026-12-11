@@ -364,6 +364,55 @@ class HotChartsProvider(
         }
     }
 
+    private val chipMixCache = ConcurrentHashMap<String, Pair<Long, List<HotShelf<Track>>>>()
+
+    fun getCachedChipMixes(interestId: String): List<HotShelf<Track>>? =
+        chipMixCache[interestId]?.second?.takeIf { it.isNotEmpty() }
+
+    /**
+     * The moods of one genre tab (late night, deep cuts, live...), each a short search of the genre's own name,
+     * so a tab's crate on Home holds several playlists instead of one. A mood that finds nothing new is dropped;
+     * the songs are never repeated from one mood to the next. Kept in memory for the cache window.
+     */
+    suspend fun loadChipMixes(
+        interest: TasteInterest,
+        forceRefresh: Boolean = false
+    ): List<HotShelf<Track>> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        chipMixCache[interest.id]?.let { (savedAt, shelves) ->
+            if (!forceRefresh && now - savedAt < CACHE_TTL_MS && shelves.isNotEmpty()) return@withContext shelves
+        }
+        val stem = if (interest.label.all { it.code < 0x250 }) {
+            interest.label
+        } else {
+            interest.musicQuerySeed.substringBefore(' ')
+        }
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val moods = listOf(
+            Triple("late", "Late night $stem", "$stem late night"),
+            Triple("deep", "$stem deep cuts", "$stem deep cuts hidden gems"),
+            Triple("live", "$stem live", "$stem live session concert"),
+            Triple("new", "New in $stem", "$stem new releases $year"),
+            Triple("best", "$stem essentials", "$stem essentials best of")
+        )
+        val seen = HashSet<String>()
+        val shelves = coroutineScope {
+            moods.map { (slug, title, query) ->
+                async { Triple(slug, title, runCatching { ytmProvider.search(query).take(16) }.getOrDefault(emptyList())) }
+            }.map { it.await() }
+        }.mapNotNull { (slug, title, hits) ->
+            val fresh = hits.filter { seen.add(it.id) }
+            if (fresh.size < 5) null else HotShelf(
+                key = "stage_mix_${interest.id}_$slug",
+                title = title,
+                sourceLine = "YouTube Music",
+                items = fresh.toRanked()
+            )
+        }
+        if (shelves.isNotEmpty()) chipMixCache[interest.id] = now to shelves
+        shelves
+    }
+
     private suspend fun fetchDefaultMainstreamFallback(tastes: TastePreferences): Triple<List<Track>, String, String> =
         coroutineScope {
             val lbDeferred = async { fetchListenBrainzWeekly(count = 25) }

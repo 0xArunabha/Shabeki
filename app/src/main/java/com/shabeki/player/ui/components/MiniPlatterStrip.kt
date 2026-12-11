@@ -1,6 +1,7 @@
 package com.shabeki.player.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -13,26 +14,23 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,13 +38,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,6 +56,11 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,10 +68,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
+import com.shabeki.player.ui.theme.NewsreaderFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+
+// The band is an obi printed in the record's ink; the sleeve stands in it and rises above its top.
+private val MiniBandHeight = 60.dp
+private val MiniSleeveSize = 62.dp
+private val MiniSleeveOverhang = 10.dp
+private val MiniBedTop = Color(0x8C080E18)
+private val MiniBedBottom = Color(0xB3080E18)
+private val MiniBedLip = Color(0x1AFFFFFF)
 
 @Composable
 fun MiniPlatterStrip(
@@ -84,12 +100,14 @@ fun MiniPlatterStrip(
     if (track == null) return
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
+    val parts = currentPartColors()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
     val expandThresholdPx = remember(density) { with(density) { 30.dp.toPx() } }
     val axisLockSlopPx = remember(density) { with(density) { 6.dp.toPx() } }
     val safeDur = durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L)
+    val latestSkipPrevious by rememberUpdatedState(onSkipPrevious)
 
     var dragAxis by remember { mutableIntStateOf(0) } // 0=undecided, 1=horiz, 2=vert
     var accumDragX by remember { mutableFloatStateOf(0f) }
@@ -115,11 +133,19 @@ fun MiniPlatterStrip(
         ),
         label = "miniStripSwipeY"
     )
+    // The band is printed in the artwork's ink, easing from one record to the next.
+    val obiInk = animateColorAsState(
+        targetValue = colors.obiInk,
+        animationSpec = tween(480),
+        label = "miniObiInk"
+    )
+    val obiRule = colors.onObi.copy(alpha = 0.38f)
+    val bandShadow = parts.shadow
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .nowPlayingMiniStrip(nowPlayingSheet)
+            .height(MiniBandHeight + MiniSleeveOverhang)
             .graphicsLayer {
                 if (nowPlayingSheet != null) {
                     alpha = nowPlayingSheet.miniStripAlpha()
@@ -127,7 +153,6 @@ fun MiniPlatterStrip(
                     translationY = animatedSwipeY
                 }
             }
-            .background(colors.surfaceContainerLow)
             .pointerInput(track.id, nowPlayingSheet) {
                 detectDragGestures(
                     onDragStart = {
@@ -207,154 +232,188 @@ fun MiniPlatterStrip(
                     }
                 )
             }
-            .clickable {
+            // The band has no key for the previous track (a swipe right does it), so it is
+            // offered to TalkBack as an action instead.
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Previous track") {
+                        latestSkipPrevious()
+                        true
+                    }
+                )
+            }
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                onClickLabel = "Open Now Playing"
+            ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onOpenPlatter()
             }
     ) {
-        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.7f))
-
-        Row(
+        Box(
             modifier = Modifier
+                .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .graphicsLayer { translationX = animatedSwipeX }
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AnimatedContent(
-                targetState = track,
-                contentKey = { it.id },
-                modifier = Modifier.nowPlayingHeroSource(nowPlayingSheet),
-                transitionSpec = {
-                    (scaleIn(initialScale = 0.88f, animationSpec = tween(200)) + fadeIn(tween(200))) togetherWith
-                        (scaleOut(targetScale = 0.88f, animationSpec = tween(140)) + fadeOut(tween(140)))
-                },
-                label = "miniCoverSwap"
-            ) { renderedTrack ->
-                MiniArtworkThumb(
-                    track = renderedTrack,
-                    resolveCoverResId = resolveCoverResId
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            AnimatedContent(
-                targetState = track,
-                contentKey = { it.id },
-                modifier = Modifier.weight(1f),
-                transitionSpec = {
-                    (slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(140)) { -it / 8 } + fadeOut(tween(140)))
-                },
-                label = "miniTrackInfoSwap"
-            ) { renderedTrack ->
-                val renderedDur = durationMs.coerceAtLeast(renderedTrack.durationMs).coerceAtLeast(1L)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stylizeScriptText(renderedTrack.title),
-                        style = typo.ledgerTitle.forScript(renderedTrack.title),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                .height(MiniBandHeight)
+                .nowPlayingMiniStrip(nowPlayingSheet)
+                .drawBehind {
+                    // The band throws a soft shadow up onto the room above it.
+                    val lift = MiniSleeveOverhang.toPx()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color.Transparent, bandShadow),
+                            startY = -lift,
+                            endY = 0f
+                        ),
+                        topLeft = Offset(0f, -lift),
+                        size = Size(size.width, lift)
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isPlaying) {
-                            AnimatedEqualizerBars(
-                                isPlaying = true,
-                                color = colors.primary,
-                                barCount = 3,
-                                modifier = Modifier
-                                    .padding(end = 5.dp)
-                                    .size(width = 11.dp, height = 10.dp)
-                            )
-                        }
+                    drawRect(obiInk.value)
+                    // The band's printed top rule.
+                    drawRect(obiRule, topLeft = Offset(0f, 4.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
+                }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp + MiniSleeveSize + 12.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnimatedContent(
+                    targetState = track,
+                    contentKey = { it.id },
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { translationX = animatedSwipeX },
+                    transitionSpec = {
+                        (slideInHorizontally(tween(200)) { it / 6 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(140)) { -it / 8 } + fadeOut(tween(140)))
+                    },
+                    label = "miniTrackInfoSwap"
+                ) { renderedTrack ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stylizeScriptText(renderedTrack.title, useSerif = true),
+                            style = typo.trackHeadline.copy(
+                                fontFamily = NewsreaderFamily,
+                                fontStyle = FontStyle.Italic,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 19.sp,
+                                lineHeight = 22.sp
+                            ).forScript(renderedTrack.title, useSerif = true),
+                            color = colors.onObi,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = stylizeScriptText(renderedTrack.artist),
-                            style = typo.body.copy(fontSize = 12.sp).forScript(renderedTrack.artist),
-                            color = colors.secondary,
+                            style = typo.body.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
+                                .forScript(renderedTrack.artist),
+                            color = colors.onObiMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        MiniTimecodeText(
-                            positionMsFlow = positionMsFlow,
-                            durationMs = renderedDur,
-                            isLiveStream = renderedTrack.isLiveStream
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                MiniKeyBed(
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipNext = onSkipNext
+                )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .shabekiTactilePress(pressedScale = 0.90f, enableHaptic = true)
-                        .clip(CircleShape)
-                        .clickable(onClick = onSkipPrevious),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Previous",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .shabekiTactilePress(pressedScale = 0.92f, enableHaptic = true)
-                        .shabekiBufferingAura(
-                            isBuffering = isBuffering,
-                            color = colors.primary,
-                            cornerRadius = 20.dp
-                        )
-                        .clip(CircleShape)
-                        .background(colors.primary)
-                        .clickable(onClick = onTogglePlayPause),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ShabekiPlayPauseIcon(
-                        isPlaying = isPlaying,
-                        isBuffering = isBuffering,
-                        tint = colors.onPrimary,
-                        size = 21.dp,
-                        labelPrefix = "miniPlayMorph"
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .shabekiTactilePress(pressedScale = 0.90f, enableHaptic = true)
-                        .clip(CircleShape)
-                        .clickable(onClick = onSkipNext),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Next",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            // The band's printed bottom rule doubles as the progress line; ticks never recompose the strip.
+            MiniProgressHairline(
+                positionMsFlow = positionMsFlow,
+                durationMs = safeDur,
+                isLiveStream = track.isLiveStream,
+                modifier = Modifier.align(Alignment.BottomStart)
+            )
         }
 
-        // Scoped bottom 2dp accent progress bar so playback ticks never recompose surrounding UI
-        MiniProgressHairline(
-            positionMsFlow = positionMsFlow,
-            durationMs = safeDur,
-            isLiveStream = track.isLiveStream
-        )
+        // The sleeve stands in the band and rises out of its top edge.
+        AnimatedContent(
+            targetState = track,
+            contentKey = { it.id },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 14.dp)
+                .nowPlayingHeroSource(nowPlayingSheet)
+                .graphicsLayer { translationX = animatedSwipeX },
+            transitionSpec = {
+                (scaleIn(initialScale = 0.88f, animationSpec = tween(200)) + fadeIn(tween(200))) togetherWith
+                    (scaleOut(targetScale = 0.88f, animationSpec = tween(140)) + fadeOut(tween(140)))
+            },
+            label = "miniCoverSwap"
+        ) { renderedTrack ->
+            MiniSleeve(
+                track = renderedTrack,
+                resolveCoverResId = resolveCoverResId
+            )
+        }
+    }
+}
+
+/** Play and next: two ivory keys set into a dark recess in the band. */
+@Composable
+private fun MiniKeyBed(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit
+) {
+    val colors = LocalShabekiColors.current
+    val parts = currentPartColors()
+    Row(
+        modifier = Modifier
+            .keyBed(parts, cornerRadius = 5.dp, top = MiniBedTop, bottom = MiniBedBottom, lip = MiniBedLip)
+            .padding(start = 3.dp, end = 3.dp, top = 3.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ShabekiKey(
+            onClick = onTogglePlayPause,
+            modifier = Modifier
+                .width(42.dp)
+                .shabekiBufferingAura(
+                    isBuffering = isBuffering,
+                    color = colors.onObi,
+                    cornerRadius = 3.dp
+                ),
+            depth = 3.dp,
+            cornerRadius = 3.dp,
+            minFaceHeight = 34.dp,
+            contentPadding = PaddingValues(0.dp),
+            onClickLabel = if (isPlaying) "Pause" else "Play"
+        ) {
+            ShabekiPlayPauseIcon(
+                isPlaying = isPlaying,
+                isBuffering = isBuffering,
+                tint = LocalContentColor.current,
+                size = 17.dp,
+                labelPrefix = "miniPlayMorph"
+            )
+        }
+        ShabekiKey(
+            onClick = onSkipNext,
+            modifier = Modifier.width(42.dp),
+            depth = 3.dp,
+            cornerRadius = 3.dp,
+            minFaceHeight = 34.dp,
+            contentPadding = PaddingValues(0.dp),
+            onClickLabel = "Next track"
+        ) {
+            Icon(
+                imageVector = ShabekiIcons.SkipNext,
+                contentDescription = "Next track",
+                modifier = Modifier.size(17.dp)
+            )
+        }
     }
 }
 
@@ -362,11 +421,12 @@ fun MiniPlatterStrip(
 private fun MiniProgressHairline(
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
-    isLiveStream: Boolean
+    isLiveStream: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalShabekiColors.current
-    val trackColor = colors.surfaceContainerHighest
-    val fillColor = colors.primary
+    val trackColor = colors.onObi.copy(alpha = 0.26f)
+    val fillColor = colors.onObi
     val pos = positionMsFlow.collectAsStateWithLifecycle()
     val fractionNow = {
         if (isLiveStream) 1f else (pos.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -379,9 +439,10 @@ private fun MiniProgressHairline(
     // The fill is read while drawing, in a layer of its own: each tick (and each frame of its
     // easing) redraws two thin rectangles instead of recomposing and re-measuring the strip.
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(2.dp)
+            .padding(bottom = 4.dp)
+            .height(1.dp)
             .graphicsLayer()
             .drawBehind {
                 drawRect(trackColor)
@@ -391,43 +452,23 @@ private fun MiniProgressHairline(
 }
 
 @Composable
-private fun MiniTimecodeText(
-    positionMsFlow: StateFlow<Long>,
-    durationMs: Long,
-    isLiveStream: Boolean
-) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    val pos by positionMsFlow.collectAsStateWithLifecycle()
-    Text(
-        text = if (isLiveStream) ", Live" else ", ${formatTimecode(pos)}/${formatTimecode(durationMs)}",
-        style = typo.monoMicro,
-        color = colors.primary,
-        maxLines = 1,
-        softWrap = false
-    )
-}
-
-@Composable
-private fun MiniArtworkThumb(
+private fun MiniSleeve(
     track: Track,
     resolveCoverResId: (String?) -> Int
 ) {
     val colors = LocalShabekiColors.current
-    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
-            .size(42.dp)
-            .clip(shape)
-            .background(colors.surfaceContainerHigh)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), shape),
+            .size(MiniSleeveSize)
+            .shadow(elevation = 8.dp, shape = RoundedCornerShape(2.dp))
+            .background(colors.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
         TrackCoverImage(
             track = track,
             resolveCoverResId = resolveCoverResId,
             contentDescription = track.album,
-            targetSizePx = 160
+            targetSizePx = 200
         )
     }
 }

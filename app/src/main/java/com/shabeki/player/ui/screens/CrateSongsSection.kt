@@ -25,9 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +46,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +67,8 @@ import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 
 @Composable
 internal fun ReportListScrollCapability(
@@ -264,8 +262,11 @@ internal fun SongsLibraryList(
                     .fillMaxHeight()
                     .padding(end = 3.dp, top = 6.dp, bottom = 22.dp)
                     .width(22.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(colors.surfaceContainer.copy(alpha = 0.72f))
+                    // A thumb index printed down the page's edge: a hairline, no grey track.
+                    .drawBehind {
+                        val x = 0.5.dp.toPx()
+                        drawLine(colors.outlineVariant, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                    }
                     .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
                     .pointerInput(azLetters, tracks, crateSort) {
                         detectVerticalDragGestures(
@@ -320,7 +321,7 @@ internal fun SongsLibraryList(
                             letterSpacing = 0.sp
                         ),
                         color = when {
-                            isSelected -> colors.primary
+                            isSelected -> colors.lamp
                             hasItems -> colors.onSurfaceVariant
                             else -> colors.outline.copy(alpha = 0.45f)
                         },
@@ -404,7 +405,7 @@ internal fun LibraryTrackRow(
             Box(
                 modifier = Modifier
                     .size(if (indexLabel != null) 42.dp else 46.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(2.dp))
                     .background(colors.surfaceContainer)
             ) {
                 TrackCoverImage(

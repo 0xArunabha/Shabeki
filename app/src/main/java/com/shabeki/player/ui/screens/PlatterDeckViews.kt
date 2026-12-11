@@ -1,67 +1,36 @@
 package com.shabeki.player.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.PlaybackSnapshot
 import com.shabeki.player.data.model.PlatterDeckMode
@@ -69,16 +38,23 @@ import com.shabeki.player.data.model.SleepTimerOption
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.model.Track
-import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.LivingCoverDeck
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.shabekiTactilePress
-import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
 import com.shabeki.player.ui.theme.ShabekiTheme
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
-import com.shabeki.player.ui.theme.forScript
-import com.shabeki.player.ui.theme.stylizeScriptText
-import kotlinx.coroutines.flow.StateFlow
+import com.shabeki.player.ui.components.PaperSheet
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.shabeki.player.ui.components.BrassRail
+import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.ShabekiKey
+import androidx.compose.ui.unit.Dp
+import com.shabeki.player.ui.components.nowPlayingGrow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +66,7 @@ internal fun PlatterSleepTimerSheet(
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        PaperSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
             containerColor = colors.surfaceContainerLow,
@@ -153,7 +129,7 @@ internal fun PlatterSpeedTrackSheet(
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        PaperSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
             containerColor = colors.surfaceContainerLow,
@@ -195,7 +171,7 @@ internal fun PlatterSpeedTrackSheet(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Icon(ShabekiIcons.PlaylistAdd, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Add to playlist", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
                         }
@@ -214,7 +190,7 @@ internal fun PlatterSpeedTrackSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                                    imageVector = if (isCachedOffline) ShabekiIcons.DownloadDone else ShabekiIcons.DownloadForOffline,
                                     contentDescription = null,
                                     tint = colors.primary,
                                     modifier = Modifier.size(18.dp)
@@ -241,7 +217,7 @@ internal fun PlatterSpeedTrackSheet(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                Icon(ShabekiIcons.Share, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text("Share", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.onSurface)
                             }
@@ -255,143 +231,50 @@ internal fun PlatterSpeedTrackSheet(
 }
 
 @Composable
-internal fun PlatterMoreButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    val iconColor by animateColorAsState(
-        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
-        animationSpec = tween(180),
-        label = "platterMoreIcon"
-    )
-    val labelColor by animateColorAsState(
-        targetValue = if (active) colors.primary else colors.outline,
-        animationSpec = tween(180),
-        label = "platterMoreLabel"
-    )
-    Column(
-        modifier = modifier
-            .shabekiTactilePress(pressedScale = 0.92f)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconColor,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = label,
-            style = typo.bodyMedium.copy(
-                fontSize = 11.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = labelColor,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-@Composable
 internal fun PlatterSheetChoiceChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    val bg by animateColorAsState(
-        targetValue = if (selected) colors.primary else colors.surfaceContainer,
-        animationSpec = tween(180),
-        label = "sheetChoiceBg"
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-        animationSpec = tween(180),
-        label = "sheetChoiceFg"
-    )
-    Box(
-        modifier = modifier
-            .shabekiTactilePress(pressedScale = 0.94f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
+    ShabekiKey(
+        onClick = onClick,
+        modifier = modifier.semantics { this.selected = selected },
+        finish = KeyFinish.Cap,
+        latched = selected,
+        lamp = selected,
+        depth = 3.dp,
+        minFaceHeight = 38.dp,
+        contentPadding = PaddingValues(horizontal = 6.dp),
+        onClickLabel = label
     ) {
         Text(
             text = label,
-            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-            color = fg,
-            maxLines = 1
+            style = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
 
+/**
+ * The Cover view: the Living Cover jacket standing on its brass rail. [maxJacketSize] caps the jacket so
+ * the view fits the height Now Playing has left for it.
+ */
 @Composable
 internal fun MonolithSleeveDeck(
     track: Track?,
-    lyrics: List<LyricLine>,
-    positionMs: Long,
     resolveCoverResId: (String?) -> Int,
-    onOpenLinerNotes: () -> Unit,
-    positionMsFlow: StateFlow<Long>? = null,
-    lyricOffsetMs: Long = 0L,
     isPlaying: Boolean = false,
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     queue: List<Track> = emptyList(),
     albumSeedColor: Color? = null,
-    onOpenQueue: () -> Unit = onOpenLinerNotes
+    onOpenQueue: () -> Unit = {},
+    maxJacketSize: Dp = 292.dp
 ) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-
-    val isUnsyncedOnly = remember(lyrics) {
-        lyrics.isNotEmpty() && lyrics.none { it.timeMs >= 0L }
-    }
-    val posFlowState = if (!isUnsyncedOnly && lyrics.isNotEmpty()) {
-        positionMsFlow?.collectAsStateWithLifecycle()
-    } else {
-        null
-    }
-    val latestFallback by rememberUpdatedState(positionMs)
-    val latestOffset by rememberUpdatedState(lyricOffsetMs)
-    val readLivePositionMs: () -> Long = remember(posFlowState) {
-        { posFlowState?.value?.plus(latestOffset) ?: latestFallback }
-    }
-    val activeLine by remember(lyrics, isUnsyncedOnly, readLivePositionMs) {
-        derivedStateOf {
-            when {
-                lyrics.isEmpty() -> null
-                isUnsyncedOnly -> lyrics.firstOrNull()
-                else -> {
-                    val idx = LyricsTimingEngine.findActiveLineIndex(lyrics, readLivePositionMs())
-                    lyrics.getOrNull(idx) ?: lyrics.first()
-                }
-            }
-        }
-    }
-
-    val hasRealLyrics = activeLine != null
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        // Living cover: tilting jacket that turns over to its back, with the record sliding out.
+    // Living cover: tilting jacket that turns over to its back, with the record sliding out.
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         LivingCoverDeck(
             track = track,
             queue = queue,
@@ -400,93 +283,22 @@ internal fun MonolithSleeveDeck(
             albumSeedColor = albumSeedColor,
             onSkipPrevious = onSkipPrevious,
             onSkipNext = onSkipNext,
-            onOpenQueue = onOpenQueue
+            onOpenQueue = onOpenQueue,
+            maxJacketSize = maxJacketSize
         )
-
-        // Clean inline synced lyrics pill (single subtle line below sleeve, opens full Lyrics)
-        val allowLyricsEntry = track != null && !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK
-        if (hasRealLyrics || allowLyricsEntry) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shabekiTactilePress(pressedScale = 0.985f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        colors.surfaceContainer.copy(alpha = if (colors.isDark) 0.46f else 0.72f)
-                    )
-                    .clickable(onClick = onOpenLinerNotes)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (hasRealLyrics) {
-                    val sleeveLine = activeLine!!
-                    AnimatedContent(
-                        targetState = sleeveLine,
-                        contentKey = { "${it.timeMs}:${it.text}" },
-                        transitionSpec = {
-                            (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(220))) togetherWith
-                                (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(150)))
-                        },
-                        label = "sleeveLyricLine"
-                    ) { line ->
-                        if (line.words.isNotEmpty() && !isUnsyncedOnly) {
-                            val livePositionMs = readLivePositionMs()
-                            val wordText = buildAnnotatedString {
-                                line.words.forEach { w ->
-                                    val spoken = livePositionMs >= w.startMs
-                                    withStyle(
-                                        SpanStyle(
-                                            color = if (spoken) colors.primary else colors.onSurface.copy(alpha = 0.76f),
-                                            fontWeight = if (spoken) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    ) {
-                                        append(w.text)
-                                    }
-                                }
-                            }
-                            Text(
-                                text = wordText,
-                                style = typo.editorialSubhead.copy(
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    fontStyle = FontStyle.Italic,
-                                    fontFeatureSettings = "liga 0, clig 0"
-                                ).forScript(line.text, useSerif = true),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Text(
-                                text = stylizeScriptText(line.text, useSerif = true),
-                                style = typo.editorialSubhead.copy(
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    fontStyle = FontStyle.Italic,
-                                    fontFeatureSettings = "liga 0, clig 0"
-                                ).forScript(line.text, useSerif = true),
-                                color = colors.primary.copy(alpha = 0.94f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "View lyrics",
-                        style = typo.editorialSubhead.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 19.sp,
-                            fontStyle = FontStyle.Italic
-                        ),
-                        color = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+        // The jacket stands on a brass rail, which meets its bottom edge. As the deck opens the rail
+        // draws itself out from the middle, ready for the jacket to land on.
+        BrassRail(
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .offset(y = (-7).dp)
+                .nowPlayingGrow(start = 0.26f, end = 0.74f, fromScaleX = 0.4f)
+        )
     }
 }
+
+/** Height the Cover view needs beyond its jacket: the jacket's lean room and the rail under it. */
+internal val SleeveDeckRailAllowance = 21.dp
 
 private val previewTrack = Track(
     id = "preview_1",

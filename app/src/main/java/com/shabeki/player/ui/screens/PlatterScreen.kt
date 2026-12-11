@@ -3,8 +3,6 @@ package com.shabeki.player.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,9 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,47 +29,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.SurroundSound
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.res.stringResource
-import com.shabeki.player.R
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -82,29 +51,57 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.data.model.AlbumBackdropPalette
 import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.PlaybackSnapshot
 import com.shabeki.player.data.model.PlatterDeckMode
 import com.shabeki.player.data.model.SleepTimerOption
 import com.shabeki.player.data.model.SourceType
-import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.AnimatedHeartIcon
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
 import com.shabeki.player.ui.components.ThreadSeekbar
 import com.shabeki.player.ui.components.nowPlayingBackdrop
 import com.shabeki.player.ui.components.nowPlayingReveal
 import com.shabeki.player.ui.components.TurntableDeck
-import com.shabeki.player.ui.components.lyrics.LyricsFocusView
-import com.shabeki.player.ui.components.lyrics.LyricsTimingEngine
 import com.shabeki.player.ui.components.shabekiBufferingAura
-import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
+import com.shabeki.player.ui.theme.KissaNightColors
+import com.shabeki.player.ui.theme.withAlbumInk
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.shabeki.player.ui.components.LocalPartColors
+import com.shabeki.player.ui.components.ObiBand
+import com.shabeki.player.ui.components.ShabekiHeaderIconButton
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.components.keyBed
+import com.shabeki.player.ui.components.lampPool
+import com.shabeki.player.ui.components.partColorsFor
+import com.shabeki.player.ui.theme.NewsreaderFamily
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.shadow
+import com.shabeki.player.ui.components.LocalNowPlayingSheet
+import com.shabeki.player.ui.components.PilotLamp
+import com.shabeki.player.ui.components.nowPlayingObiTarget
+import com.shabeki.player.ui.components.nowPlayingSheetDrag
+import com.shabeki.player.ui.components.smoothStep
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,6 +149,7 @@ fun PlatterScreen(
     albumBackdropPalette: AlbumBackdropPalette? = null,
     lyricsSynced: Boolean = true,
     isLoadingLyrics: Boolean = false,
+    lyricsSourceLabel: String = "",
     romanizationEnabled: Boolean = true,
     smoothMotion: Boolean = true,
     onToggleRomanization: ((Boolean) -> Unit)? = null,
@@ -166,6 +164,7 @@ fun PlatterScreen(
     val fallbackFraction = (playback.positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     var showSleepSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
+    val nowPlayingSheet = LocalNowPlayingSheet.current
 
     val haptic = LocalHapticFeedback.current
     val ambientGlow by animateFloatAsState(
@@ -174,21 +173,90 @@ fun PlatterScreen(
         label = "platterAmbientGlow"
     )
     val animatedSeedColor by animateColorAsState(
-        targetValue = albumSeedColor ?: colors.primary,
+        targetValue = albumSeedColor ?: colors.lamp,
         animationSpec = tween(480),
         label = "platterSeedTint"
     )
-    val ambientWashColor = remember(colors.primary, animatedSeedColor) {
-        lerp(colors.primary, animatedSeedColor, 0.58f)
+    // The deck is part of the room, a plain surface. The record's colour reaches it only as light
+    // falling round the sleeve at night, dimmer while paused. Both are read while drawing.
+    val backdropBrush = remember(colors.surface) { SolidColor(colors.surface) }
+    val roomIsDark = colors.isDark
+    val albumLight: () -> Color = {
+        if (roomIsDark) {
+            // The light comes up late in the rise, once the jacket is nearly on its stand.
+            val rise = nowPlayingSheet?.let { smoothStep(0.35f, 1f, it.progress) } ?: 1f
+            animatedSeedColor.copy(alpha = 0.34f * ambientGlow * rise)
+        } else {
+            Color.Transparent
+        }
     }
-    val bottomEdgeColor = if (isDarkSurface) Color(0xFF0D1312) else colors.surfaceContainerLow
-    val backdropBrush = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.0f to lerp(colors.surface, ambientWashColor, (if (isDarkSurface) 0.24f else 0.14f) * ambientGlow),
-            0.55f to colors.surface,
-            1.0f to bottomEdgeColor
+
+    // The drawer under the transport, with its tray of sound, timer and queue keys.
+    var drawerOpen by remember { mutableStateOf(false) }
+    val drawerOpenness = remember { Animatable(0f) }
+    LaunchedEffect(drawerOpen) {
+        drawerOpenness.animateTo(
+            targetValue = if (drawerOpen) 1f else 0f,
+            animationSpec = when {
+                !smoothMotion -> tween(110)
+                drawerOpen -> tween(420, easing = DeckEase)
+                // Closing gets out of the way quickly: a short, plain return of the keys.
+                else -> tween(200, easing = DeckEase)
+            }
         )
+    }
+    val drawerShown by remember { derivedStateOf { drawerOpen || drawerOpenness.value > 0.001f } }
+    BackHandler(enabled = drawerOpen) { drawerOpen = false }
+    // It shuts as soon as the sheet starts to close, or the deck changes view.
+    LaunchedEffect(nowPlayingSheet) {
+        val sheet = nowPlayingSheet ?: return@LaunchedEffect
+        snapshotFlow { sheet.progress < 0.98f }.collect { closing -> if (closing) drawerOpen = false }
+    }
+    LaunchedEffect(deckMode) { drawerOpen = false }
+
+    val sleepOn = sleepTimerOption != SleepTimerOption.OFF
+    val speedOn = kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f
+    val sleepMinutes = sleepRemainingSec?.takeIf { it > 0 }?.let { (it + 59) / 60 }
+    val drawerKeys = listOfNotNull(
+        DeckDrawerKey("Sound", ShabekiIcons.Tune, "Open Sound", lamp = null) {
+            drawerOpen = false
+            onOpenAcoustics()
+        },
+        onToggleSurround3D?.let { toggle ->
+            DeckDrawerKey(
+                legend = "3D",
+                icon = ShabekiIcons.SurroundSound,
+                contentDescription = if (surround3DActive) "Turn off 3D surround" else "Turn on 3D surround",
+                lamp = surround3DActive,
+                onClick = toggle
+            )
+        },
+        DeckDrawerKey(
+            legend = sleepMinutes?.let { "$it min" } ?: "Sleep",
+            icon = ShabekiIcons.Bedtime,
+            contentDescription = "Sleep timer",
+            lamp = sleepOn
+        ) { showSleepSheet = true },
+        DeckDrawerKey(
+            legend = if (speedOn) "${formatSpeed(speedMultiplier)}×" else "Speed",
+            icon = ShabekiIcons.Speed,
+            contentDescription = "Playback speed",
+            lamp = speedOn
+        ) { showSpeedSheet = true },
+        DeckDrawerKey("Queue", ShabekiIcons.QueueMusic, "Open queue", lamp = null) {
+            drawerOpen = false
+            onOpenQueue()
+        }
     )
+    val surroundOn = surround3DActive && onToggleSurround3D != null
+    val drawerLit = sleepOn || speedOn || surroundOn
+    val drawerStatus = when {
+        sleepMinutes != null -> "Sleep in $sleepMinutes min"
+        sleepOn -> "Sleep at the end of this track"
+        speedOn -> "Playing at ${formatSpeed(speedMultiplier)}×"
+        surroundOn -> "3D surround on"
+        else -> null
+    }
 
     Box(
         modifier = modifier
@@ -208,526 +276,449 @@ fun PlatterScreen(
             modifier = Modifier.fillMaxSize()
         ) { isLyricsDeck ->
             if (isLyricsDeck) {
-                val posFlowState = positionMsFlow?.collectAsStateWithLifecycle()
-                val latestFallbackPosMs by rememberUpdatedState(playback.positionMs)
-                val latestOffsetMs by rememberUpdatedState(lyricOffsetMs)
-                val readRawPosMs: () -> Long = remember(posFlowState) {
-                    { posFlowState?.value ?: latestFallbackPosMs }
+                // The record's lyric card, drawn out from under its obi.
+                // The lyric stage plays with the lights down: the listening room's night palette, inked by
+                // the record, at any hour.
+                val stageColors = remember(albumSeedColor) { KissaNightColors.withAlbumInk(albumSeedColor) }
+                CompositionLocalProvider(LocalShabekiColors provides stageColors) {
+                    LyricCardDeck(
+                        playback = playback,
+                        deckMode = deckMode,
+                        lyrics = lyrics,
+                        lyricOffsetMs = lyricOffsetMs,
+                        lyricsSynced = lyricsSynced,
+                        isLoadingLyrics = isLoadingLyrics,
+                        lyricsSourceLabel = lyricsSourceLabel,
+                        romanizationEnabled = romanizationEnabled,
+                        smoothMotion = smoothMotion,
+                        isFavorite = isFavorite,
+                        speedMultiplier = speedMultiplier,
+                        statusBanner = statusBanner,
+                        positionMsFlow = positionMsFlow,
+                        resolveCoverResId = resolveCoverResId,
+                        onSelectDeckMode = onSelectDeckMode,
+                        onClosePlatter = onClosePlatter,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipPrevious = onSkipPrevious,
+                        onSkipNext = onSkipNext,
+                        onSeekToMs = onSeekToMs,
+                        onToggleFavorite = onToggleFavorite,
+                        onRefreshLyrics = onRefreshLyrics,
+                        onOpenFullLyrics = onOpenLyrics,
+                        onToggleRomanization = onToggleRomanization,
+                        onDismissBanner = onDismissBanner
+                    )
                 }
-                val readEffectivePosMs: () -> Long = remember(posFlowState) {
-                    { (posFlowState?.value ?: latestFallbackPosMs) + latestOffsetMs }
-                }
-                val hasRealTimestamps = remember(lyricsSynced, lyrics) {
-                    lyricsSynced && lyrics.any { it.timeMs >= 0L }
-                }
-                val activeLyricIdx by remember(lyrics, hasRealTimestamps, readEffectivePosMs) {
-                    derivedStateOf {
-                        if (hasRealTimestamps) LyricsTimingEngine.findActiveLineIndex(lyrics, readEffectivePosMs()) else -1
-                    }
-                }
-
-                LyricsFocusView(
-                    track = track,
-                    lyrics = lyrics,
-                    activeIdx = activeLyricIdx,
-                    hasRealTimestamps = hasRealTimestamps,
-                    isPlaying = playback.isPlaying,
-                    isFavorite = isFavorite,
-                    isLoadingLyrics = isLoadingLyrics,
-                    romanizationEnabled = romanizationEnabled,
-                    smoothMotion = smoothMotion,
-                    durationMs = safeDuration,
-                    positionProvider = readRawPosMs,
-                    effectivePositionProvider = readEffectivePosMs,
-                    backdropPalette = albumBackdropPalette,
-                    albumSeedColor = albumSeedColor,
-                    resolveCoverResId = resolveCoverResId,
-                    onToggleFavorite = onToggleFavorite,
-                    onSkipPrevious = onSkipPrevious,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipNext = onSkipNext,
-                    onSeekToMs = onSeekToMs,
-                    onRefreshLyrics = onRefreshLyrics,
-                    onSwitchToStageList = onOpenLyrics,
-                    onOpenOptionsMenu = null,
-                    optionsMenuContent = {},
-                    onClose = { onClosePlatter?.invoke() },
-                    onToggleRomanization = onToggleRomanization,
-                    deckModeSwitcherContent = {
-                        PlatterDeckModePill(
-                            deckMode = deckMode,
-                            onSelectMode = onSelectDeckMode,
-                            darkOverlay = true
-                        )
-                    },
-                    showCollapseOnStart = onClosePlatter != null
-                )
             } else {
-                BoxWithConstraints(
+                // The deck fits the screen: the cover or the disc takes whatever height the fixed rows
+                // leave it. Pulling down anywhere on the deck drags the whole sheet.
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         // One opaque fill, rounded at the top while the sheet is still rising.
                         .nowPlayingBackdrop(backdropBrush)
+                        .nowPlayingSheetDrag()
                         .statusBarsPadding()
                         .navigationBarsPadding()
                 ) {
-                    val extraSpace = (maxHeight - 680.dp).coerceAtLeast(0.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Borderless top bar. Pulling down anywhere on this deck (once it is
-                        // scrolled to the top) drags the whole sheet; see NowPlayingSheetHost.
+                        // Everything above the transport. While the drawer is out it dims, and a touch on
+                        // it closes the drawer.
                         Column(
                             modifier = Modifier
+                                .weight(1f)
                                 .fillMaxWidth()
-                                .nowPlayingReveal(start = 0.16f, end = 0.54f, rise = 8.dp),
+                                .deckDrawerScrim(
+                                    active = drawerOpen,
+                                    openness = { drawerOpenness.value },
+                                    dimColor = colors.surface,
+                                    onDismiss = { drawerOpen = false }
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    if (onClosePlatter != null) {
-                        IconButton(
-                            onClick = onClosePlatter,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Collapse Now Playing",
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(26.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .nowPlayingReveal(start = 0.30f, end = 0.72f, rise = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                if (onClosePlatter != null) {
+                                    ShabekiHeaderIconButton(
+                                        icon = ShabekiIcons.KeyboardArrowDown,
+                                        contentDescription = "Collapse Now Playing",
+                                        onClick = onClosePlatter,
+                                        tint = colors.onSurface
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.size(44.dp))
+                                }
+                                PlatterDeckModePill(
+                                    deckMode = deckMode,
+                                    onSelectMode = onSelectDeckMode
+                                )
+                            }
+
+                            // The cover or the disc, in a pool of the record's light.
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val discSide = minOf(maxWidth, maxHeight, 352.dp)
+                                val jacketCap = maxHeight - SleeveDeckRailAllowance
+                                AnimatedContent(
+                                    targetState = deckMode,
+                                    modifier = Modifier.lampPool(color = albumLight, radius = 230.dp),
+                                    contentAlignment = Alignment.Center,
+                                    transitionSpec = {
+                                        (scaleIn(
+                                            initialScale = 0.94f,
+                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f)
+                                        ) + fadeIn(tween(240))) togetherWith
+                                            (scaleOut(targetScale = 0.96f, animationSpec = tween(160)) + fadeOut(tween(160)))
+                                    },
+                                    label = "deckMode"
+                                ) { mode ->
+                                    when (mode) {
+                                        PlatterDeckMode.TURNTABLE -> TurntableDeck(
+                                            track = track,
+                                            isPlaying = playback.isPlaying,
+                                            progressFraction = fallbackFraction,
+                                            positionMsFlow = positionMsFlow,
+                                            durationMs = safeDuration,
+                                            speedMultiplier = speedMultiplier,
+                                            resolveCoverResId = resolveCoverResId,
+                                            onTogglePlayPause = onTogglePlayPause,
+                                            onScrubDeltaFraction = { deltaFrac ->
+                                                val curPos = positionMsFlow?.value ?: playback.positionMs
+                                                val targetMs = (curPos + (deltaFrac * safeDuration).toLong())
+                                                    .coerceIn(0L, safeDuration)
+                                                onSeekToMs(targetMs)
+                                            },
+                                            albumSeedColor = albumSeedColor,
+                                            modifier = Modifier.size(discSide)
+                                        )
+
+                                        PlatterDeckMode.SLEEVE, PlatterDeckMode.LYRICS -> MonolithSleeveDeck(
+                                            track = track,
+                                            resolveCoverResId = resolveCoverResId,
+                                            isPlaying = playback.isPlaying,
+                                            onSkipPrevious = onSkipPrevious,
+                                            onSkipNext = onSkipNext,
+                                            queue = playback.queue,
+                                            albumSeedColor = albumSeedColor,
+                                            onOpenQueue = onOpenQueue,
+                                            maxJacketSize = jacketCap
+                                        )
+                                    }
+                                }
+                            }
+
+                            // The record's obi, printed in its ink, carries the title. As the sheet opens
+                            // the mini player's band flies up to become it, and the title prints on last.
+                            val obiInk = animateColorAsState(colors.obiInk, tween(480), label = "platterObiInk")
+                            ObiBand(
+                                ink = { obiInk.value },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(84.dp)
+                                    .nowPlayingObiTarget(),
+                                contentPadding = PaddingValues(start = 20.dp, end = 4.dp),
+                                contentModifier = Modifier.nowPlayingReveal(start = 0.84f, end = 1f, rise = 6.dp)
+                            ) {
+                                AnimatedContent(
+                                    targetState = track,
+                                    contentKey = { it?.id ?: "" },
+                                    modifier = Modifier.weight(1f),
+                                    transitionSpec = {
+                                        (slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(220))) togetherWith
+                                            (slideOutVertically(tween(150)) { -it / 6 } + fadeOut(tween(150)))
+                                    },
+                                    label = "platterMetadataTransition"
+                                ) { renderedTrack ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        val trackTitle = renderedTrack?.title ?: "Nothing playing"
+                                        Text(
+                                            text = stylizeScriptText(trackTitle, useSerif = true),
+                                            style = typo.trackHeadline.copy(
+                                                fontFamily = NewsreaderFamily,
+                                                fontSize = 28.sp,
+                                                lineHeight = 32.sp,
+                                                fontStyle = FontStyle.Italic,
+                                                fontWeight = FontWeight.Normal
+                                            ).forScript(trackTitle, useSerif = true),
+                                            color = colors.onObi,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val artistLine = if (renderedTrack != null) {
+                                            listOfNotNull(
+                                                renderedTrack.artist.takeIf { it.isNotBlank() },
+                                                renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist }
+                                            ).joinToString(" · ")
+                                        } else {
+                                            "Shabeki"
+                                        }
+                                        val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) ", buffering" else ""
+                                        Text(
+                                            text = stylizeScriptText(fullArtistLine),
+                                            style = typo.body.copy(
+                                                fontSize = 14.sp,
+                                                lineHeight = 18.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ).forScript(fullArtistLine),
+                                            color = colors.onObi,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (track != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clickable(
+                                                interactionSource = null,
+                                                indication = null,
+                                                role = Role.Button,
+                                                onClickLabel = if (isFavorite) "Remove favorite" else "Favorite",
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onToggleFavorite()
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AnimatedHeartIcon(
+                                            isFavorite = isFavorite,
+                                            activeTint = colors.onObi,
+                                            inactiveTint = colors.onObiMuted,
+                                            size = 22.dp
+                                        )
+                                    }
+                                    if (onStartRadio != null || onNotRecommended != null) {
+                                        com.shabeki.player.ui.components.ShabekiTrackOverflowMenu(
+                                            isFavorite = isFavorite,
+                                            onToggleFavorite = onToggleFavorite,
+                                            onAddToPlaylist = onAddToPlaylist,
+                                            onShareCard = onShareTrackCard,
+                                            offlineActionLabel = if (onToggleOffline != null) {
+                                                when {
+                                                    isDownloadingOffline -> "Stop download"
+                                                    isCachedOffline -> "Remove offline file"
+                                                    else -> "Download offline"
+                                                }
+                                            } else null,
+                                            onToggleOffline = onToggleOffline,
+                                            onStartRadio = if (!track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK) onStartRadio else null,
+                                            onNotRecommended = if (track.sourceType != SourceType.AUDIOBOOK) onNotRecommended else null,
+                                            iconTint = colors.onObi
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            // Taut Thread seekbar + unified centre track/source metadata
+                            val centerMetaText = remember(track?.id, playback.queue, track?.isLiveStream, track?.sourceType) {
+                                if (track == null) {
+                                    null
+                                } else {
+                                    val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
+                                    val posPart = if (playback.queue.size > 1 && queueIdx >= 0) {
+                                        "${queueIdx + 1} OF ${playback.queue.size}"
+                                    } else {
+                                        null
+                                    }
+                                    val srcPart = if (track.isLiveStream) "LIVE" else track.sourceType.badge.uppercase()
+                                    listOfNotNull(posPart, srcPart).joinToString(" · ")
+                                }
+                            }
+                            ThreadSeekbar(
+                                modifier = Modifier.nowPlayingReveal(start = 0.35f, end = 0.84f),
+                                positionMs = playback.positionMs,
+                                durationMs = safeDuration,
+                                onSeekToMs = onSeekToMs,
+                                positionMsFlow = positionMsFlow,
+                                isLiveStream = track?.isLiveStream == true,
+                                centerMetaText = centerMetaText,
+                                isPlaying = playback.isPlaying,
+                                isBuffering = playback.isBuffering,
+                                playbackSpeed = speedMultiplier,
+                                trackKey = track?.id
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.size(44.dp))
-                    }
 
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        AnimatedEqualizerBars(
-                            isPlaying = playback.isPlaying,
-                            color = colors.primary,
-                            barCount = 3,
-                            modifier = Modifier.size(width = 14.dp, height = 13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(7.dp))
-                        Text(
-                            text = "Now playing",
-                            color = colors.primary,
-                            style = typo.bodyMedium.copy(
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.2.sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            softWrap = false
-                        )
-                    }
+                        Spacer(modifier = Modifier.height(18.dp))
 
-                    PlatterDeckModePill(
-                        deckMode = deckMode,
-                        onSelectMode = onSelectDeckMode
-                    )
-                }
-            }
-
-            // Optional status / flip-record / error toast strip
-            val displayBanner = playback.flipPauseMessage ?: statusBanner
-            AnimatedVisibility(visible = !displayBanner.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainerHigh)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .height(14.dp)
-                            .background(colors.primary)
-                    )
-                    Text(
-                        text = displayBanner.orEmpty(),
-                        style = typo.uiMicro,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(15.dp)
-                            .clickable(onClick = onDismissBanner)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp + extraSpace * 0.44f))
-
-            // Swappable Centerpiece: Tactile Turntable OR Frameless Sleeve + Lit Peeking Vinyl + Inline Lyrics
-            AnimatedContent(
-                targetState = deckMode,
-                transitionSpec = {
-                    (scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f)
-                    ) + fadeIn(tween(240))) togetherWith
-                        (scaleOut(targetScale = 0.96f, animationSpec = tween(160)) + fadeOut(tween(160)))
-                },
-                label = "deckMode"
-            ) { mode ->
-                when (mode) {
-                    PlatterDeckMode.TURNTABLE -> TurntableDeck(
-                        track = track,
-                        isPlaying = playback.isPlaying,
-                        progressFraction = fallbackFraction,
-                        positionMsFlow = positionMsFlow,
-                        durationMs = safeDuration,
-                        speedMultiplier = speedMultiplier,
-                        resolveCoverResId = resolveCoverResId,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onScrubDeltaFraction = { deltaFrac ->
-                            val curPos = positionMsFlow?.value ?: playback.positionMs
-                            val targetMs = (curPos + (deltaFrac * safeDuration).toLong())
-                                .coerceIn(0L, safeDuration)
-                            onSeekToMs(targetMs)
-                        },
-                        albumSeedColor = albumSeedColor
-                    )
-
-                    PlatterDeckMode.SLEEVE, PlatterDeckMode.LYRICS -> MonolithSleeveDeck(
-                        track = track,
-                        lyrics = lyrics,
-                        positionMs = playback.positionMs + lyricOffsetMs,
-                        resolveCoverResId = resolveCoverResId,
-                        onOpenLinerNotes = onOpenLyrics,
-                        positionMsFlow = positionMsFlow,
-                        lyricOffsetMs = lyricOffsetMs,
-                        isPlaying = playback.isPlaying,
-                        onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext,
-                        queue = playback.queue,
-                        albumSeedColor = albumSeedColor,
-                        onOpenQueue = onOpenQueue
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp + extraSpace * 0.56f))
-
-            // Track Title + Subtitle + Balanced Borderless Actions
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .nowPlayingReveal(start = 0.34f, end = 0.72f),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AnimatedContent(
-                    targetState = track,
-                    contentKey = { it?.id ?: "" },
-                    modifier = Modifier.weight(1f),
-                    transitionSpec = {
-                        (slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically(tween(150)) { -it / 6 } + fadeOut(tween(150)))
-                    },
-                    label = "platterMetadataTransition"
-                ) { renderedTrack ->
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val trackTitle = renderedTrack?.title ?: "Nothing playing"
-                        Text(
-                            text = stylizeScriptText(trackTitle, useSerif = true),
-                            style = typo.trackHeadline.copy(
-                                fontSize = 26.sp,
-                                lineHeight = 32.sp,
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.Normal
-                            ).forScript(trackTitle, useSerif = true),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val artistLine = if (renderedTrack != null) {
-                            listOfNotNull(
-                                renderedTrack.artist.takeIf { it.isNotBlank() },
-                                renderedTrack.album.takeIf { it.isNotBlank() && it != renderedTrack.artist }
-                            ).joinToString(" · ")
-                        } else {
-                            "Shabeki"
-                        }
-                        val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) ", buffering" else ""
-                        Text(
-                            text = stylizeScriptText(fullArtistLine),
-                            style = typo.body.copy(fontSize = 14.sp).forScript(fullArtistLine),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (track != null) {
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleFavorite()
-                        }
-                    ) {
-                        AnimatedHeartIcon(
-                            isFavorite = isFavorite,
-                            activeTint = colors.primary,
-                            inactiveTint = colors.onSurfaceVariant,
-                            size = 23.dp
-                        )
-                    }
-                    if (onStartRadio != null || onNotRecommended != null) {
-                        com.shabeki.player.ui.components.ShabekiTrackOverflowMenu(
-                            isFavorite = isFavorite,
-                            onToggleFavorite = onToggleFavorite,
-                            onAddToPlaylist = onAddToPlaylist,
-                            onShareCard = onShareTrackCard,
-                            offlineActionLabel = if (onToggleOffline != null) {
-                                when {
-                                    isDownloadingOffline -> "Stop download"
-                                    isCachedOffline -> "Remove offline file"
-                                    else -> "Download offline"
+                        // The transport: five ivory keys set in a bed, their names printed above them. Play
+                        // stays down while the record plays; shuffle and repeat stay down, lamps lit, while
+                        // they are on. While the drawer is out its tray takes the transport's place.
+                        val repeatActive = playback.repeatOne || playback.repeatMode != 0
+                        val deckParts = currentPartColors()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nowPlayingReveal(start = 0.43f, end = 0.92f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .deckDrawerRecede(covered = drawerOpen, openness = { drawerOpenness.value })
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 7.dp, end = 7.dp, bottom = 6.dp)
+                                        .clearAndSetSemantics { },
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    TransportLegend("Shuffle", Modifier.width(46.dp))
+                                    TransportLegend("Previous", Modifier.width(60.dp))
+                                    TransportLegend("Play", Modifier.weight(1f))
+                                    TransportLegend("Next", Modifier.width(60.dp))
+                                    TransportLegend("Repeat", Modifier.width(46.dp))
                                 }
-                            } else null,
-                            onToggleOffline = onToggleOffline,
-                            onStartRadio = if (!track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK) onStartRadio else null,
-                            onNotRecommended = if (track.sourceType != SourceType.AUDIOBOOK) onNotRecommended else null
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Taut Thread seekbar + unified centre track/source metadata
-            val centerMetaText = remember(track?.id, playback.queue, track?.isLiveStream, track?.sourceType) {
-                if (track == null) {
-                    null
-                } else {
-                    val queueIdx = playback.queue.indexOfFirst { it.id == track.id }
-                    val posPart = if (playback.queue.size > 1 && queueIdx >= 0) {
-                        "${queueIdx + 1} OF ${playback.queue.size}"
-                    } else {
-                        null
-                    }
-                    val srcPart = if (track.isLiveStream) "LIVE" else track.sourceType.badge.uppercase()
-                    listOfNotNull(posPart, srcPart).joinToString(" · ")
-                }
-            }
-            ThreadSeekbar(
-                modifier = Modifier.nowPlayingReveal(start = 0.42f, end = 0.80f),
-                positionMs = playback.positionMs,
-                durationMs = safeDuration,
-                onSeekToMs = onSeekToMs,
-                positionMsFlow = positionMsFlow,
-                isLiveStream = track?.isLiveStream == true,
-                centerMetaText = centerMetaText,
-                isPlaying = playback.isPlaying,
-                isBuffering = playback.isBuffering,
-                playbackSpeed = speedMultiplier,
-                trackKey = track?.id
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // 5-Control Transport Row: Bare Shuffle + Dot · Prev · Play/Pause Squircle · Next · Bare Repeat + Dot
-            val playButtonCorner by animateDpAsState(
-                targetValue = when {
-                    playback.isPlaying -> 20.dp
-                    playback.isBuffering -> 24.dp
-                    else -> 26.dp
-                },
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = 420f
-                ),
-                label = "platterPlayCorner"
-            )
-            val repeatActive = playback.repeatOne || playback.repeatMode != 0
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .nowPlayingReveal(start = 0.50f, end = 0.88f, rise = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlatterModeToggleIcon(
-                    icon = Icons.Rounded.Shuffle,
-                    contentDescription = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
-                    isActive = playback.shuffleEnabled,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleShuffle()
-                    }
-                )
-
-                Surface(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipPrevious()
-                    },
-                    shape = CircleShape,
-                    color = colors.surfaceContainerHigh,
-                    modifier = Modifier.size(54.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Previous track",
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .width(82.dp)
-                        .height(64.dp)
-                        .shabekiTactilePress(pressedScale = 0.92f)
-                        .shabekiBufferingAura(
-                            isBuffering = playback.isBuffering,
-                            color = colors.primary,
-                            cornerRadius = playButtonCorner
-                        )
-                        .clip(RoundedCornerShape(playButtonCorner))
-                        .background(colors.primary)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = when {
-                                playback.isPlaying -> "Pause"
-                                playback.isBuffering -> "Pause buffering"
-                                else -> "Play"
-                            },
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onTogglePlayPause()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .keyBed(deckParts, cornerRadius = 8.dp)
+                                        .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ShabekiKey(
+                                        onClick = onToggleShuffle,
+                                        modifier = Modifier.width(46.dp),
+                                        latched = playback.shuffleEnabled,
+                                        lamp = playback.shuffleEnabled,
+                                        depth = TransportKeyDepth,
+                                        minFaceHeight = TransportKeyFace,
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = ShabekiIcons.Shuffle,
+                                            contentDescription = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    ShabekiKey(
+                                        onClick = onSkipPrevious,
+                                        modifier = Modifier.width(60.dp),
+                                        depth = TransportKeyDepth,
+                                        minFaceHeight = TransportKeyFace,
+                                        contentPadding = PaddingValues(top = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = ShabekiIcons.SkipPrevious,
+                                            contentDescription = "Previous track",
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    ShabekiKey(
+                                        onClick = onTogglePlayPause,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .shabekiBufferingAura(
+                                                isBuffering = playback.isBuffering,
+                                                color = colors.lamp,
+                                                cornerRadius = 4.dp
+                                            ),
+                                        latched = playback.isPlaying || playback.isBuffering,
+                                        lamp = playback.isPlaying,
+                                        depth = TransportKeyDepth,
+                                        minFaceHeight = TransportKeyFace,
+                                        contentPadding = PaddingValues(0.dp),
+                                        onClickLabel = when {
+                                            playback.isPlaying -> "Pause"
+                                            playback.isBuffering -> "Pause buffering"
+                                            else -> "Play"
+                                        }
+                                    ) {
+                                        ShabekiPlayPauseIcon(
+                                            isPlaying = playback.isPlaying,
+                                            isBuffering = playback.isBuffering,
+                                            tint = LocalContentColor.current,
+                                            size = 26.dp,
+                                            labelPrefix = "platterPlayPauseMorph"
+                                        )
+                                    }
+                                    ShabekiKey(
+                                        onClick = onSkipNext,
+                                        modifier = Modifier.width(60.dp),
+                                        depth = TransportKeyDepth,
+                                        minFaceHeight = TransportKeyFace,
+                                        contentPadding = PaddingValues(top = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = ShabekiIcons.SkipNext,
+                                            contentDescription = "Next track",
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    ShabekiKey(
+                                        onClick = onToggleRepeatOne,
+                                        modifier = Modifier.width(46.dp),
+                                        latched = repeatActive,
+                                        lamp = repeatActive,
+                                        depth = TransportKeyDepth,
+                                        minFaceHeight = TransportKeyFace,
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (playback.repeatOne || playback.repeatMode == 1) {
+                                                ShabekiIcons.RepeatOne
+                                            } else {
+                                                ShabekiIcons.Repeat
+                                            },
+                                            contentDescription = "Cycle repeat mode",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ShabekiPlayPauseIcon(
-                        isPlaying = playback.isPlaying,
-                        isBuffering = playback.isBuffering,
-                        tint = colors.onPrimary,
-                        size = 32.dp,
-                        labelPrefix = "platterPlayPauseMorph"
-                    )
-                }
+                            if (drawerShown) {
+                                DeckDrawerTray(
+                                    keys = drawerKeys,
+                                    openness = { drawerOpenness.value },
+                                    modifier = Modifier.matchParentSize()
+                                )
+                            }
+                        }
 
-                Surface(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipNext()
-                    },
-                    shape = CircleShape,
-                    color = colors.surfaceContainerHigh,
-                    modifier = Modifier.size(54.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Next track",
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(28.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        DeckDrawerFront(
+                            open = drawerOpen,
+                            anyLit = drawerLit,
+                            status = drawerStatus,
+                            openness = { drawerOpenness.value },
+                            onToggle = { drawerOpen = !drawerOpen },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nowPlayingReveal(start = 0.51f, end = 1f)
                         )
                     }
-                }
 
-                PlatterModeToggleIcon(
-                    icon = if (playback.repeatOne || playback.repeatMode == 1) {
-                        Icons.Rounded.RepeatOne
-                    } else {
-                        Icons.Rounded.Repeat
-                    },
-                    contentDescription = "Cycle repeat mode",
-                    isActive = repeatActive,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleRepeatOne()
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Simplified Borderless 4-Icon Utility Dock (Sound · Sleep · Speed · Queue)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .nowPlayingReveal(start = 0.58f, end = 0.96f, rise = 16.dp)
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val sleepLabel = when {
-                    sleepRemainingSec != null && sleepRemainingSec > 0 ->
-                        "${sleepRemainingSec / 60}m"
-                    sleepTimerOption != SleepTimerOption.OFF -> sleepTimerOption.label
-                    else -> "Sleep"
-                }
-                val speedLabel = if (kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f) {
-                    "${String.format(java.util.Locale.US, "%.2g", speedMultiplier)}×"
-                } else "Speed"
-                PlatterMoreButton(
-                    label = "Sound",
-                    icon = Icons.Rounded.GraphicEq,
-                    active = false,
-                    onClick = onOpenAcoustics
-                )
-                if (onToggleSurround3D != null) {
-                    PlatterMoreButton(
-                        label = "3D",
-                        icon = Icons.Rounded.SurroundSound,
-                        active = surround3DActive,
-                        onClick = onToggleSurround3D
+                    // A status note (a flip pause, an error) drops in over the deck under the header, so
+                    // it never pushes the deck about.
+                    PlatterStatusSlip(
+                        message = playback.flipPauseMessage ?: statusBanner,
+                        onDismiss = onDismissBanner,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(start = 24.dp, end = 24.dp, top = 62.dp)
                     )
-                }
-                PlatterMoreButton(
-                    label = sleepLabel,
-                    icon = Icons.Rounded.Bedtime,
-                    active = sleepTimerOption != SleepTimerOption.OFF,
-                    onClick = { showSleepSheet = true }
-                )
-                PlatterMoreButton(
-                    label = speedLabel,
-                    icon = Icons.Rounded.Speed,
-                    active = kotlin.math.abs(speedMultiplier - 1.0f) > 0.02f,
-                    onClick = { showSpeedSheet = true }
-                )
-                PlatterMoreButton(
-                    label = "Queue",
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    active = false,
-                    onClick = onOpenQueue
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-                    }
                 }
             }
         }
@@ -757,44 +748,104 @@ fun PlatterScreen(
     }
 }
 
+internal val TransportKeyDepth = 5.dp
+internal val TransportKeyFace = 54.dp
+
+/** A key's name printed on the deck above it. */
 @Composable
-private fun PlatterModeToggleIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    isActive: Boolean,
-    onClick: () -> Unit
+internal fun TransportLegend(label: String, modifier: Modifier = Modifier) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    Text(
+        text = label,
+        style = typo.uiLabel.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+        color = colors.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+    )
+}
+
+/** 1.25 prints as 1.25, 1.5 as 1.5 and 2.0 as 2. */
+private fun formatSpeed(speed: Float): String =
+    String.format(java.util.Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')
+
+/**
+ * A paper slip with a lit lamp for a short status note. It drops in under the deck's header and lifts
+ * away again, keeping its words while it goes.
+ */
+@Composable
+internal fun PlatterStatusSlip(
+    message: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalShabekiColors.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClickLabel = contentDescription,
-                onClick = onClick
-            ),
-        verticalArrangement = Arrangement.Center
+    val typo = LocalShabekiTypography.current
+    val parts = currentPartColors()
+    val text = message?.takeIf { it.isNotBlank() }
+    val lastText = remember { mutableStateOf("") }
+    if (text != null) SideEffect { lastText.value = text }
+    AnimatedVisibility(
+        visible = text != null,
+        modifier = modifier,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(320, easing = DeckEase)) { -it / 2 },
+        exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { -it / 3 }
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (isActive) colors.primary else colors.outline,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
+        Row(
             modifier = Modifier
-                .size(4.dp)
-                .clip(CircleShape)
-                .background(if (isActive) colors.primary else Color.Transparent)
-        )
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(3.dp),
+                    clip = false,
+                    ambientColor = parts.shadow,
+                    spotColor = Color.Black
+                )
+                .background(colors.surfaceContainerHigh, RoundedCornerShape(3.dp))
+                .padding(start = 12.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PilotLamp(on = true, size = 9.dp)
+            Text(
+                text = text ?: lastText.value,
+                style = typo.uiMicro,
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 10.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = "Dismiss",
+                        onClick = onDismiss
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ShabekiIcons.Close,
+                    contentDescription = "Dismiss",
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
     }
 }
 
+/**
+ * Cover, Disc and Lyrics: three keys in a bed. The chosen view's key stays down with its lamp lit.
+ * Over the lyrics view's dark backdrop the bed is always the night one.
+ */
 @Composable
 internal fun PlatterDeckModePill(
     deckMode: PlatterDeckMode,
@@ -802,9 +853,7 @@ internal fun PlatterDeckModePill(
     modifier: Modifier = Modifier,
     darkOverlay: Boolean = false
 ) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    val haptic = LocalHapticFeedback.current
+    val parts = if (darkOverlay) partColorsFor(dark = true) else currentPartColors()
     val modes = remember {
         listOf(
             PlatterDeckMode.SLEEVE,
@@ -812,81 +861,39 @@ internal fun PlatterDeckModePill(
             PlatterDeckMode.LYRICS
         )
     }
-    val containerBg = if (darkOverlay) {
-        Color.Black.copy(alpha = 0.36f)
-    } else {
-        colors.surfaceContainerHigh.copy(alpha = 0.82f)
-    }
-    val containerBorder = if (darkOverlay) {
-        Color.White.copy(alpha = 0.22f)
-    } else {
-        colors.outlineVariant.copy(alpha = 0.24f)
-    }
-
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(containerBg)
-            .border(0.8.dp, containerBorder, CircleShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        modes.forEach { mode ->
-            val selected = deckMode == mode
-            val icon = when (mode) {
-                PlatterDeckMode.SLEEVE -> Icons.Rounded.PhotoLibrary
-                PlatterDeckMode.TURNTABLE -> Icons.Rounded.Album
-                PlatterDeckMode.LYRICS -> Icons.Rounded.Lyrics
-            }
-            val shortLabel = when (mode) {
-                PlatterDeckMode.SLEEVE -> "Cover"
-                PlatterDeckMode.TURNTABLE -> "Disc"
-                PlatterDeckMode.LYRICS -> "Lyrics"
-            }
-            val pillBg = when {
-                selected && darkOverlay -> Color.White.copy(alpha = 0.22f)
-                selected -> colors.primary.copy(alpha = 0.16f)
-                else -> Color.Transparent
-            }
-            val fg = when {
-                selected && darkOverlay -> Color.White
-                selected -> colors.primary
-                darkOverlay -> Color.White.copy(alpha = 0.72f)
-                else -> colors.onSurfaceVariant
-            }
-
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(pillBg)
-                    .clickable(
-                        role = Role.Tab,
-                        onClickLabel = mode.label
-                    ) {
-                        if (!selected) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectMode(mode)
-                        }
-                    }
-                    .padding(horizontal = if (selected) 9.dp else 7.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = mode.label,
-                    tint = fg,
-                    modifier = Modifier.size(15.dp)
-                )
-                AnimatedVisibility(visible = selected) {
+    CompositionLocalProvider(LocalPartColors provides parts) {
+        Row(
+            modifier = modifier
+                .keyBed(parts, cornerRadius = 6.dp)
+                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 7.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            modes.forEach { mode ->
+                val selected = deckMode == mode
+                val shortLabel = when (mode) {
+                    PlatterDeckMode.SLEEVE -> "Cover"
+                    PlatterDeckMode.TURNTABLE -> "Disc"
+                    PlatterDeckMode.LYRICS -> "Lyrics"
+                }
+                ShabekiKey(
+                    onClick = { if (!selected) onSelectMode(mode) },
+                    modifier = Modifier
+                        .width(62.dp)
+                        .semantics { this.selected = selected },
+                    latched = selected,
+                    lamp = selected,
+                    depth = 3.dp,
+                    cornerRadius = 3.dp,
+                    minFaceHeight = 30.dp,
+                    contentPadding = PaddingValues(0.dp),
+                    role = Role.Tab,
+                    onClickLabel = mode.label
+                ) {
                     Text(
                         text = shortLabel,
-                        color = fg,
-                        style = typo.bodyMedium.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
+                        style = LocalTextStyle.current.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         softWrap = false
                     )

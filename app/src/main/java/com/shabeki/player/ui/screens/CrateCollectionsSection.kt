@@ -2,7 +2,6 @@ package com.shabeki.player.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +25,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,12 +48,15 @@ import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.AlbumCrate
 import com.shabeki.player.data.model.LibraryLayoutMode
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import com.shabeki.player.ui.components.LampDot
+import com.shabeki.player.ui.components.ledgerRow
 
 @Composable
 internal fun AlbumsLibraryGrid(
@@ -85,7 +82,7 @@ internal fun AlbumsLibraryGrid(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(if (layoutMode == LibraryLayoutMode.GRID) 12.dp else 8.dp)
+        verticalArrangement = Arrangement.spacedBy(if (layoutMode == LibraryLayoutMode.GRID) 14.dp else 0.dp)
     ) {
         if (crates.isEmpty()) {
             item(key = "lib_albums_empty") {
@@ -105,21 +102,15 @@ internal fun AlbumsLibraryGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .shabekiTactilePress(pressedScale = 0.98f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPlaying) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-                        .border(
-                            if (isPlaying) 1.5.dp else 1.dp,
-                            if (isPlaying) colors.primary else colors.outlineVariant.copy(alpha = 0.5f),
-                            RoundedCornerShape(10.dp)
-                        )
+                        .ledgerRow(colors, lit = isPlaying)
                         .clickable { onOpenCrate(crate) }
-                        .padding(10.dp),
+                        .padding(horizontal = 2.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(2.dp))
                             .background(colors.surfaceContainer)
                     ) {
                         TrackCoverImage(
@@ -156,12 +147,11 @@ internal fun AlbumsLibraryGrid(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(colors.surfaceContainerHigh)
                             .clickable { onPlayCrate(crate) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = ShabekiIcons.PlayArrow,
                             contentDescription = "Play ${crate.title}",
                             tint = colors.primary,
                             modifier = Modifier.size(17.dp)
@@ -182,21 +172,15 @@ internal fun AlbumsLibraryGrid(
                             modifier = Modifier
                                 .weight(1f)
                                 .shabekiTactilePress(pressedScale = 0.97f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surfaceContainerLowest)
-                                .border(
-                                    if (isPlaying || selected) 1.5.dp else 1.dp,
-                                    if (isPlaying || selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f),
-                                    RoundedCornerShape(10.dp)
-                                )
+                                .clip(RoundedCornerShape(4.dp))
                                 .clickable { onOpenCrate(crate) }
-                                .padding(8.dp)
+                                .padding(vertical = 4.dp)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(2.dp))
                                     .background(colors.surfaceContainer)
                             ) {
                                 TrackCoverImage(
@@ -218,7 +202,7 @@ internal fun AlbumsLibraryGrid(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
+                                        imageVector = ShabekiIcons.PlayArrow,
                                         contentDescription = "Play ${crate.title}",
                                         tint = colors.primary,
                                         modifier = Modifier.size(16.dp)
@@ -226,13 +210,20 @@ internal fun AlbumsLibraryGrid(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = stylizeScriptText(crate.title),
-                                style = typo.ledgerTitle.forScript(crate.title),
-                                color = if (isPlaying) colors.primary else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            // The sleeve that is playing (or picked) has its lamp lit beside the title.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isPlaying || selected) {
+                                    LampDot(on = true, size = 6.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = stylizeScriptText(crate.title),
+                                    style = typo.ledgerTitle.forScript(crate.title),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             val subtitleLine = "${crate.artist}, ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}"
                             Text(
                                 text = stylizeScriptText(subtitleLine),
@@ -282,7 +273,7 @@ internal fun ArtistsLibraryList(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         if (groups.isEmpty()) {
             item(key = "lib_artists_empty") {
@@ -298,17 +289,15 @@ internal fun ArtistsLibraryList(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.surfaceContainerLowest)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .ledgerRow(colors)
                         .clickable { onSelectArtist(group) }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                        .padding(horizontal = 2.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(46.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(2.dp))
                             .background(colors.surfaceContainer)
                     ) {
                         TrackCoverImage(
@@ -335,7 +324,7 @@ internal fun ArtistsLibraryList(
                         )
                     }
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = ShabekiIcons.ChevronRight,
                         contentDescription = null,
                         tint = colors.outline,
                         modifier = Modifier.size(18.dp)
@@ -362,7 +351,7 @@ internal fun FoldersLibraryList(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         if (groups.isEmpty()) {
             item(key = "lib_folders_empty") {
@@ -378,22 +367,18 @@ internal fun FoldersLibraryList(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.surfaceContainerLowest)
-                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .ledgerRow(colors)
                         .clickable { onSelectFolder(group.name) }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                        .padding(horizontal = 2.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.primaryContainer.copy(alpha = 0.6f)),
+                            .size(40.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
+                            imageVector = ShabekiIcons.FolderOpen,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(20.dp)
@@ -415,7 +400,7 @@ internal fun FoldersLibraryList(
                         )
                     }
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = ShabekiIcons.ChevronRight,
                         contentDescription = null,
                         tint = colors.outline,
                         modifier = Modifier.size(18.dp)
@@ -483,7 +468,7 @@ internal fun PhysicalCrateDeckSection(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.ChevronLeft, contentDescription = "Previous", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                             Text("Prev", style = typo.uiMicro, color = colors.onSurfaceVariant)
                         }
                         Text(
@@ -502,7 +487,7 @@ internal fun PhysicalCrateDeckSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Next", style = typo.uiMicro, color = colors.onSurfaceVariant)
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.ChevronRight, contentDescription = "Next", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -730,7 +715,7 @@ internal fun PhysicalVinylCrateCard(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
+                Icon(ShabekiIcons.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Play album", style = typo.uiLabel, color = colors.onPrimary)
             }

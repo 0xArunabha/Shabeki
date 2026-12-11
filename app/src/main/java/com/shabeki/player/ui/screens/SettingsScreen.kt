@@ -2,12 +2,6 @@ package com.shabeki.player.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,37 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -115,6 +81,8 @@ import com.shabeki.player.data.source.AppUpdateUiState
 import com.shabeki.player.data.source.CacheLimitPolicy
 import com.shabeki.player.data.source.CrashReportSummary
 import com.shabeki.player.data.source.MonthlyLedgerEngine
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.reader.summarizeDailyReading
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -122,6 +90,21 @@ import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.NewsreaderFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PrintedButton
+import com.shabeki.player.ui.components.ShabekiSwitch
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import com.shabeki.player.ui.components.LampDot
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.components.keyBed
+import com.shabeki.player.ui.components.ledgerSection
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import com.shabeki.player.ui.components.sharedAxisMotion
 
 private val AUDIOBOOK_SPEEDS = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -132,6 +115,8 @@ private val BUNDLED_FONT_LICENSES = listOf(
     "Noto Serif Bengali" to "licenses/NotoSerifBengali-OFL.txt",
     "Hind Siliguri" to "licenses/HindSiliguri-OFL.txt"
 )
+
+private const val HRTF_CREDIT_ASSET = "licenses/MIT-KEMAR-HRTF.txt"
 
 @Composable
 fun SettingsScreen(
@@ -246,6 +231,7 @@ fun SettingsScreen(
     onSetEightD: (EightDRotationConfig) -> Unit = {},
     onSetSurround3D: (Surround3DConfig) -> Unit = {},
     onSetLoudnessBoostDb: (Float) -> Unit = {},
+    onCompareOriginal: (Boolean) -> Unit = {},
     liveLyricsPillEnabled: Boolean = false,
     floatingLyricsEnabled: Boolean = false,
     hasOverlayPermission: Boolean = false,
@@ -259,7 +245,7 @@ fun SettingsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .roomSurface()
     ) {
         // Consume stray taps on blank areas without intercepting child controls or TalkBack focus.
         Box(
@@ -301,14 +287,14 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = ShabekiIcons.ArrowBack,
                     contentDescription = null,
                     tint = colors.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = section.title,
-                    style = typo.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    style = typo.trackHeadline,
                     color = colors.onSurface
                 )
             }
@@ -320,19 +306,14 @@ fun SettingsScreen(
         }
         ShabekiLedgerDivider()
 
+        // Into a section moves right, back to the overview moves left.
+        val settingsForward = section != SettingsSection.OVERVIEW
         AnimatedContent(
             targetState = section,
-            transitionSpec = {
-                val forward = targetState != SettingsSection.OVERVIEW
-                val enter = slideInHorizontally(tween(240)) { if (forward) it / 8 else -it / 8 } +
-                    scaleIn(initialScale = 0.98f, animationSpec = tween(240)) +
-                    fadeIn(tween(220))
-                val exit = slideOutHorizontally(tween(180)) { if (forward) -it / 10 else it / 10 } +
-                    fadeOut(tween(160))
-                enter togetherWith exit
-            },
+            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
             label = "settingsSection"
         ) { current ->
+            Box(modifier = Modifier.fillMaxSize().then(sharedAxisMotion(forward = { settingsForward }))) {
             when (current) {
                 SettingsSection.OVERVIEW -> SettingsOverviewBody(
                     acoustics = acoustics,
@@ -406,7 +387,8 @@ fun SettingsScreen(
                     onSetTapeWarmth = onSetTapeWarmth,
                     onSetEightD = onSetEightD,
                     onSetSurround3D = onSetSurround3D,
-                    onSetLoudnessBoostDb = onSetLoudnessBoostDb
+                    onSetLoudnessBoostDb = onSetLoudnessBoostDb,
+                    onCompareOriginal = onCompareOriginal
                 )
 
                 SettingsSection.READER -> SettingsReaderBody(
@@ -515,6 +497,7 @@ fun SettingsScreen(
                 )
             }
         }
+            }
         }
     }
 }
@@ -584,7 +567,7 @@ private fun SettingsOverviewBody(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 4.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
@@ -592,9 +575,17 @@ private fun SettingsOverviewBody(
                         style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface
                     )
+                    // Three keys in a bed, like the deck's Cover / Disc / Lyrics keys: the chosen one
+                    // stays down with its lamp lit.
+                    val themeParts = currentPartColors()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .keyBed(themeParts, cornerRadius = 6.dp)
+                            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 7.dp)
+                            .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         SurfaceMode.entries.forEach { mode ->
                             val active = mode == surfaceMode
@@ -603,22 +594,25 @@ private fun SettingsOverviewBody(
                                 SurfaceMode.DAYLIGHT_STONE -> "Day"
                                 SurfaceMode.KILN_CHARCOAL -> "Night"
                             }
-                            Box(
+                            ShabekiKey(
+                                onClick = { if (!active) onSelectSurfaceMode(mode) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) colors.primary else colors.surfaceContainer)
-                                    .clickable(role = Role.RadioButton, onClickLabel = "Set theme to $label") {
-                                        onSelectSurfaceMode(mode)
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
+                                    .semantics { selected = active },
+                                latched = active,
+                                lamp = active,
+                                depth = 3.dp,
+                                cornerRadius = 3.dp,
+                                minFaceHeight = 34.dp,
+                                contentPadding = PaddingValues(0.dp),
+                                role = Role.RadioButton,
+                                onClickLabel = "Set theme to $label"
                             ) {
                                 Text(
                                     text = label,
-                                    style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                                    color = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                                    maxLines = 1
+                                    style = LocalTextStyle.current.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -653,14 +647,14 @@ private fun SettingsOverviewBody(
                 SettingsHubRow(
                     title = "Home interests",
                     subtitle = if (tasteCount > 0) "$tasteCount topics picked" else "Pick music and book genres",
-                    icon = Icons.Rounded.Tune,
+                    icon = ShabekiIcons.Tune,
                     onClick = onEditInterests
                 )
                 ShabekiLedgerDivider()
                 SettingsHubRow(
                     title = "Reading",
                     subtitle = "${readerTheme.label} page, ${readerFontSizeSp}sp, ${readingSummary.todayMinutes} min today",
-                    icon = Icons.Rounded.AutoStories,
+                    icon = ShabekiIcons.AutoStories,
                     onClick = { onSelectSection(SettingsSection.READER) }
                 )
                 ShabekiLedgerDivider()
@@ -717,7 +711,7 @@ private fun SettingsOverviewBody(
                 SettingsHubRow(
                     title = "Sources",
                     subtitle = "$enabledFeeds ${if (enabledFeeds == 1) "source" else "sources"}, ${if (navidromeLive) "server on" else "no server"}",
-                    icon = Icons.Rounded.Bookmarks,
+                    icon = ShabekiIcons.Bookmarks,
                     badge = if (navidromeLive) "Online" else null,
                     onClick = { onSelectSection(SettingsSection.SOURCES) }
                 )
@@ -725,14 +719,14 @@ private fun SettingsOverviewBody(
                 SettingsHubRow(
                     title = "Downloads and storage",
                     subtitle = "${String.format(java.util.Locale.US, "%.1f", totalStorageMb)} MB of $capText, ${if (wifiOnlyDownloads) "Wi-Fi only" else "All networks"}",
-                    icon = Icons.Rounded.FileDownload,
+                    icon = ShabekiIcons.FileDownload,
                     onClick = { onSelectSection(SettingsSection.DOWNLOADS) }
                 )
                 ShabekiLedgerDivider()
                 SettingsHubRow(
                     title = "Sound",
                     subtitle = soundSubtitle,
-                    icon = Icons.Rounded.GraphicEq,
+                    icon = ShabekiIcons.GraphicEq,
                     badge = soundBadge,
                     onClick = { onSelectSection(SettingsSection.ACOUSTICS) }
                 )
@@ -740,14 +734,14 @@ private fun SettingsOverviewBody(
                 SettingsHubRow(
                     title = "History",
                     subtitle = "${logs.size} plays, ${totalListenMin} min",
-                    icon = Icons.Rounded.History,
+                    icon = ShabekiIcons.History,
                     onClick = { onSelectSection(SettingsSection.LOGBOOK) }
                 )
                 ShabekiLedgerDivider()
                 SettingsHubRow(
                     title = "Monthly summary",
                     subtitle = "Stats, top artists and profile card",
-                    icon = Icons.Rounded.LibraryMusic,
+                    icon = ShabekiIcons.LibraryMusic,
                     onClick = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
                 )
             }
@@ -759,7 +753,7 @@ private fun SettingsOverviewBody(
                 SettingsHubRow(
                     title = "Backup",
                     subtitle = "$playlistCount playlists, $favoriteCount favorites, saved notes",
-                    icon = Icons.Rounded.FileUpload,
+                    icon = ShabekiIcons.FileUpload,
                     onClick = { onSelectSection(SettingsSection.BACKUP) }
                 )
             }
@@ -791,7 +785,7 @@ private fun SettingsOverviewBody(
                         availableRelease != null -> stringResource(R.string.settings_updates_tap_changes)
                         else -> "Version ${BuildConfig.VERSION_NAME}"
                     },
-                    icon = Icons.Rounded.Refresh,
+                    icon = ShabekiIcons.Refresh,
                     badge = availableRelease?.let { "v${it.versionName}" },
                     onClick = {
                         if (availableRelease != null ||
@@ -813,7 +807,7 @@ private fun SettingsOverviewBody(
                 SettingsHubRow(
                     title = "About Shabeki",
                     subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    icon = Icons.Rounded.Album,
+                    icon = ShabekiIcons.Album,
                     badge = appUpdate.release?.let { "v${it.versionName}" },
                     onClick = { onSelectSection(SettingsSection.ABOUT) }
                 )
@@ -829,19 +823,21 @@ private fun SettingsGroupSection(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = label,
-            style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-            color = colors.outline,
-            modifier = Modifier.padding(horizontal = 4.dp)
+            style = typo.editorialSubhead,
+            color = colors.onSurface,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .semantics { heading() }
         )
+        // Ruled like a page of the house ledger rather than boxed in a card.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLow)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .ledgerSection(colors)
+                .padding(top = 5.dp)
         ) {
             content()
         }
@@ -861,7 +857,7 @@ private fun SettingsSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Switch, onClickLabel = title) { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 4.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -878,13 +874,9 @@ private fun SettingsSwitchRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        Switch(
+        ShabekiSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onPrimary,
-                checkedTrackColor = colors.primary
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }
@@ -903,23 +895,18 @@ private fun SettingsHubRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 4.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (icon != null) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(colors.surfaceContainer),
-                contentAlignment = Alignment.Center
-            ) {
+            // Engraved straight into the page, with no tile behind it.
+            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp)
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -942,13 +929,15 @@ private fun SettingsHubRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // A badge only shows when something is on or waiting, so its lamp is lit.
+                LampDot(on = true, size = 7.dp)
                 Text(
                     text = badge,
                     style = typo.monoBold,
-                    color = colors.primary
+                    color = colors.onSurface
                 )
                 Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
+                    imageVector = ShabekiIcons.ChevronRight,
                     contentDescription = null,
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -956,7 +945,7 @@ private fun SettingsHubRow(
             }
         } else {
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = ShabekiIcons.ChevronRight,
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -1111,7 +1100,7 @@ private fun SettingsReaderBody(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Smaller type", tint = colors.onSurface, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.Remove, contentDescription = "Smaller type", tint = colors.onSurface, modifier = Modifier.size(16.dp))
                         }
                         Text("${readerFontSizeSp}sp", style = typo.monoBold.copy(fontSize = 12.sp), color = colors.primary)
                         Box(
@@ -1124,7 +1113,7 @@ private fun SettingsReaderBody(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Larger type", tint = colors.onSurface, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.Add, contentDescription = "Larger type", tint = colors.onSurface, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1193,7 +1182,7 @@ private fun SettingsReaderBody(
                 ShabekiLedgerDivider()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Icon(ShabekiIcons.Timer, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         Text("Sleep timer", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     }
                     val remainingLabel = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
@@ -1287,7 +1276,7 @@ private fun SettingsDownloadsBody(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                             Text("Rescan", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                         }
                     }
@@ -1316,7 +1305,7 @@ private fun SettingsDownloadsBody(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Wifi,
+                        imageVector = ShabekiIcons.Wifi,
                         contentDescription = null,
                         tint = if (wifiOnlyDownloads) colors.primary else colors.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
@@ -1339,13 +1328,9 @@ private fun SettingsDownloadsBody(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                Switch(
+                ShabekiSwitch(
                     checked = wifiOnlyDownloads,
-                    onCheckedChange = onToggleWifiOnlyDownloads,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onPrimary,
-                        checkedTrackColor = colors.primary
-                    )
+                    onCheckedChange = onToggleWifiOnlyDownloads
                 )
             }
         }
@@ -1402,7 +1387,7 @@ private fun SettingsDownloadsBody(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
+                            imageVector = ShabekiIcons.DeleteSweep,
                             contentDescription = null,
                             tint = if (totalUsedBytes > 0L) colors.primary else colors.outline,
                             modifier = Modifier.size(16.dp)
@@ -1496,7 +1481,7 @@ private fun SettingsDownloadsBody(
                             )
                         }
                         Icon(
-                            imageVector = if (cacheExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (cacheExpanded) ShabekiIcons.ExpandLess else ShabekiIcons.ExpandMore,
                             contentDescription = if (cacheExpanded) "Collapse offline tracks" else "Expand offline tracks",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
@@ -1537,7 +1522,7 @@ private fun SettingsDownloadsBody(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove ${item.title}", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                        Icon(ShabekiIcons.DeleteOutline, contentDescription = "Remove ${item.title}", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -1591,7 +1576,7 @@ private fun SettingsBackupBody(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
+                        Icon(ShabekiIcons.FileUpload, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Export", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                     }
@@ -1605,7 +1590,7 @@ private fun SettingsBackupBody(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(17.dp))
+                        Icon(ShabekiIcons.FileDownload, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Import", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                     }
@@ -1727,7 +1712,7 @@ private fun SettingsAboutBody(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = ShabekiIcons.Refresh,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(18.dp)
@@ -1785,7 +1770,7 @@ private fun SettingsAboutBody(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = ShabekiIcons.ChevronRight,
                         contentDescription = null,
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -1810,7 +1795,7 @@ private fun SettingsAboutBody(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.BugReport,
+                        imageVector = ShabekiIcons.BugReport,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(18.dp)
@@ -1857,7 +1842,7 @@ private fun SettingsAboutBody(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.Share, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Share report", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
                         }
@@ -1872,7 +1857,7 @@ private fun SettingsAboutBody(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                            Icon(ShabekiIcons.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Clear", style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.error)
                         }
@@ -1907,13 +1892,13 @@ private fun SettingsAboutBody(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.Replay, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                    Icon(ShabekiIcons.Replay, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                     Column {
                         Text("Welcome guide", style = typo.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurface)
                         Text("See how rooms, imports and backup work.", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
                     }
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(ShabekiIcons.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -1940,25 +1925,61 @@ private fun SettingsAboutBody(
                                 val text = runCatching {
                                     context.assets.open(assetPath).bufferedReader().use { it.readText() }
                                 }.getOrElse { "SIL Open Font License 1.1 ($assetPath)" }
-                                inspectingLicense = fontName to text
+                                inspectingLicense = "$fontName (SIL OFL 1.1)" to text
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(fontName, style = typo.bodyMedium.copy(fontSize = 14.sp), color = colors.onSurface)
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(ShabekiIcons.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerLow)
+                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            ) {
+                Text(
+                    text = "Sound data",
+                    style = typo.bodyMedium.copy(fontSize = 12.sp),
+                    color = colors.outline,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+                ShabekiLedgerDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "Read the head measurements credit") {
+                            val text = runCatching {
+                                context.assets.open(HRTF_CREDIT_ASSET).bufferedReader().use { it.readText() }
+                            }.getOrElse { "HRTF Measurements of a KEMAR Dummy-Head Microphone, Bill Gardner and Keith Martin, MIT Media Laboratory, 1994." }
+                            inspectingLicense = "MIT KEMAR head measurements" to text
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("MIT KEMAR head measurements", style = typo.bodyMedium.copy(fontSize = 14.sp), color = colors.onSurface)
+                        Text("Behind the headphone render of 3D Surround", style = typo.body.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+                    }
+                    Icon(ShabekiIcons.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
         }
     }
 
     inspectingLicense?.let { (name, text) ->
-        AlertDialog(
+        PaperDialog(
             onDismissRequest = { inspectingLicense = null },
-            containerColor = colors.surfaceContainerLow,
-            title = { Text("$name (SIL OFL 1.1)", style = typo.editorialSubhead, color = colors.onSurface) },
+            title = { Text(name, style = typo.editorialSubhead, color = colors.onSurface) },
             text = {
                 LazyColumn(modifier = Modifier.height(320.dp)) {
                     item {
@@ -1967,8 +1988,8 @@ private fun SettingsAboutBody(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { inspectingLicense = null }) {
-                    Text("Close", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
+                PrintedButton(onClick = { inspectingLicense = null }) {
+                    Text("Close", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
                 }
             }
         )

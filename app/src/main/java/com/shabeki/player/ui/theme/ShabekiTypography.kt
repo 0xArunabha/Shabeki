@@ -3,12 +3,14 @@ package com.shabeki.player.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
@@ -22,6 +24,24 @@ val NewsreaderFamily = FontFamily(
     Font(R.font.noto_serif_bengali_medium, FontWeight.Medium, FontStyle.Normal),
     Font(R.font.noto_serif_bengali_bold, FontWeight.SemiBold, FontStyle.Normal),
     Font(R.font.noto_serif_bengali_bold, FontWeight.Bold, FontStyle.Normal)
+)
+
+/**
+ * Newsreader in bold, cut for display sizes, for the lines sung on the lyric card. It is drawn from
+ * Newsreader's variable font (weights 200-800, optical sizes 6-72), so the bold is the real one rather
+ * than a thickened Medium, and the large type gets the display cut's finer strokes.
+ */
+@OptIn(ExperimentalTextApi::class)
+val NewsreaderDisplayBoldFamily = FontFamily(
+    Font(
+        R.font.newsreader_variable,
+        weight = FontWeight.Bold,
+        style = FontStyle.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(700),
+            FontVariation.Setting("opsz", 36f)
+        )
+    )
 )
 
 val NotoSerifBengaliFamily = FontFamily(

@@ -99,12 +99,7 @@ class AcousticsEngine(private val context: Context) {
 
     var onGearProfileAutoApplied: ((AudioGearProfile) -> Unit)? = null
 
-    val presets: Map<String, List<Int>> = mapOf(
-        "Warm tube" to listOf(220, 140, -60, 80, 160),
-        "Flat studio" to listOf(0, 0, 0, 0, 0),
-        "Late night" to listOf(260, 80, -120, 60, -80),
-        "Vinyl crackle" to listOf(140, 60, 140, 220, 120)
-    )
+    val presets: Map<String, List<Int>> = com.shabeki.player.data.model.EqPresets.current
 
     private val musicAudioAttributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -416,6 +411,24 @@ class AcousticsEngine(private val context: Context) {
         val clamped = db.coerceIn(0f, ReplayGainTagParser.MAX_LOUDNESS_BOOST_DB)
         _state.update { it.copy(loudnessBoostDb = clamped) }
         syncLoudnessBoost()
+    }
+
+    /**
+     * Hold-to-compare on the Sound page. Every tone, space and character effect fades out to the
+     * untouched input (and back in on release), so the listener can hear for themselves what the
+     * effects do. Level normalising and the peak limiter stay on in both, so the loudness does not jump.
+     */
+    fun setCompareOriginal(active: Boolean) {
+        if (_state.value.compareOriginal == active) return
+        _state.update { it.copy(compareOriginal = active) }
+        parametricEqProcessor.compareBypass = active
+        voiceClarityProcessor.compareBypass = active
+        vintageWarmthProcessor.compareBypass = active
+        crossfeedProcessor.compareBypass = active
+        stage3DProcessor.compareBypass = active
+        surround3DProcessor.compareBypass = active
+        eightDRotationProcessor.compareBypass = active
+        syncVinylCrackleProcessor()
     }
 
     fun setVinylCrackle(enabled: Boolean, volume: Float) {
@@ -862,7 +875,7 @@ class AcousticsEngine(private val context: Context) {
 
     private fun syncVinylCrackleProcessor() {
         val st = _state.value
-        vinylCrackleProcessor.enabled = st.vinylCrackleEnabled
+        vinylCrackleProcessor.enabled = st.vinylCrackleEnabled && !st.compareOriginal
         vinylCrackleProcessor.crackleVolume = st.vinylCrackleVolume
         vinylCrackleProcessor.bitPerfectBypass = st.usbBitPerfectActive
     }

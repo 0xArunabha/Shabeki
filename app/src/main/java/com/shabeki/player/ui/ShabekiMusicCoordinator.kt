@@ -78,6 +78,25 @@ internal class ShabekiMusicCoordinator(
     private var searchSeedQuery: String? = null
     private val triedAutoplaySeedIds = HashSet<String>()
     private var lastNotRecommendedIds: Set<String> = emptySet()
+
+    init {
+        // Saved lyrics with line timing only are looked up again for word timing in the background;
+        // when they arrive for the record that is playing, the lyric card switches over to them.
+        scope.launch {
+            lyricsRepository.lyricsUpgraded.collect { trackId ->
+                if (playback.value.currentTrack?.id != trackId) return@collect
+                val upgraded = lyricsRepository.getCachedLyrics(trackId) ?: return@collect
+                uiState.update {
+                    it.copy(
+                        lyrics = upgraded.lines,
+                        lyricsSynced = upgraded.isSynced,
+                        lyricsSourceLabel = upgraded.sourceLabel,
+                        lyricOffsetMs = upgraded.offsetMs
+                    )
+                }
+            }
+        }
+    }
     private var lastYtmQuery: String? = null
     private var lastArchiveQueryKey: String? = null
     private var lastRadioQuery: String? = null

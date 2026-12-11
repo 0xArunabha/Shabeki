@@ -108,7 +108,11 @@ fun TurntableDeck(
 
     // Realistic 33 1/3 RPM inertia physics loop (200 deg/sec nominal scaled slightly for graceful visual poise)
     val targetVelocity = if (isPlaying && !isDraggingVinyl) 78f * speedMultiplier else 0f
-    LaunchedEffect(isPlaying, speedMultiplier, isDraggingVinyl) {
+    val parked = LocalNowPlayingParked.current
+    LaunchedEffect(isPlaying, speedMultiplier, isDraggingVinyl, parked) {
+        // Parked behind Home between opens of Now Playing: the platter waits, and carries on at its
+        // speed on the next open.
+        if (parked) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

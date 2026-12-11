@@ -65,6 +65,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sin
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /** Scale and dim applied to the room behind a fully open Now Playing sheet. */
 private const val SHELL_SCALE_AT_FULL = 0.945f
@@ -116,6 +120,14 @@ internal data class RoomWindowShape(val bottom: Float, val corner: Float) : Shap
  */
 private const val HERO_LOCK_END = 0.88f
 private const val HERO_FADE_END = 0.97f
+
+/**
+ * The mini player's obi band lifts off it over the first [OBI_LIFT_END] of the rise (the mini player's
+ * title fades under it), and trails the cover by [OBI_LAG] on the way up, as a band would that the
+ * sleeve pulls along. It lands on the deck's obi with the cover, at [HERO_LOCK_END].
+ */
+private const val OBI_LIFT_END = 0.1f
+private const val OBI_LAG = 0.03f
 
 /** Longest the flying cover waits on the open deck for the deck's own cover to load. */
 private const val HERO_LANDING_TIMEOUT_MS = 700L
@@ -214,6 +226,12 @@ class NowPlayingSheetState internal constructor(
     internal val coversRoom: Boolean get() = sheetUp && progress >= 0.999f
 
     /**
+     * True while the sheet is up or on its way. The room behind it is then kept as one finished
+     * picture, so each frame of the slide only moves, clips and fades that picture.
+     */
+    internal val roomLayered: Boolean get() = visualProgress > 0f
+
+    /**
      * Screen y (0 at the top, [screenHeightPx] at the bottom) above which the room can still be
      * seen. Once the sheet is opaque it hides everything below its top edge, so anything the room
      * paints down there is wasted GPU work on every frame of the rise. It is [screenHeightPx]
@@ -292,6 +310,19 @@ class NowPlayingSheetState internal constructor(
         heroTargetReady = true
     }
 
+    private var deckTrackKey: Any? = Any()
+
+    /**
+     * Tells the sheet which track its deck shows. A deck kept built between opens still shows its
+     * cover, so the flying cover can hand over to it at once; only a new track while it is parked
+     * means its cover has to load, and report in, again.
+     */
+    internal fun noteDeckTrack(key: Any?) {
+        if (key == deckTrackKey) return
+        deckTrackKey = key
+        if (progress <= 0f) heroTargetReady = false
+    }
+
     /** Moves the sheet with the finger. Positive [deltaYPx] is downward. */
     fun dragBy(deltaYPx: Float) {
         val travel = collapsedOffsetPx()
@@ -299,7 +330,8 @@ class NowPlayingSheetState internal constructor(
         settleJob?.cancel()
         settleJob = null
         isDragging = true
-        if (progress <= 0f && deltaYPx < 0f) heroTargetReady = false
+        // A deck that is already built (kept between opens) already shows its cover.
+        if (progress <= 0f && deltaYPx < 0f && !sheetUp) heroTargetReady = false
         progress = (progress - deltaYPx / travel).coerceIn(0f, 1f)
     }
 
@@ -347,7 +379,7 @@ class NowPlayingSheetState internal constructor(
             velocity = 0f
             return
         }
-        if (start <= 0f && target > 0f) heroTargetReady = false
+        if (start <= 0f && target > 0f && !sheetUp) heroTargetReady = false
         val initialVelocity = velocity
         val spec = if (reduceMotion) {
             tween<Float>(durationMillis = 150, easing = ShabekiMotion.Standard)
@@ -413,14 +445,7 @@ class NowPlayingSheetState internal constructor(
         val target = heroTargetCoords?.takeIf { it.isAttached } ?: return null
         val p = clampedProgress
 
-        // The mini player lives in the room behind the sheet, which shrinks around its centre.
-        val miniRest = shell.localBoundingBoxOf(mini, clipBounds = false)
-        val scale = shellScale()
-        val center = Offset(shell.size.width / 2f, shell.size.height / 2f)
-        val start = Rect(
-            offset = center + (miniRest.topLeft - center) * scale,
-            size = Size(miniRest.width * scale, miniRest.height * scale)
-        )
+        val start = inRoomOnScreen(shell, mini)
 
         // The deck's cover rides on the sheet, so it moves with the sheet's slide. `slot` is where it
         // is right now; `slotAtRest` is where it would be with the sheet fully collapsed.
@@ -434,6 +459,82 @@ class NowPlayingSheetState internal constructor(
         // the speed of the finger, from the first pixel, and meets the deck's cover where it will land.
         val g = heroSettle()
         val keep = 1f - g
+        return Rect(
+            left = slot.left + (start.left - slotAtRest.left) * keep,
+            top = slot.top + (start.top - slotAtRest.top) * keep,
+            right = slot.right + (start.right - slotAtRest.right) * keep,
+            bottom = slot.bottom + (start.bottom - slotAtRest.bottom) * keep
+        )
+    }
+
+    /**
+     * Where [part] of the room is drawn right now, in the room's own frame: the room shrinks around its
+     * centre as the sheet rises over it.
+     */
+    private fun inRoomOnScreen(shell: LayoutCoordinates, part: LayoutCoordinates): Rect {
+        val rest = shell.localBoundingBoxOf(part, clipBounds = false)
+        val scale = shellScale()
+        val center = Offset(shell.size.width / 2f, shell.size.height / 2f)
+        return Rect(
+            offset = center + (rest.topLeft - center) * scale,
+            size = Size(rest.width * scale, rest.height * scale)
+        )
+    }
+
+    // ---- The obi's flight -------------------------------------------------------------------
+
+    /** The deck's obi, which the mini player's band grows into as the sheet rises. */
+    internal var obiTargetCoords by mutableStateOf<LayoutCoordinates?>(null)
+
+    /**
+     * Whose obi [obiTargetCoords] is: the view shown last. The cover and lyrics views each have an obi,
+     * and the one leaving after a change of view must not clear the one arriving.
+     */
+    internal var obiOwner by mutableStateOf<Any?>(null)
+
+    /** True while the band is travelling between the mini player and the deck's obi. */
+    internal val obiInFlight: Boolean
+        get() {
+            val p = progress
+            return !reduceMotion &&
+                !heroSuppressed &&
+                obiTargetCoords != null &&
+                miniStripCoords != null &&
+                p > 0.001f && p < 0.999f
+        }
+
+    /** 0 where the band leaves the mini player, 1 once it sits on the deck's obi. */
+    private fun obiSettle(): Float = smoothStep(OBI_LAG, HERO_LOCK_END, clampedProgress)
+
+    /**
+     * Alpha of the flying band. It comes up over the mini player's band quickly, so the mini player's
+     * title fades under it rather than the two bands mixing, and goes as it lands on the deck's obi.
+     */
+    internal fun obiFlightAlpha(): Float {
+        val p = clampedProgress
+        return smoothStep(0f, OBI_LIFT_END, p) * (1f - smoothStep(HERO_LOCK_END, HERO_FADE_END, p))
+    }
+
+    /** Alpha of the deck's own obi while the band is in flight: hidden until the band sits on it. */
+    internal fun obiDeckAlpha(): Float = if (clampedProgress >= HERO_LOCK_END) 1f else 0f
+
+    /**
+     * Where the flying band is right now, in the coordinates of the app's root box. Like the flying
+     * cover it rides on the sheet, starting out exactly on the mini player's band, and the gap closes
+     * as the sheet rises; on the way it takes the obi's width and depth.
+     */
+    internal fun currentObiRect(): Rect? {
+        val shell = shellCoords?.takeIf { it.isAttached } ?: return null
+        val sheet = sheetContentCoords?.takeIf { it.isAttached } ?: return null
+        val band = miniStripCoords?.takeIf { it.isAttached } ?: return null
+        val target = obiTargetCoords?.takeIf { it.isAttached } ?: return null
+        val p = clampedProgress
+        val start = inRoomOnScreen(shell, band)
+        val travel = collapsedOffsetPx()
+        val rest = sheet.localBoundingBoxOf(target, clipBounds = false)
+        val slot = rest.translate(0f, travel * (1f - p))
+        val slotAtRest = rest.translate(0f, travel)
+        val keep = 1f - obiSettle()
         return Rect(
             left = slot.left + (start.left - slotAtRest.left) * keep,
             top = slot.top + (start.top - slotAtRest.top) * keep,
@@ -461,6 +562,13 @@ class NowPlayingSheetState internal constructor(
  * so shared components (like the lyrics view on the Lyrics stage) stay unaffected.
  */
 val LocalNowPlayingSheet = staticCompositionLocalOf<NowPlayingSheetState?> { null }
+
+/**
+ * True while the Now Playing content is kept built but parked out of sight between opens (see
+ * [NowPlayingSheetHost]). Anything inside it that runs on every frame (the record's spin, the
+ * playhead clock, the tilt sensor) waits while it is parked, so a parked deck costs nothing.
+ */
+val LocalNowPlayingParked = compositionLocalOf { false }
 
 @Composable
 fun rememberNowPlayingSheetState(
@@ -493,15 +601,19 @@ fun rememberNowPlayingSheetState(
 
 /**
  * Hosts the Now Playing screen. It slides up out of the mini player, fades in over the first
- * part of the move, and loses its rounded top corners as it reaches the top.
+ * part of the move, and loses its rounded top corners as it reaches the top. While [parked] it
+ * stays built for the next open but is moved off the screen: it draws nothing, takes no touches
+ * and is hidden from accessibility services.
  */
 @Composable
 fun NowPlayingSheetHost(
     state: NowPlayingSheetState,
     nestedScrollEnabled: Boolean,
     modifier: Modifier = Modifier,
+    parked: () -> Boolean = { false },
     content: @Composable () -> Unit
 ) {
+    val isParked = parked()
     SideEffect { state.nestedScrollEnabled = nestedScrollEnabled }
     // Once the content is gone the room and the mini player go back to their resting look.
     DisposableEffect(state) {
@@ -512,8 +624,8 @@ fun NowPlayingSheetHost(
             .fillMaxSize()
             .graphicsLayer {
                 val p = state.progress.coerceIn(0f, 1f)
-                translationY = state.collapsedOffsetPx() * (1f - p)
-                alpha = smoothStep(0f, SHEET_OPAQUE_AT, p)
+                translationY = if (isParked) size.height * 2f else state.collapsedOffsetPx() * (1f - p)
+                alpha = if (isParked) 0f else smoothStep(0f, SHEET_OPAQUE_AT, p)
                 // The fade-in is a short, early part of the rise. Fading each draw by itself looks
                 // the same here and spares the GPU a full-screen offscreen pass on those frames.
                 compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -522,6 +634,7 @@ fun NowPlayingSheetHost(
                 // drawn inside it on every frame, and clipping through a rectangle with unequal
                 // corners drew nothing at all on the test phone until it was switched off.
             }
+            .then(if (isParked) Modifier.clearAndSetSemantics { } else Modifier)
             .nestedScroll(state.nestedScrollConnection)
     ) {
         Box(
@@ -534,7 +647,10 @@ fun NowPlayingSheetHost(
                     state.sheetUp = true
                 }
         ) {
-            CompositionLocalProvider(LocalNowPlayingSheet provides state) {
+            CompositionLocalProvider(
+                LocalNowPlayingSheet provides state,
+                LocalNowPlayingParked provides isParked
+            ) {
                 content()
             }
         }
@@ -558,6 +674,29 @@ fun Modifier.nowPlayingBackdrop(brush: Brush): Modifier {
             // Drawn taller than the sheet so only the top corners are rounded; the rest is off its end.
             drawRoundRect(
                 brush = brush,
+                size = Size(size.width, size.height + r),
+                cornerRadius = CornerRadius(r, r)
+            )
+        }
+    }
+}
+
+/**
+ * As [nowPlayingBackdrop], with the brush made while drawing, so a backdrop whose colours move (the
+ * lyric stage's, following the record's ink) redraws without recomposing.
+ */
+@Composable
+fun Modifier.nowPlayingBackdrop(brush: () -> Brush): Modifier {
+    val state = LocalNowPlayingSheet.current
+    return this.drawBehind {
+        val fill = brush()
+        val p = state?.progress?.coerceIn(0f, 1f) ?: 1f
+        val r = SheetTopCornerRadius.toPx() * (1f - p)
+        if (r < 0.5f) {
+            drawRect(fill)
+        } else {
+            drawRoundRect(
+                brush = fill,
                 size = Size(size.width, size.height + r),
                 cornerRadius = CornerRadius(r, r)
             )
@@ -652,6 +791,78 @@ fun Modifier.nowPlayingReveal(start: Float, end: Float, rise: Dp = 14.dp): Modif
 }
 
 /**
+ * Draws a part out from its middle as the sheet opens: between [start] and [end] of the sheet's
+ * progress it widens from [fromScaleX] of its width and fades in. It follows the sheet, so closing
+ * plays it back. Does nothing outside the sheet.
+ */
+@Composable
+fun Modifier.nowPlayingGrow(start: Float, end: Float, fromScaleX: Float = 0.4f): Modifier {
+    val state = LocalNowPlayingSheet.current ?: return this
+    return this.graphicsLayer {
+        val t = if (state.reduceMotion) 1f else smoothStep(start, end, state.progress)
+        alpha = t
+        scaleX = fromScaleX + (1f - fromScaleX) * t
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
+}
+
+/**
+ * Marks the deck's obi, which the mini player's band flies up to become (see [NowPlayingObiOverlay]).
+ * While the band is in the air the deck's own obi stays hidden; it shows, under the band, once the
+ * band sits exactly on it. Does nothing outside the sheet.
+ */
+@Composable
+fun Modifier.nowPlayingObiTarget(): Modifier {
+    val state = LocalNowPlayingSheet.current ?: return this
+    val owner = remember { Any() }
+    DisposableEffect(state) {
+        state.obiOwner = owner
+        onDispose {
+            if (state.obiOwner === owner) {
+                state.obiOwner = null
+                state.obiTargetCoords = null
+            }
+        }
+    }
+    return this
+        .onGloballyPositioned { if (state.obiOwner === owner) state.obiTargetCoords = it }
+        .graphicsLayer {
+            alpha = if (state.obiOwner === owner && state.obiInFlight) state.obiDeckAlpha() else 1f
+        }
+}
+
+/**
+ * The mini player's obi band on its way to becoming the deck's obi. It lifts off the mini player as
+ * the sheet starts to rise, takes the obi's shape on the way up and hands over to the deck's own obi
+ * where the flying cover lands. Draw it above the sheet and below the flying cover.
+ */
+@Composable
+fun NowPlayingObiOverlay(state: NowPlayingSheetState) {
+    // Only recompose when the flight starts or ends; each frame's position is worked out while drawing.
+    val inFlight by remember(state) { derivedStateOf { state.obiInFlight } }
+    if (!inFlight) return
+    val colors = LocalShabekiColors.current
+    val ink = animateColorAsState(colors.obiInk, tween(480), label = "flyingObiInk")
+    val rule = colors.onObi.copy(alpha = 0.4f)
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val alpha = state.obiFlightAlpha()
+                if (alpha <= 0.004f) return@drawBehind
+                val rect = state.currentObiRect() ?: return@drawBehind
+                drawObiBand(
+                    ink = ink.value,
+                    ruleColor = rule,
+                    topLeft = rect.topLeft,
+                    size = rect.size,
+                    alpha = alpha
+                )
+            }
+    )
+}
+
+/**
  * Lets a non-scrolling area inside the sheet (like the lyrics deck's cover) be pulled down
  * to close it. Does nothing outside the Now Playing sheet.
  */
@@ -735,6 +946,9 @@ fun NowPlayingHeroOverlay(
                         clip = true
                         shadowElevation = spec.elevation.toPx() * g + HeroLiftElevation.toPx() * lift
                         alpha = state.heroAlpha()
+                        // It fades out over an identical cover, so fading each draw by itself looks
+                        // the same as fading it as one picture, without an offscreen copy per frame.
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                     }
                 }
             }

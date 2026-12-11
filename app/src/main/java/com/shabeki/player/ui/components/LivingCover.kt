@@ -38,8 +38,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -116,6 +114,7 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.compose.ui.unit.Dp
 
 private const val JACKET_CORNER_DP = 8
 private const val RECORD_DEG_PER_SEC = 66f
@@ -147,7 +146,8 @@ fun LivingCoverDeck(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onOpenQueue: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxJacketSize: Dp = 292.dp
 ) {
     val colors = LocalShabekiColors.current
     val uiDensity = LocalDensity.current
@@ -177,7 +177,10 @@ fun LivingCoverDeck(
     var swapDir by remember { mutableIntStateOf(1) }
     val pendingSwipeDir = remember { intArrayOf(0) }
 
-    val sensorTilt = rememberSensorTilt(enabled = !reduceMotion)
+    // Parked (kept built behind Home between opens of Now Playing): nothing below runs per frame.
+    val parked = LocalNowPlayingParked.current
+    val parkedState = rememberUpdatedState(parked)
+    val sensorTilt = rememberSensorTilt(enabled = !reduceMotion && !parked)
     var clock by remember { mutableFloatStateOf(0f) }
     var recordAngle by remember { mutableFloatStateOf(0f) }
     val recordVelocity = remember { floatArrayOf(0f) }
@@ -201,7 +204,9 @@ fun LivingCoverDeck(
     }
 
     // Record turntable physics: spins up and coasts down; the loop ends once it is at rest.
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, parked) {
+        // Parked: the record waits, and carries on at its speed on the next open.
+        if (parked) return@LaunchedEffect
         var last = 0L
         while (true) {
             val target = if (isPlaying) RECORD_DEG_PER_SEC else 0f
@@ -245,7 +250,7 @@ fun LivingCoverDeck(
         pendingSwipeDir[0] = 0
         val sameCover = coverIdentity(outgoing) == coverIdentity(incoming)
         shown = incoming
-        if (reduceState.value || flipped || flip.isRunning) {
+        if (reduceState.value || parkedState.value || flipped || flip.isRunning) {
             leaving = null
             dragX.snapTo(0f)
             swap.snapTo(1f)
@@ -283,6 +288,17 @@ fun LivingCoverDeck(
 
     // Only the latest turn may run: a quick second tap must not be overtaken by the first one's launch.
     val flipJob = remember { arrayOfNulls<Job>(1) }
+
+    // A parked deck comes back showing its front, at rest: that is what the flying cover lands on.
+    LaunchedEffect(parked) {
+        if (!parked) return@LaunchedEffect
+        flipJob[0]?.cancel()
+        flipped = false
+        flip.snapTo(0f)
+        press.snapTo(0f)
+        pressTilt.snapTo(Offset.Zero)
+        dragX.snapTo(0f)
+    }
 
     fun toggleFlip() {
         flipped = !flipped
@@ -323,7 +339,7 @@ fun LivingCoverDeck(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val jacketDp = (maxWidth * 0.74f).coerceAtMost(292.dp)
+        val jacketDp = (maxWidth * 0.74f).coerceAtMost(maxJacketSize.coerceIn(120.dp, 292.dp))
         val recordDp = jacketDp * 0.94f
         val jacketPx = with(uiDensity) { jacketDp.toPx() }
         val recordPx = with(uiDensity) { recordDp.toPx() }
@@ -741,7 +757,7 @@ private fun JacketFront(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Flip,
+                imageVector = ShabekiIcons.Flip,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.92f),
                 modifier = Modifier.size(17.dp)
@@ -1290,7 +1306,7 @@ private fun Modifier.jacketShadow(tilt: () -> Offset, isDark: Boolean): Modifier
  * works however the phone is held. Only listens while the screen is in the foreground.
  */
 @Composable
-private fun rememberSensorTilt(enabled: Boolean): State<Offset> {
+internal fun rememberSensorTilt(enabled: Boolean, publishStep: Float = TILT_PUBLISH_STEP): State<Offset> {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val tilt = remember { mutableStateOf(Offset.Zero) }
@@ -1331,7 +1347,7 @@ private fun rememberSensorTilt(enabled: Boolean): State<Offset> {
                 val nx = ((gx - bx) / 3.2f).coerceIn(-1f, 1f)
                 val ny = (-(gy - by) / 3.2f).coerceIn(-1f, 1f)
                 val shown = tilt.value
-                if (abs(nx - shown.x) > TILT_PUBLISH_STEP || abs(ny - shown.y) > TILT_PUBLISH_STEP) {
+                if (abs(nx - shown.x) > publishStep || abs(ny - shown.y) > publishStep) {
                     tilt.value = Offset(nx, ny)
                 }
             }

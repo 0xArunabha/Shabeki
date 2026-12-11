@@ -692,7 +692,7 @@ object ShabekiBackupCodec {
     }
 
     private fun JSONObject.readCommonDspFields(): CommonDspFields {
-        val defaultBands = listOf(220, 140, -60, 80, 160)
+        val defaultBands = com.shabeki.player.data.model.EqPresets.WARM_TUBE
         val bandsArr = optJSONArray("bandLevelsMb")
         val bandLevels = if (bandsArr != null && bandsArr.length() > 0) {
             List(bandsArr.length()) { idx -> bandsArr.optInt(idx, 0).coerceIn(-1500, 1500) }

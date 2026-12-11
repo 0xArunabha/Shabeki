@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.components.lyrics
 
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.nowPlayingBackdrop
 import com.shabeki.player.ui.components.nowPlayingSheetDrag
 import com.shabeki.player.ui.components.nowPlayingHeroTarget
@@ -44,18 +45,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -386,7 +375,7 @@ fun LyricsFocusView(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (showPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (showPause) ShabekiIcons.Pause else ShabekiIcons.PlayArrow,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(30.dp)
@@ -589,7 +578,7 @@ fun LyricsFocusView(
         ) {
             if (showCollapseOnStart) {
                 FocusFrostedIconCircle(
-                    icon = Icons.Rounded.KeyboardArrowDown,
+                    icon = ShabekiIcons.KeyboardArrowDown,
                     contentDescription = "Collapse Now Playing",
                     size = 36.dp,
                     iconSize = 20.dp,
@@ -609,7 +598,7 @@ fun LyricsFocusView(
                 }
                 if (onToggleRomanization != null) {
                     FocusFrostedIconCircle(
-                        icon = Icons.Rounded.Translate,
+                        icon = ShabekiIcons.Translate,
                         contentDescription = if (romanizationEnabled) "Hide romanized captions" else "Show romanized captions",
                         size = 34.dp,
                         iconSize = 17.dp,
@@ -622,7 +611,7 @@ fun LyricsFocusView(
                     )
                 }
                 FocusFrostedIconCircle(
-                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                    icon = ShabekiIcons.FormatListBulleted,
                     contentDescription = "Full scrolling lyrics",
                     size = 34.dp,
                     iconSize = 18.dp,
@@ -632,7 +621,7 @@ fun LyricsFocusView(
                 if (onOpenOptionsMenu != null) {
                     Box {
                         FocusFrostedIconCircle(
-                            icon = Icons.Rounded.MoreVert,
+                            icon = ShabekiIcons.MoreVert,
                             contentDescription = "Lyrics options",
                             size = 34.dp,
                             iconSize = 18.dp,
@@ -644,7 +633,7 @@ fun LyricsFocusView(
                 }
                 if (!showCollapseOnStart) {
                     FocusFrostedIconCircle(
-                        icon = Icons.Rounded.KeyboardArrowDown,
+                        icon = ShabekiIcons.KeyboardArrowDown,
                         contentDescription = "Close lyrics",
                         size = 34.dp,
                         iconSize = 20.dp,
@@ -712,7 +701,7 @@ fun LyricsFocusView(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = ShabekiIcons.Refresh,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
@@ -766,7 +755,7 @@ fun LyricsFocusView(
         ) {
             if (onToggleFavorite != null) {
                 FocusFrostedIconCircle(
-                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    icon = if (isFavorite) ShabekiIcons.Favorite else ShabekiIcons.FavoriteBorder,
                     contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
                     tint = if (isFavorite) Color(0xFFFF7A8A) else Color.White,
                     onClick = {
@@ -776,7 +765,7 @@ fun LyricsFocusView(
                 )
             }
             FocusFrostedIconCircle(
-                icon = Icons.Rounded.FastRewind,
+                icon = ShabekiIcons.FastRewind,
                 contentDescription = "Previous track",
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -784,7 +773,7 @@ fun LyricsFocusView(
                 }
             )
             FocusFrostedIconCircle(
-                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                icon = if (isPlaying) ShabekiIcons.Pause else ShabekiIcons.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 alpha = if (isPlaying) 0.28f else 0.22f,
                 iconSize = 24.dp,
@@ -794,7 +783,7 @@ fun LyricsFocusView(
                 }
             )
             FocusFrostedIconCircle(
-                icon = Icons.Rounded.FastForward,
+                icon = ShabekiIcons.FastForward,
                 contentDescription = "Next track",
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1129,7 +1118,7 @@ private fun formatFocusClock(ms: Long): String {
  * advance seamlessly at 60/120fps.
  */
 @Composable
-private fun rememberSmoothPlayheadProvider(
+internal fun rememberSmoothPlayheadProvider(
     trackKey: String?,
     isPlaying: Boolean,
     smoothMotion: Boolean,

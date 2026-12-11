@@ -23,27 +23,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +60,7 @@ import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.NewsreaderFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import kotlinx.coroutines.delay
 
 /**
  * Horizontal shelf displaying World, India, Pop, USA, UK, and Japan Top 50 chart playlists.
@@ -85,7 +86,7 @@ fun Top50ChartsShelf(
             sourceLine = "Tap a playlist to play",
             canSeeAll = false,
             onSeeAll = {},
-            icon = Icons.AutoMirrored.Rounded.QueueMusic
+            icon = ShabekiIcons.QueueMusic
         )
 
         if (isLoading && playlists.isEmpty()) {
@@ -281,7 +282,7 @@ fun Top50PlaylistCard(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = ShabekiIcons.PlayArrow,
                             contentDescription = "Open ${playlist.title}",
                             tint = Color(0xFF171C1B),
                             modifier = Modifier.size(18.dp)
@@ -302,7 +303,7 @@ fun Top50PlaylistCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    imageVector = ShabekiIcons.QueueMusic,
                     contentDescription = null,
                     tint = if (isPlaylistPlaying) colors.primary else colors.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
@@ -359,12 +360,24 @@ fun Top50PlaylistCover(
     resolveCoverResId: (String?) -> Int,
     modifier: Modifier = Modifier,
     showTrackStack: Boolean = true,
-    compactHeader: Boolean = false
+    compactHeader: Boolean = false,
+    /** The print's resolution, when it must match a sleeve drawn elsewhere (so it comes from the same cache entry). */
+    artPx: Int? = null
 ) {
     val editionRes = editionCoverRes(playlist.id)
+    val madeSleeve = remember(playlist.artSpec) { SleeveArtSpec.parse(playlist.artSpec) }
+    if (editionRes == 0 && madeSleeve != null) {
+        // A playlist made for the crate wears the same printed series sleeve it had on Home.
+        SeriesSleeveArt(
+            spec = madeSleeve,
+            modifier = modifier,
+            px = artPx ?: if (compactHeader) 384 else SleeveArtRenderer.DEFAULT_PX
+        )
+        return
+    }
     if (editionRes != 0) {
         Image(
-            painter = painterResource(editionRes),
+            bitmap = rememberEditionArt(editionRes),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier
@@ -496,14 +509,46 @@ fun Top50PlaylistSheet(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = remember { InlineSheetState() }
 
-    ModalBottomSheet(
+    // Opened from a sleeve in the Home crate: the sleeve flies in and lands on this cover (see SleeveHandoff).
+    val handoff = LocalSleeveHandoff.current
+    val arriving = remember(playlist.id) { handoff.claims(playlist.id) }
+    val heroCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    if (arriving) {
+        // However the flight ends, the cover must never stay out of sight (the wait follows the system's animation speed).
+        val context = LocalContext.current
+        LaunchedEffect(handoff) {
+            delay((3000f * animatorScale(context)).toLong())
+            handoff.land()
+            handoff.finish()
+        }
+        DisposableEffect(handoff, sheet) {
+            handoff.target = target@{
+                val cover = heroCoords[0]?.takeIf { it.isAttached } ?: return@target null
+                if (!sheet.placed) return@target null
+                // Read through the sheet's layer, the cover stands where that layer was last drawn; taking off how far
+                // down it was drawn leaves the place it rests in, which is the same whichever frame that was.
+                val at = cover.positionInRoot()
+                val rest = Rect(
+                    Offset(at.x, at.y - sheet.appliedPx),
+                    Size(cover.size.width.toFloat(), cover.size.height.toFloat())
+                )
+                // It is drawn where the sheet is now: the sheet's own position, as its layer takes it this frame.
+                SleeveTarget(rest = rest, live = rest.translate(0f, sheet.offsetPx))
+            }
+            onDispose {
+                handoff.target = null
+                handoff.clear()
+            }
+        }
+    }
+
+    InlinePaperSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        state = sheet,
         containerColor = colors.surface,
-        contentColor = colors.onSurface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        contentColor = colors.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -523,7 +568,7 @@ fun Top50PlaylistSheet(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(width = 112.dp, height = 116.dp)) {
+                    Box(modifier = Modifier.size(width = 112.dp, height = 118.dp)) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -538,9 +583,13 @@ fun Top50PlaylistSheet(
                             resolveCoverResId = resolveCoverResId,
                             showTrackStack = false,
                             compactHeader = true,
+                            artPx = if (arriving) SleeveArtRenderer.DEFAULT_PX else null,
                             modifier = Modifier
                                 .padding(top = 6.dp)
                                 .fillMaxSize()
+                                .onGloballyPositioned { heroCoords[0] = it }
+                                // Out of sight while the sleeve is in the air; it lands on exactly this spot.
+                                .graphicsLayer { alpha = if (arriving && handoff.heroHidden) 0f else 1f }
                                 .clip(RoundedCornerShape(12.dp))
                                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                         )
@@ -556,7 +605,7 @@ fun Top50PlaylistSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Top 50 playlist",
+                                text = if (playlist.id.startsWith(CRATE_PLAYLIST_PREFIX)) playlist.subtitle else "Top 50 playlist",
                                 style = typo.monoMicro.copy(fontSize = 10.sp, letterSpacing = 1.sp),
                                 color = colors.primary,
                                 maxLines = 1,
@@ -572,7 +621,7 @@ fun Top50PlaylistSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = ShabekiIcons.Close,
                                     contentDescription = "Close playlist",
                                     tint = colors.onSurface,
                                     modifier = Modifier.size(16.dp)
@@ -609,20 +658,15 @@ fun Top50PlaylistSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
+                    ShabekiKey(
                         onClick = { onPlayPlaylist(playlist, 0, false) },
                         enabled = playlist.tracks.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primary,
-                            contentColor = colors.onPrimary
-                        ),
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = ShabekiIcons.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -632,16 +676,16 @@ fun Top50PlaylistSheet(
                             style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
-                    OutlinedButton(
+                    ShabekiKey(
+                        finish = KeyFinish.Cap,
                         onClick = { onPlayPlaylist(playlist, 0, true) },
                         enabled = playlist.tracks.isNotEmpty(),
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Shuffle,
+                            imageVector = ShabekiIcons.Shuffle,
                             contentDescription = null,
                             modifier = Modifier.size(17.dp)
                         )

@@ -32,30 +32,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +83,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.text.AnnotatedString
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,28 +130,11 @@ fun LinerNotesSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
 
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceContainerLow,
-        contentColor = colors.onSurface,
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-        dragHandle = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.outlineVariant)
-                )
-            }
-        }
+        contentColor = colors.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -194,10 +158,14 @@ fun LinerNotesSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Editorial underline tab strip
+            // Divider cards on a rule; the open section's card stands up in ink.
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dividerTabsRule(colors.outlineVariant)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
                 val tabLabels = listOf(
                     "Lyrics",
@@ -205,36 +173,13 @@ fun LinerNotesSheet(
                     "Queue (${queue.size})"
                 )
                 tabLabels.forEachIndexed { idx, label ->
-                    val active = selectedTab == idx
-                    val tabFg by animateColorAsState(
-                        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
-                        animationSpec = tween(180),
-                        label = "linerTabFg"
+                    DividerTab(
+                        label = AnnotatedString(label),
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx }
                     )
-                    Column(
-                        modifier = Modifier
-                            .shabekiTactilePress(pressedScale = 0.95f)
-                            .clickable { selectedTab = idx }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Text(
-                            text = label,
-                            style = typo.uiMicro,
-                            color = tabFg
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .height(2.dp)
-                                .background(if (active) colors.primary else Color.Transparent)
-                        )
-                    }
                 }
             }
-
-            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.55f))
             Spacer(modifier = Modifier.height(12.dp))
 
             AnimatedContent(
@@ -471,7 +416,7 @@ private fun LyricsTabContent(
                             .padding(3.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = ShabekiIcons.Refresh,
                             contentDescription = "Refresh lyrics",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
@@ -486,7 +431,7 @@ private fun LyricsTabContent(
                             .padding(3.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.OpenInFull,
+                            imageVector = ShabekiIcons.OpenInFull,
                             contentDescription = "Fullscreen lyrics",
                             tint = colors.primary,
                             modifier = Modifier.size(14.dp)
@@ -761,11 +706,11 @@ private fun QueueTabContent(
     var draftName by remember { mutableStateOf("") }
 
     if (showSaveDialog) {
-        AlertDialog(
+        PaperDialog(
             onDismissRequest = { showSaveDialog = false },
             title = { Text("Save queue as playlist", style = typo.editorialSubhead) },
             text = {
-                OutlinedTextField(
+                LedgerTextField(
                     value = draftName,
                     onValueChange = { draftName = it },
                     placeholder = { Text("Playlist name") },
@@ -773,7 +718,7 @@ private fun QueueTabContent(
                 )
             },
             confirmButton = {
-                TextButton(
+                PrintedButton(
                     onClick = {
                         val clean = draftName.trim()
                         if (clean.isNotEmpty()) {
@@ -785,7 +730,7 @@ private fun QueueTabContent(
                 ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
+                PrintedButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -798,7 +743,7 @@ private fun QueueTabContent(
         ) {
             QueueModePill(
                 label = if (shuffleEnabled) "Shuffle on" else "Shuffle",
-                icon = Icons.Rounded.Shuffle,
+                icon = ShabekiIcons.Shuffle,
                 active = shuffleEnabled,
                 onClick = onToggleShuffle,
                 modifier = Modifier.weight(1f)
@@ -809,7 +754,7 @@ private fun QueueTabContent(
                     isRepeatActive -> "Repeat all"
                     else -> "Repeat"
                 },
-                icon = if (isRepeatSingle) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                icon = if (isRepeatSingle) ShabekiIcons.RepeatOne else ShabekiIcons.Repeat,
                 active = isRepeatActive,
                 onClick = onToggleRepeatOne,
                 modifier = Modifier.weight(1f)
@@ -817,7 +762,7 @@ private fun QueueTabContent(
             if (track != null && onAddToPlaylist != null) {
                 QueueModePill(
                     label = "Playlist",
-                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    icon = ShabekiIcons.PlaylistAdd,
                     active = false,
                     onClick = onAddToPlaylist,
                     modifier = Modifier.weight(1f)
@@ -826,7 +771,7 @@ private fun QueueTabContent(
             if (track != null && track.offlineCacheKey != null && onToggleOffline != null) {
                 QueueModePill(
                     label = if (isCachedOffline) "Saved offline" else if (isDownloadingOffline) "Saving" else "Download",
-                    icon = if (isCachedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                    icon = if (isCachedOffline) ShabekiIcons.DownloadDone else ShabekiIcons.DownloadForOffline,
                     active = isCachedOffline || isDownloadingOffline,
                     onClick = onToggleOffline,
                     modifier = Modifier.weight(1f)
@@ -841,14 +786,14 @@ private fun QueueTabContent(
             if (queue.isNotEmpty()) {
                 QueueModePill(
                     label = "Save list",
-                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    icon = ShabekiIcons.PlaylistAdd,
                     active = false,
                     onClick = { showSaveDialog = true },
                     modifier = Modifier.weight(1f)
                 )
                 QueueModePill(
                     label = "Clear",
-                    icon = Icons.Rounded.DeleteSweep,
+                    icon = ShabekiIcons.DeleteSweep,
                     active = false,
                     onClick = onClearQueue,
                     modifier = Modifier.weight(1f)
@@ -857,7 +802,7 @@ private fun QueueTabContent(
             if (queue.size >= 4) {
                 QueueModePill(
                     label = "Play in halves",
-                    icon = Icons.Rounded.Album,
+                    icon = ShabekiIcons.Album,
                     active = false,
                     onClick = onPlayVinylSides,
                     modifier = Modifier.weight(1f)
@@ -866,7 +811,7 @@ private fun QueueTabContent(
             if (onShareTrackCard != null) {
                 QueueModePill(
                     label = "Share",
-                    icon = Icons.Rounded.Share,
+                    icon = ShabekiIcons.Share,
                     active = false,
                     onClick = onShareTrackCard,
                     modifier = Modifier.weight(1f)
@@ -880,7 +825,7 @@ private fun QueueTabContent(
         ) {
             QueueModePill(
                 label = if (autoplayEnabled) "Autoplay on" else "Autoplay off",
-                icon = Icons.Rounded.Repeat,
+                icon = ShabekiIcons.Repeat,
                 active = autoplayEnabled,
                 onClick = onToggleAutoplay,
                 modifier = Modifier.weight(1f)
@@ -888,7 +833,7 @@ private fun QueueTabContent(
             if (track != null && !track.isLiveStream && track.sourceType != SourceType.AUDIOBOOK && onStartRadio != null) {
                 QueueModePill(
                     label = "Start radio",
-                    icon = Icons.Rounded.Shuffle,
+                    icon = ShabekiIcons.Shuffle,
                     active = false,
                     onClick = onStartRadio,
                     modifier = Modifier.weight(1f)
@@ -1017,7 +962,7 @@ private fun QueueTabContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DragHandle,
+                            imageVector = ShabekiIcons.DragHandle,
                             contentDescription = "Drag to reorder ${item.title}",
                             tint = if (isDragging) colors.primary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -1033,7 +978,7 @@ private fun QueueTabContent(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Remove from queue", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(ShabekiIcons.Close, contentDescription = "Remove from queue", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
             }
         }

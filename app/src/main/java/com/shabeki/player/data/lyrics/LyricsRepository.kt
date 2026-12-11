@@ -11,10 +11,16 @@ import com.shabeki.player.data.model.Track
 import com.shabeki.player.data.source.SHABEKI_USER_AGENT
 import com.shabeki.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,6 +46,15 @@ class LyricsRepository(
     private val inFlightLock = Any()
     private val _lyricsRevision = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val lyricsRevision: SharedFlow<String> = _lyricsRevision.asSharedFlow()
+
+    // Lyrics saved before the word-timed sources came first are looked up again once, in the
+    // background, and swapped in when a source has them timed word by word.
+    private val upgradeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val upgradeChecked = ConcurrentHashMap.newKeySet<String>()
+    private val _lyricsUpgraded = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Track ids whose saved lyrics were just replaced by word-timed ones; read them with [getCachedLyrics]. */
+    val lyricsUpgraded: SharedFlow<String> = _lyricsUpgraded.asSharedFlow()
 
     fun getCachedLyrics(trackId: String): LyricsResult? = cache[trackId]
 
@@ -91,6 +106,12 @@ class LyricsRepository(
                     )
                     cache[track.id] = hydrated
                     ownedDeferred?.complete(hydrated)
+                    val lineTimedOnly = cachedLines.none { it.words.isNotEmpty() }
+                    if (!persisted.isUserEdited && persisted.isSynced && lineTimedOnly &&
+                        persisted.updatedAtMs < WORD_TIMING_SOURCES_SINCE_MS
+                    ) {
+                        scheduleWordTimingUpgrade(track, hydrated, persisted.updatedAtMs)
+                    }
                     return hydrated
                 }
             }
@@ -211,6 +232,35 @@ class LyricsRepository(
         }
     }
 
+    /**
+     * Looks [track] up again once, away from the caller, for lyrics timed word by word. They replace
+     * [current] only if nobody has edited, re-timed or replaced the saved lyrics meanwhile; otherwise,
+     * or if no source has them, the saved lyrics stay and are marked as checked.
+     */
+    private fun scheduleWordTimingUpgrade(track: Track, current: LyricsResult, savedAtMs: Long) {
+        if (!upgradeChecked.add(track.id)) return
+        upgradeScope.launch {
+            val fresh = runCatching { resolveFreshLyrics(track) }.getOrNull() ?: return@launch
+            // Nothing found, most likely offline: keep what is saved and try again another day.
+            if (fresh.lines.isEmpty()) return@launch
+            val latest = runCatching { trackLyricsDao?.getForTrackOnce(track.id) }.getOrNull() ?: return@launch
+            if (latest.isUserEdited || latest.updatedAtMs != savedAtMs) return@launch
+            val wordTimed = fresh.isSynced && fresh.lines.any { it.words.isNotEmpty() }
+            // An offset was set against the old source's timing, so it only carries over within a source.
+            val kept = if (wordTimed) {
+                fresh.copy(offsetMs = if (fresh.sourceLabel == current.sourceLabel) current.offsetMs else 0L)
+            } else {
+                current
+            }
+            if (wordTimed) cache[track.id] = kept
+            persistResult(track.id, kept, isUserEdited = false)
+            if (wordTimed) {
+                _lyricsRevision.tryEmit(track.id)
+                _lyricsUpgraded.tryEmit(track.id)
+            }
+        }
+    }
+
     private suspend fun persistResult(trackId: String, result: LyricsResult, isUserEdited: Boolean) {
         val dao = trackLyricsDao ?: return
         withContext(Dispatchers.IO) {
@@ -275,20 +325,27 @@ class LyricsRepository(
         val cleanTitle = cleanTitleForLookup(track.title)
         if (cleanTitle.isBlank()) return bestPlain ?: LyricsResult()
 
-        // Step A: BetterLyrics (Apple Music TTML word-level sync)
-        acceptCandidate(fetchFromBetterLyrics(cleanTitle, cleanArtist, track.album, track.durationMs))?.let { return it }
-
-        // Step B: LRCLIB (/api/get exact + /api/search fuzzy duration match)
-        acceptCandidate(fetchFromLrcLib(cleanTitle, cleanArtist, track.album, track.durationMs))?.let { return it }
-
-        // Step C: Unison crowdsourced TTML / LRC
-        acceptCandidate(fetchFromUnison(track.ytmVideoId, cleanTitle, cleanArtist))?.let { return it }
-
-        // Step D: YouLyPlus mirrors (word/syllable sync JSON/LRC)
-        acceptCandidate(fetchFromYouLyPlus(cleanTitle, cleanArtist, track.album, track.durationMs, track.ytmVideoId))?.let { return it }
+        // Steps A-D are asked at once. Lyrics timed word by word win, so the card can ink each word as
+        // it is sung: Unison matched on this very recording first, then YouLyPlus, Unison matched on
+        // title and artist, and BetterLyrics. Failing those, LRCLIB's line timing comes first, as it
+        // always has, then the others' line timing.
+        val videoId = track.ytmVideoId?.takeIf { it.isNotBlank() }
+        val (unisonByVideo, youLyPlus, unisonBySong, betterLyrics, lrcLib) = coroutineScope {
+            listOf(
+                async { videoId?.let { fetchFromUnisonByVideo(it) } },
+                async { fetchFromYouLyPlus(cleanTitle, cleanArtist, track.album, track.durationMs, videoId) },
+                async { fetchFromUnisonBySong(cleanTitle, cleanArtist) },
+                async { fetchFromBetterLyrics(cleanTitle, cleanArtist, track.album, track.durationMs) },
+                async { fetchFromLrcLib(cleanTitle, cleanArtist, track.album, track.durationMs) }
+            ).awaitAll()
+        }
+        pickWordTimedOrSynced(
+            wordTimedOrder = listOf(unisonByVideo, youLyPlus, unisonBySong, betterLyrics),
+            syncedOrder = listOf(lrcLib, unisonByVideo, youLyPlus, unisonBySong, betterLyrics)
+        )?.let { return it }
+        listOf(lrcLib, unisonByVideo, youLyPlus, unisonBySong, betterLyrics).forEach { acceptCandidate(it) }
 
         // Step E: SimpMusic API (RichSync / synced LRC indexed by YTM video ID)
-        val videoId = track.ytmVideoId?.takeIf { it.isNotBlank() }
         if (videoId != null) {
             acceptCandidate(fetchFromSimpMusic(videoId))?.let { return it }
 
@@ -380,29 +437,21 @@ class LyricsRepository(
         return plainCandidate
     }
 
-    private fun fetchFromUnison(
-        videoId: String?,
-        cleanTitle: String,
-        cleanArtist: String
-    ): LyricsResult? = runCatching {
-        val urls = buildList {
-            if (!videoId.isNullOrBlank()) {
-                add("https://unison.betterlyrics.org/lyrics?v=${enc(videoId)}")
+    /** Unison's lyrics for this exact YouTube recording, so their timing fits what is playing. */
+    private fun fetchFromUnisonByVideo(videoId: String): LyricsResult? =
+        fetchFromUnisonUrl("https://unison.betterlyrics.org/lyrics?v=${enc(videoId)}")
+
+    private fun fetchFromUnisonBySong(cleanTitle: String, cleanArtist: String): LyricsResult? =
+        fetchFromUnisonUrl(
+            buildString {
+                append("https://unison.betterlyrics.org/lyrics?")
+                append("song=").append(enc(cleanTitle))
+                if (cleanArtist.isNotBlank()) append("&artist=").append(enc(cleanArtist))
             }
-            add(
-                buildString {
-                    append("https://unison.betterlyrics.org/lyrics?")
-                    append("song=").append(enc(cleanTitle))
-                    if (cleanArtist.isNotBlank()) append("&artist=").append(enc(cleanArtist))
-                }
-            )
-        }
-        for (url in urls) {
-            val body = executeGet(url) ?: continue
-            val parsed = parseUnisonResponse(body)
-            if (parsed != null && parsed.lines.isNotEmpty()) return@runCatching parsed
-        }
-        null
+        )
+
+    private fun fetchFromUnisonUrl(url: String): LyricsResult? = runCatching {
+        executeGet(url)?.let { body -> parseUnisonResponse(body) }?.takeIf { it.lines.isNotEmpty() }
     }.getOrNull()
 
     private fun fetchFromYouLyPlus(
@@ -413,9 +462,10 @@ class LyricsRepository(
         videoId: String?
     ): LyricsResult? = runCatching {
         val durSec = (durationMs / 1000L).coerceAtLeast(0L)
+        // binimum answers; prjktla has been failing at its origin (HTTP 530), so it is asked second.
         val hosts = listOf(
-            "https://lyricsplus.prjktla.my.id",
-            "https://lyricsplus.binimum.org"
+            "https://lyricsplus.binimum.org",
+            "https://lyricsplus.prjktla.my.id"
         )
         for (host in hosts) {
             val url = buildString {
@@ -476,6 +526,26 @@ class LyricsRepository(
 
     companion object {
         private const val UNSYNCED_RETRY_WINDOW_MS = 24L * 60L * 60L * 1000L
+
+        /**
+         * When word-timed sources started coming first (11 Dec 2026, 18:30 IST). Line-timed lyrics
+         * saved before then are looked up again once for word timing.
+         */
+        private const val WORD_TIMING_SOURCES_SINCE_MS = 1_796_994_000_000L
+
+        /**
+         * The first candidate in [wordTimedOrder] timed word by word, else the first synced one in
+         * [syncedOrder], else null.
+         */
+        internal fun pickWordTimedOrSynced(
+            wordTimedOrder: List<LyricsResult?>,
+            syncedOrder: List<LyricsResult?>
+        ): LyricsResult? {
+            wordTimedOrder.firstOrNull { c ->
+                c != null && c.isSynced && c.lines.any { it.words.isNotEmpty() }
+            }?.let { return it }
+            return syncedOrder.firstOrNull { c -> c != null && c.isSynced && c.lines.isNotEmpty() }
+        }
 
         private val TITLE_SUFFIX_NOISE = Regex(
             """\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|audio|hd|4k|explicit|clean|[^\]\)]*\bremaster(?:ed)?\b[^\]\)]*)[\)\]]""",
@@ -586,7 +656,9 @@ class LyricsRepository(
                 return if (lines.isNotEmpty()) LyricsResult(lines = lines, isSynced = true, sourceLabel = "Unison") else null
             }
             val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
-            val lyricsObj = obj.optJSONObject("lyrics") ?: obj
+            if (!obj.optBoolean("success", true)) return null
+            // Unison now answers {"success": true, "data": {"lyrics": "<tt …>", "format": "ttml", …}}.
+            val lyricsObj = obj.optJSONObject("lyrics") ?: obj.optJSONObject("data") ?: obj
             val raw = lyricsObj.optString("ttmlContent")
                 .ifBlank { lyricsObj.optString("ttml") }
                 .ifBlank { lyricsObj.optString("lyrics") }

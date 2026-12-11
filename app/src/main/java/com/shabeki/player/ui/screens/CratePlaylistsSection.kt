@@ -31,27 +31,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,6 +61,7 @@ import com.shabeki.player.data.model.MigrationSource
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.PlaylistCoverStyleStore
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.VintageCoverStyle
 import com.shabeki.player.ui.components.VintagePlaylistCover
 import com.shabeki.player.ui.components.shabekiTactilePress
@@ -86,6 +69,11 @@ import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import com.shabeki.player.ui.components.LedgerTextField
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PaperMenu
+import com.shabeki.player.ui.components.PrintedButton
+import com.shabeki.player.ui.components.ShabekiBusy
 
 private fun coverStyleDisplayLabel(style: VintageCoverStyle): String =
     if (style == VintageCoverStyle.AUTO) "Auto" else style.label
@@ -290,7 +278,7 @@ internal fun PlaylistsLibrarySection(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
+                                    imageVector = ShabekiIcons.MoreVert,
                                     contentDescription = "More options",
                                     tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -333,7 +321,7 @@ internal fun PlaylistsLibrarySection(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
+                                    Icon(ShabekiIcons.PlayArrow, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(17.dp))
                                     Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = "Play",
@@ -356,7 +344,7 @@ internal fun PlaylistsLibrarySection(
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(16.dp))
+                                        Icon(ShabekiIcons.Shuffle, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = "Shuffle",
@@ -389,7 +377,7 @@ internal fun PlaylistsLibrarySection(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (isResyncing) {
-                                            CircularProgressIndicator(
+                                            ShabekiBusy(
                                                 color = colors.primary,
                                                 strokeWidth = 1.8.dp,
                                                 modifier = Modifier.size(14.dp)
@@ -397,7 +385,7 @@ internal fun PlaylistsLibrarySection(
                                             Spacer(Modifier.width(6.dp))
                                             Text("Syncing", style = typo.uiMicro, color = colors.primary)
                                         } else {
-                                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
+                                            Icon(ShabekiIcons.Sync, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(5.dp))
                                             Text("Re-sync", style = typo.uiMicro, color = colors.primary)
                                         }
@@ -475,7 +463,7 @@ internal fun PlaylistsLibrarySection(
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Icon(ShabekiIcons.ArrowUpward, contentDescription = "Move up", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
                                         Text("Up", style = typo.uiMicro, color = colors.onSurfaceVariant)
                                     }
@@ -493,7 +481,7 @@ internal fun PlaylistsLibrarySection(
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Icon(ShabekiIcons.ArrowDownward, contentDescription = "Move down", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(3.dp))
                                         Text("Down", style = typo.uiMicro, color = colors.onSurfaceVariant)
                                     }
@@ -714,7 +702,7 @@ private fun PlaylistStackedGridCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
+                            imageVector = ShabekiIcons.MoreVert,
                             contentDescription = "Options",
                             tint = Color(0xFFF3F6F4),
                             modifier = Modifier.size(16.dp)
@@ -746,7 +734,7 @@ private fun PlaylistStackedGridCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = ShabekiIcons.PlayArrow,
                             contentDescription = "Play",
                             tint = colors.onPrimary,
                             modifier = Modifier.size(20.dp)
@@ -901,7 +889,7 @@ private fun PlaylistPaperRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
+                            imageVector = ShabekiIcons.MoreVert,
                             contentDescription = "More options",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -990,7 +978,7 @@ private fun PlaylistPaperRow(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
+                                imageVector = ShabekiIcons.PlayArrow,
                                 contentDescription = "Play playlist",
                                 tint = colors.onPrimary,
                                 modifier = Modifier.size(20.dp)
@@ -1017,15 +1005,14 @@ private fun PlaylistActionsDropdown(
     onDelete: () -> Unit
 ) {
     val colors = LocalShabekiColors.current
-    DropdownMenu(
+    PaperMenu(
         expanded = expanded,
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLowest
+        onDismissRequest = onDismiss
     ) {
         if (playlist.canResync) {
             DropdownMenuItem(
                 text = { Text(if (isResyncing) "Syncing…" else "Re-sync") },
-                leadingIcon = { Icon(Icons.Rounded.Sync, contentDescription = null) },
+                leadingIcon = { Icon(ShabekiIcons.Sync, contentDescription = null) },
                 enabled = !isResyncing,
                 onClick = {
                     onDismiss()
@@ -1035,7 +1022,7 @@ private fun PlaylistActionsDropdown(
         }
         DropdownMenuItem(
             text = { Text("Export CSV") },
-            leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+            leadingIcon = { Icon(ShabekiIcons.Description, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onExportCsv()
@@ -1043,7 +1030,7 @@ private fun PlaylistActionsDropdown(
         )
         DropdownMenuItem(
             text = { Text("Share JSON") },
-            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+            leadingIcon = { Icon(ShabekiIcons.Share, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onShareJson()
@@ -1052,7 +1039,7 @@ private fun PlaylistActionsDropdown(
         if (onPlaySides != null) {
             DropdownMenuItem(
                 text = { Text("Play in halves") },
-                leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                leadingIcon = { Icon(ShabekiIcons.PlayArrow, contentDescription = null) },
                 onClick = {
                     onDismiss()
                     onPlaySides()
@@ -1061,7 +1048,7 @@ private fun PlaylistActionsDropdown(
         }
         DropdownMenuItem(
             text = { Text("Rename") },
-            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+            leadingIcon = { Icon(ShabekiIcons.Edit, contentDescription = null) },
             onClick = {
                 onDismiss()
                 onRename()
@@ -1069,7 +1056,7 @@ private fun PlaylistActionsDropdown(
         )
         DropdownMenuItem(
             text = { Text("Delete", color = colors.error) },
-            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error) },
+            leadingIcon = { Icon(ShabekiIcons.DeleteOutline, contentDescription = null, tint = colors.error) },
             onClick = {
                 onDismiss()
                 onDelete()
@@ -1105,14 +1092,14 @@ internal fun OfflineCollectionSyncButton(
             contentAlignment = Alignment.Center
         ) {
             if (isSyncing) {
-                CircularProgressIndicator(
+                ShabekiBusy(
                     color = colors.surfaceContainerLowest,
                     strokeWidth = 1.8.dp,
                     modifier = Modifier.size(15.dp)
                 )
             } else {
                 Icon(
-                    imageVector = if (allCached) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                    imageVector = if (allCached) ShabekiIcons.DownloadDone else ShabekiIcons.DownloadForOffline,
                     contentDescription = if (allCached) "Remove offline cache" else "Save offline",
                     tint = if (allCached) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
@@ -1130,7 +1117,7 @@ internal fun OfflineCollectionSyncButton(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (syncProgress != null) {
-                CircularProgressIndicator(
+                ShabekiBusy(
                     color = colors.surfaceContainerLowest,
                     strokeWidth = 1.6.dp,
                     modifier = Modifier.size(14.dp)
@@ -1143,7 +1130,7 @@ internal fun OfflineCollectionSyncButton(
                 )
             } else {
                 Icon(
-                    imageVector = if (allCached) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                    imageVector = if (allCached) ShabekiIcons.DownloadDone else ShabekiIcons.DownloadForOffline,
                     contentDescription = if (allCached) "Remove offline copies" else "Save offline",
                     tint = if (allCached) colors.surfaceContainerLowest else colors.onSurface,
                     modifier = Modifier.size(15.dp)
@@ -1182,9 +1169,8 @@ internal fun PlaylistEditDialog(
         )
     }
 
-    AlertDialog(
+    PaperDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLowest,
         title = {
             Text(title, style = typo.editorialSubhead, color = colors.onSurface)
         },
@@ -1249,14 +1235,14 @@ internal fun PlaylistEditDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                LedgerTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("Description (optional)") },
@@ -1266,7 +1252,7 @@ internal fun PlaylistEditDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            PrintedButton(
                 onClick = {
                     if (name.isNotBlank()) {
                         if (playlistId != null) {
@@ -1277,11 +1263,11 @@ internal fun PlaylistEditDialog(
                 },
                 enabled = name.isNotBlank()
             ) {
-                Text(confirmLabel, style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
+                Text(confirmLabel, style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            PrintedButton(onClick = onDismiss) {
                 Text("Cancel", style = typo.bodyMedium.copy(fontSize = 13.sp), color = colors.onSurfaceVariant)
             }
         }

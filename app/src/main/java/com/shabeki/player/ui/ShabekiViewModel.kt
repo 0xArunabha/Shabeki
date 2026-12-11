@@ -887,16 +887,25 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
             discoveryCoordinator.setSearchScope(SearchScope.BOOKS)
         }
     }
+    // Opening a deck doesn't connect the player in the tap any more. On a cold start, connecting
+    // builds the playback service, ExoPlayer and the media session on the main thread (about 55 ms
+    // on the test phone), right where the opening move's first frame should be. Now Playing
+    // connects once it has risen over the room (connectPlayer), and play connects by itself if it
+    // is pressed sooner.
     fun openActiveDeck() {
-        controller.ensureConnected()
-        settingsCoordinator.openActiveDeck(
-            playback.value.currentTrack?.sourceType == SourceType.AUDIOBOOK && _uiState.value.activeAudiobook != null
-        )
+        val audiobook = playback.value.currentTrack?.sourceType == SourceType.AUDIOBOOK && _uiState.value.activeAudiobook != null
+        // The audiobook deck has no sheet to wait for: connect once its opening move is over.
+        if (audiobook) {
+            viewModelScope.launch {
+                delay(600)
+                controller.ensureConnected()
+            }
+        }
+        settingsCoordinator.openActiveDeck(audiobook)
     }
-    fun openPlatter() {
-        controller.ensureConnected()
-        settingsCoordinator.openPlatter()
-    }
+    fun openPlatter() = settingsCoordinator.openPlatter()
+    /** Called once Now Playing has risen over the room, so play is instant without slowing the rise. */
+    fun connectPlayer() = controller.ensureConnected()
     fun closePlatter() = settingsCoordinator.closePlatter()
     fun openSettings(section: SettingsSection = SettingsSection.OVERVIEW) {
         settingsCoordinator.openSettings(section)
@@ -1380,6 +1389,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         setSurround3D(next)
     }
     fun setLoudnessBoostDb(db: Float) = settingsCoordinator.setLoudnessBoostDb(db)
+
+    fun setCompareOriginal(active: Boolean) = settingsCoordinator.setCompareOriginal(active)
     fun updateLogNote(entryId: Long, note: String) = musicCoordinator.updateLogNote(entryId, note)
     fun toggleFavorite(trackId: String) = musicCoordinator.toggleFavorite(trackId)
 

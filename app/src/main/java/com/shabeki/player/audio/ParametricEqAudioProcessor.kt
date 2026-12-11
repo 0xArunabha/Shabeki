@@ -316,11 +316,11 @@ class ParametricEqAudioProcessor : ShabekiFloatDspProcessor() {
             }
         }
         if (snap.bassBoostStrength > 0) {
-            val bassDb = (snap.bassBoostStrength.coerceIn(0, 1000) / 1000f) * 6.0f
+            val bassDb = (snap.bassBoostStrength.coerceIn(0, 1000) / 1000f) * 9.0f
             out += BiquadDesign.compute(
                 type = BiquadType.LOW_SHELF,
                 sampleRateHz = sampleRateHz,
-                freqHz = 85f,
+                freqHz = 100f,
                 q = DspMath.INV_SQRT2,
                 gainDb = bassDb
             )

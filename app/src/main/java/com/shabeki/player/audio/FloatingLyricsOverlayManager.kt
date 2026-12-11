@@ -139,7 +139,7 @@ class FloatingLyricsOverlayManager(
         }
 
         val titleTv = TextView(context).apply {
-            setTextColor(0xFF53BFB4.toInt())
+            setTextColor(0xFFFFB761.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = sansSemiBold
             maxLines = 1

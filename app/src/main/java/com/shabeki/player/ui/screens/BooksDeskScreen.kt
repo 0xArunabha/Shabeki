@@ -21,10 +21,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,6 +48,12 @@ import com.shabeki.player.data.model.TasteGroup
 import com.shabeki.player.data.model.TastePreferences
 import com.shabeki.player.data.source.ArchiveBooksProvider
 import com.shabeki.player.data.source.ArchiveBooksProvider.Companion.OpenSourceBookGenre
+import com.shabeki.player.ui.components.KeyDefaults
+import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.TasteFilterStrip
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -80,8 +83,11 @@ internal fun DostoyDeskScreen(
     hotCatalog: HotCatalogState = HotCatalogState(),
     onSelectBookTasteChip: (String) -> Unit = {},
     onEditInterests: () -> Unit = {},
-    onOpenHotSeeAll: (String) -> Unit = {}
+    onOpenHotSeeAll: (String) -> Unit = {},
+    introGate: BooleanArray = booleanArrayOf(true)
 ) {
+    // The lamp-on entrance plays once each time the reading room is entered, not on every tab switch.
+    val playIntro = remember { introGate[0].also { introGate[0] = false } }
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
 
@@ -139,22 +145,28 @@ internal fun DostoyDeskScreen(
         ?: featuredEbooks.firstOrNull()
         ?: modernBooks.firstOrNull()
 
+    val heroProgress = recentResumeBook?.let { bookProgressMap[it.id] }
+    val heroTimeLeft = if (recentResumeBook != null) {
+        estimateBookTimeLeftLabel(recentResumeBook, heroProgress, measuredWpm)
+    } else {
+        null
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .roomSurface(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Hero Continue / Start Reading Card
-        item(key = "dostoy_hero_card") {
-            val isResume = recentResumeBook != null
-            val prog = recentResumeBook?.let { bookProgressMap[it.id] }
-            BooksHeroCard(
+        // 1. The book under the lamp: resume where you left off.
+        item(key = "dostoy_desk_stage") {
+            DostoyDeskStage(
                 book = heroBook,
-                isResume = isResume,
-                progress = prog,
-                measuredWpm = measuredWpm,
+                progress = heroProgress,
+                isResume = recentResumeBook != null,
+                timeLeft = heroTimeLeft,
+                playIntro = playIntro,
                 onPrimaryAction = {
                     when {
                         recentResumeBook != null -> onResumeBook(recentResumeBook)
@@ -162,16 +174,27 @@ internal fun DostoyDeskScreen(
                         else -> onOpenCatalog(DostoyCatalogFilter.ALL)
                     }
                 },
-                onCardClick = {
-                    when {
-                        heroBook != null -> onOpenBookDetail(heroBook)
-                        else -> onOpenCatalog(DostoyCatalogFilter.ALL)
-                    }
+                onOpenDetail = {
+                    if (heroBook != null) onOpenBookDetail(heroBook) else onOpenCatalog(DostoyCatalogFilter.ALL)
                 }
             )
         }
 
-        // 2. Taste Filter Chips + Edit button
+        // 2. Most read on this phone, dealt onto the first shelf after the book settles.
+        if (recentBooksToShow.isNotEmpty()) {
+            item(key = "dostoy_recent_reads") {
+                DeskShelf(
+                    title = "Most read",
+                    books = recentBooksToShow,
+                    keyPrefix = "desk_rec",
+                    onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) },
+                    onOpenBook = onOpenBookDetail,
+                    dealDelayMs = if (playIntro) 1250 else 150
+                )
+            }
+        }
+
+        // 3. Taste filter tabs + Edit.
         item(key = "dostoy_taste_strip") {
             TasteFilterStrip(
                 selectedIds = tastePreferences.selectedIds,
@@ -182,156 +205,57 @@ internal fun DostoyDeskScreen(
             )
         }
 
-        // 3-6. Curated Open-Source Genre Rows (Novels, Poetry, Short Stories, Philosophy & Essays)
+        // 4-7. Curated open-source shelves (Novels, Poetry, Short Stories, Philosophy & Essays).
         genreShelves.forEach { (genre, shelfBooks) ->
             item(key = "dostoy_genre_${genre.name}") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DostoyShelfHeader(
-                        title = genre.title,
-                        actionLabel = stringResource(R.string.see_all_action),
-                        onActionClick = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(shelfBooks, key = { "genre_${genre.name}_${it.id}" }) { book ->
-                            DostoyBookCard(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                measuredWpm = measuredWpm,
-                                onClick = { onOpenBookDetail(book) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Spoken Word Audiobooks (LibriVox, clean sleeves without pink flame / #rank overlays)
-        if (audiobooksToShow.isNotEmpty()) {
-            item(key = "dostoy_audiobooks_shelf") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DostoyShelfHeader(
-                        title = "Audiobooks",
-                        actionLabel = stringResource(R.string.see_all_action),
-                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(audiobooksToShow, key = { "desk_ab_${it.id}" }) { book ->
-                            DostoyBookCard(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                measuredWpm = measuredWpm,
-                                onClick = { onOpenBookDetail(book) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8. Most Read on This Phone (only when user has reading history)
-        if (recentBooksToShow.isNotEmpty()) {
-            item(key = "dostoy_recent_reads") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DostoyShelfHeader(
-                        title = "Most read",
-                        actionLabel = stringResource(R.string.see_all_action),
-                        onActionClick = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(recentBooksToShow, key = { "desk_rec_${it.id}" }) { book ->
-                            DostoyBookCard(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                measuredWpm = measuredWpm,
-                                onClick = { onOpenBookDetail(book) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 9. Compact Local Import Banner
-        item(key = "dostoy_import_banner") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .shabekiTactilePress(pressedScale = 0.97f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Import EPUB or TXT books") {
-                        onImportLocalBook()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Import books from this phone",
-                            style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.onSurface
-                        )
-                        Text(
-                            text = "Open .epub or .txt files from Files or downloads",
-                            style = typo.body.copy(fontSize = 12.sp),
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                }
-                Text(
-                    text = "+ Import",
-                    style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.primary
+                DeskShelf(
+                    title = genre.title,
+                    books = shelfBooks,
+                    keyPrefix = "genre_${genre.name}",
+                    onSeeAll = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) },
+                    onOpenBook = onOpenBookDetail
                 )
             }
         }
 
-        // Quick literary shelves strip
+        // 8. Spoken word audiobooks.
+        if (audiobooksToShow.isNotEmpty()) {
+            item(key = "dostoy_audiobooks_shelf") {
+                DeskShelf(
+                    title = "Audiobooks",
+                    books = audiobooksToShow,
+                    keyPrefix = "desk_ab",
+                    onSeeAll = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) },
+                    onOpenBook = onOpenBookDetail
+                )
+            }
+        }
+
+        // 9. Import from this phone.
+        item(key = "dostoy_import_banner") {
+            DeskImportRow(onImport = onImportLocalBook)
+        }
+
+        // 10. Quick literary shelves.
         item(key = "dostoy_quick_topics") {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(DOSTOY_TOPICS, key = { it.title }) { topic ->
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(3.dp))
                             .background(colors.surfaceContainer)
                             .clickable { onOpenQuickTopic(topic.query, topic.filter) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(3.dp)
-                                .height(12.dp)
+                                .height(14.dp)
                                 .background(topic.tint)
                         )
                         Text(
@@ -346,200 +270,100 @@ internal fun DostoyDeskScreen(
             }
         }
 
-        // Modern Essentials Shelf (Contemporary Bestsellers + Open Library Trending)
+        // 11. Modern books.
         item(key = "dostoy_modern_shelf") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
                 DostoyShelfHeader(
                     title = "Modern books",
                     actionLabel = stringResource(R.string.see_all_action),
                     onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
                 )
                 if (isLoadingFeatured && modernBooks.isEmpty()) {
-                    DostoyLoadingStrip("Loading picks…")
+                    DostoyLoadingStrip("Loading picks…", modifier = Modifier.padding(top = 8.dp))
                 } else {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(modernBooks, key = { "desk_mod_${it.id}" }) { book ->
-                            DostoyBookCard(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                measuredWpm = measuredWpm,
-                                onClick = { onOpenBookDetail(book) }
-                            )
-                        }
-                    }
+                    DostoyCoverShelf(books = modernBooks, keyPrefix = "desk_mod", onOpenBook = onOpenBookDetail)
                 }
             }
         }
     }
 }
 
+/** A titled shelf of covers on a brass rail. */
 @Composable
-private fun BooksHeroCard(
-    book: BookItem?,
-    isResume: Boolean,
-    progress: BookProgress?,
-    measuredWpm: Int,
-    onPrimaryAction: () -> Unit,
-    onCardClick: () -> Unit
+private fun DeskShelf(
+    title: String,
+    books: List<BookItem>,
+    keyPrefix: String,
+    onSeeAll: () -> Unit,
+    onOpenBook: (BookItem) -> Unit,
+    dealDelayMs: Int = 0
 ) {
+    Column {
+        DostoyShelfHeader(
+            title = title,
+            actionLabel = stringResource(R.string.see_all_action),
+            onActionClick = onSeeAll
+        )
+        DostoyCoverShelf(books = books, keyPrefix = keyPrefix, onOpenBook = onOpenBook, dealDelayMs = dealDelayMs)
+    }
+}
+
+/** A ruled line of print with a cap key: bring in books from this phone. */
+@Composable
+private fun DeskImportRow(onImport: () -> Unit) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val cardShape = RoundedCornerShape(16.dp)
-    val timeLeft = if (book != null) estimateBookTimeLeftLabel(book, progress, measuredWpm) else null
-    val pct = ((progress?.progressFraction ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
-
-    val eyebrow = when {
-        book == null -> "Reading room"
-        progress?.isFinished == true -> "Finished"
-        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Chapter ${(progress?.chapterIndex ?: 0) + 1}"
-        isResume -> if (pct > 0) "Continue reading ($pct%)" else "Up next"
-        else -> "Free classic"
-    }
-    val headline = book?.title ?: "Open a book"
-    val subline = when {
-        book == null -> "Free e-books, poetry and audiobooks"
-        isResume && timeLeft != null -> "${book.author} ($timeLeft)"
-        else -> book.author
-    }
-    val ctaLabel = when {
-        book == null -> "Browse books"
-        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Resume audio"
-        isResume -> "Resume"
-        else -> "Open book"
-    }
-
-    Box(
+    val parts = currentPartColors()
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .heightIn(min = 184.dp)
-            .shabekiTactilePress(pressedScale = 0.985f, enableHaptic = true)
-            .clip(cardShape)
-            .background(colors.heroGradientStart)
-            .border(
-                1.dp,
-                Color.Black.copy(alpha = 0.35f),
-                cardShape
-            )
-            .clickable(role = Role.Button, onClick = onCardClick)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = eyebrow,
-                    style = typo.uiMicro,
-                    color = colors.heroMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            .padding(horizontal = 20.dp)
+            .drawBehind {
+                val hair = 1.dp.toPx()
+                drawRect(colors.outlineVariant, size = androidx.compose.ui.geometry.Size(size.width, hair))
+                drawRect(
+                    colors.outlineVariant,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - hair),
+                    size = androidx.compose.ui.geometry.Size(size.width, hair)
                 )
-
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = stylizeScriptText(headline, useSerif = true),
-                        style = typo.trackHeadline.copy(
-                            fontFamily = NewsreaderFamily,
-                            fontSize = 21.sp,
-                            lineHeight = 25.sp
-                        ).forScript(headline, useSerif = true),
-                        color = colors.heroInk,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stylizeScriptText(subline),
-                        style = typo.body.copy(fontSize = 12.5.sp).forScript(subline),
-                        color = colors.heroMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (isResume && book != null && book.mediaType == BookMediaType.EBOOK && pct > 0) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.75f)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(colors.heroMuted.copy(alpha = 0.25f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth((pct / 100f).coerceIn(0.04f, 1f))
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(colors.heroBtnBg)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .shabekiTactilePress(pressedScale = 0.94f, enableHaptic = true)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.heroBtnBg)
-                        .clickable(role = Role.Button, onClick = onPrimaryAction)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (book?.mediaType == BookMediaType.AUDIOBOOK) {
-                            Icons.Rounded.Headphones
-                        } else {
-                            Icons.AutoMirrored.Rounded.MenuBook
-                        },
-                        contentDescription = null,
-                        tint = colors.heroBtnFg,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = ctaLabel,
-                        style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.heroBtnFg
-                    )
-                }
             }
-
-            // Right tilted book cover folio
-            Box(
-                modifier = Modifier
-                    .width(78.dp)
-                    .height(114.dp)
-                    .graphicsLayer { rotationZ = -3f }
-                    .shadow(4.dp, RoundedCornerShape(6.dp))
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .border(1.dp, colors.heroInk.copy(alpha = 0.25f), RoundedCornerShape(6.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (book != null) {
-                    BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(
-                        text = "S",
-                        fontFamily = NewsreaderFamily,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.primary
-                    )
-                }
-            }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = "Import books from this phone",
+                style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.onSurface
+            )
+            Text(
+                text = "Open .epub or .txt files from Files or downloads",
+                style = typo.body.copy(fontSize = 12.sp),
+                color = colors.onSurfaceVariant
+            )
+        }
+        ShabekiKey(
+            onClick = onImport,
+            finish = KeyFinish.Cap,
+            contentPadding = KeyDefaults.CompactPadding,
+            onClickLabel = "Import EPUB or TXT books"
+        ) {
+            Icon(
+                imageVector = ShabekiIcons.Add,
+                contentDescription = null,
+                tint = parts.capInk,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Import",
+                style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                color = parts.capInk
+            )
         }
     }
 }
-

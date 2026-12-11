@@ -468,14 +468,50 @@ internal class ShabekiDiscoveryCoordinator(
     fun selectMusicTasteChip(chipId: String) {
         val cleanId = chipId.ifBlank { "for_you" }
         val tastes = uiState.value.tastePreferences
+        val interest = TasteInterest.fromId(cleanId)?.takeIf { it.group == TasteGroup.MUSIC }
         val cachedMain = hotChartsProvider.getCachedMainstreamShelf(cleanId, tastes)
         val cachedHiRes = hotChartsProvider.getCachedHiResShelf(cleanId)
+        val cachedMixes = interest?.let { hotChartsProvider.getCachedChipMixes(it.id) }
+        val loadingMainstream = if (interest != null) {
+            HotShelf<Track>(
+                key = "hot_music",
+                title = "Picked in ${interest.label}",
+                sourceLine = "YouTube Music",
+                isLoading = true
+            )
+        } else {
+            HotShelf<Track>(
+                key = "hot_music",
+                title = "For your taste",
+                sourceLine = "Loading picks...",
+                isLoading = true
+            )
+        }
+        val loadingHiRes = HotShelf<Track>(
+            key = "hot_hires",
+            title = "Hi-res concerts",
+            sourceLine = "Internet Archive",
+            isLoading = true
+        )
         uiState.update { state ->
+            val profile = currentTasteProfile(state)
+            val resolvedMixes = if (interest == null) {
+                emptyList()
+            } else {
+                cachedMixes?.map { filterShelf(it, profile) }.orEmpty()
+            }
+            val resolvedMixesChip = when {
+                interest == null -> cleanId
+                cachedMixes != null -> cleanId
+                else -> ""
+            }
             state.copy(
                 hotCatalog = state.hotCatalog.copy(
                     activeMusicChipId = cleanId,
-                    musicMainstream = cachedMain ?: state.hotCatalog.musicMainstream.copy(isLoading = true),
-                    musicHiRes = cachedHiRes ?: state.hotCatalog.musicHiRes.copy(isLoading = true)
+                    musicMainstream = cachedMain?.let { filterShelf(it, profile) } ?: loadingMainstream,
+                    musicHiRes = cachedHiRes?.let { filterShelf(it, profile) } ?: loadingHiRes,
+                    stageMixes = resolvedMixes,
+                    stageMixesChipId = resolvedMixesChip
                 )
             )
         }
@@ -674,10 +710,41 @@ internal class ShabekiDiscoveryCoordinator(
         }
     }
 
+    private var stageMixesJob: Job? = null
+
+    /** Fills the active genre tab's crate on Home with its mood mixes; the For you tab needs none. */
+    private fun refreshStageMixes(forceRefresh: Boolean = false) {
+        val chipId = uiState.value.hotCatalog.activeMusicChipId
+        val interest = TasteInterest.fromId(chipId)?.takeIf { it.group == TasteGroup.MUSIC }
+        stageMixesJob?.cancel()
+        if (interest == null) {
+            uiState.update { it.copy(hotCatalog = it.hotCatalog.copy(stageMixes = emptyList(), stageMixesChipId = chipId)) }
+            return
+        }
+        stageMixesJob = scope.launch {
+            val loaded = runCatching { hotChartsProvider.loadChipMixes(interest, forceRefresh) }
+                .getOrDefault(emptyList())
+            uiState.update { cur ->
+                if (cur.hotCatalog.activeMusicChipId != chipId) {
+                    cur
+                } else {
+                    val prof = currentTasteProfile(cur)
+                    cur.copy(
+                        hotCatalog = cur.hotCatalog.copy(
+                            stageMixes = loaded.map { filterShelf(it, prof) },
+                            stageMixesChipId = chipId
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     private fun refreshHotMainstream(forceRefresh: Boolean = false) {
         val chipId = uiState.value.hotCatalog.activeMusicChipId
         val interest = TasteInterest.fromId(chipId)?.takeIf { it.group == TasteGroup.MUSIC }
         val tastes = uiState.value.tastePreferences
+        refreshStageMixes(forceRefresh)
         hotMusicJob?.cancel()
         hotMusicJob = scope.launch {
             if (uiState.value.hotCatalog.musicMainstream.items.isEmpty()) {

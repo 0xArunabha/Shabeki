@@ -22,24 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +61,7 @@ import com.shabeki.player.data.model.ReaderSpacing
 import com.shabeki.player.data.model.ReaderSurfaceTheme
 import com.shabeki.player.data.model.ReadingPosition
 import com.shabeki.player.data.source.DictionaryResult
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.theme.HindSiliguriFamily
 import com.shabeki.player.ui.theme.IbmPlexSansFamily
 import com.shabeki.player.ui.theme.NewsreaderFamily
@@ -82,6 +70,13 @@ import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.shabeki.player.ui.components.Fader
+import com.shabeki.player.ui.components.LedgerTextField
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PaperSheet
+import com.shabeki.player.ui.components.PrintedButton
+import com.shabeki.player.ui.components.ShabekiBusy
+import com.shabeki.player.ui.components.ShabekiSwitch
 
 private val LABEL = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 14.sp)
 private val SMALL = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 12.sp)
@@ -134,11 +129,10 @@ private fun ToggleRow(title: String, checked: Boolean, palette: ReaderPalette, o
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, style = LABEL, color = palette.inkPrimary, modifier = Modifier.weight(1f))
-        Switch(
+        ShabekiSwitch(
             checked = checked,
             onCheckedChange = onChange,
-            modifier = Modifier.semantics { contentDescription = title },
-            colors = SwitchDefaults.colors(checkedTrackColor = palette.accent, checkedThumbColor = palette.onAccent)
+            modifier = Modifier.semantics { contentDescription = title }
         )
     }
 }
@@ -162,7 +156,7 @@ internal fun ReaderSettingsSheet(
     onResetMeasuredWpm: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = palette.barBg,
@@ -226,32 +220,22 @@ internal fun ReaderSettingsSheet(
                         )
                     }
                 }
-                Slider(
+                Fader(
                     value = if (prefs.brightness < 0f) 0.5f else prefs.brightness.coerceIn(0.05f, 1f),
                     onValueChange = { onChangePrefs(prefs.copy(brightness = it.coerceIn(0.05f, 1f))) },
                     valueRange = 0.05f..1f,
-                    modifier = Modifier.semantics { contentDescription = "Screen brightness slider" },
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.accent,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = palette.chipBg
-                    )
+                    modifier = Modifier.semantics { contentDescription = "Screen brightness slider" }
                 )
             }
 
             // Warm night tone tint slider
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Warm night tone (${(prefs.warmth * 100).toInt()}%)", style = SMALL, color = palette.inkMuted)
-                Slider(
+                Fader(
                     value = prefs.warmth.coerceIn(0f, 1f),
                     onValueChange = { onChangePrefs(prefs.copy(warmth = it.coerceIn(0f, 1f))) },
                     valueRange = 0f..1f,
-                    modifier = Modifier.semantics { contentDescription = "Warm night tone slider" },
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.accent,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = palette.chipBg
-                    )
+                    modifier = Modifier.semantics { contentDescription = "Warm night tone slider" }
                 )
             }
 
@@ -346,7 +330,7 @@ internal fun ReaderContentsSheet(
         value = withContext(Dispatchers.Default) { searchBook(chapters, query) }
     }
 
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = palette.barBg,
@@ -377,7 +361,7 @@ internal fun ReaderContentsSheet(
                 Choice("Search", tab == 2, palette) { tab = 2 }
             }
             if (tab == 2) {
-                OutlinedTextField(
+                LedgerTextField(
                     value = query,
                     onValueChange = onQueryChange,
                     placeholder = { Text("Search inside this book", style = LABEL) },
@@ -405,7 +389,7 @@ internal fun ReaderContentsSheet(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        Icons.Rounded.Download,
+                        ShabekiIcons.Download,
                         contentDescription = "Export all notes as a text file",
                         tint = palette.accent,
                         modifier = Modifier.size(18.dp)
@@ -450,7 +434,7 @@ internal fun ReaderContentsSheet(
                                     ) { onJump(ReadingPosition(bookmark.chapterIndex, bookmark.scrollOffset)) }
                                 }
                                 Icon(
-                                    Icons.Rounded.DeleteOutline,
+                                    ShabekiIcons.DeleteOutline,
                                     contentDescription = "Remove bookmark",
                                     tint = palette.inkMuted,
                                     modifier = Modifier
@@ -525,7 +509,7 @@ internal fun ReaderContentsSheet(
                                     }
                                 }
                                 Icon(
-                                    Icons.Rounded.EditNote,
+                                    ShabekiIcons.EditNote,
                                     contentDescription = "Edit note",
                                     tint = palette.inkMuted,
                                     modifier = Modifier
@@ -534,7 +518,7 @@ internal fun ReaderContentsSheet(
                                         .size(22.dp)
                                 )
                                 Icon(
-                                    Icons.Rounded.DeleteOutline,
+                                    ShabekiIcons.DeleteOutline,
                                     contentDescription = "Delete highlight",
                                     tint = palette.inkMuted,
                                     modifier = Modifier
@@ -578,7 +562,7 @@ internal fun NoteEditorDialog(
     var noteText by remember { mutableStateOf(initialNote) }
     var color by remember { mutableStateOf(initialColor) }
 
-    AlertDialog(
+    PaperDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.barBg,
         titleContentColor = palette.inkPrimary,
@@ -610,7 +594,7 @@ internal fun NoteEditorDialog(
                         )
                     }
                 }
-                OutlinedTextField(
+                LedgerTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
                     placeholder = { Text("Write a short margin note (optional)", style = LABEL) },
@@ -629,18 +613,18 @@ internal fun NoteEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(noteText.trim(), color) }) {
-                Text("Save", style = LABEL.copy(fontWeight = FontWeight.Bold), color = palette.accent)
+            PrintedButton(onClick = { onSave(noteText.trim(), color) }) {
+                Text("Save", style = LABEL.copy(fontWeight = FontWeight.Bold))
             }
         },
         dismissButton = {
             Row {
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
+                    PrintedButton(onClick = onDelete) {
                         Text("Delete", style = LABEL, color = palette.inkMuted)
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                PrintedButton(onClick = onDismiss) {
                     Text("Cancel", style = LABEL, color = palette.inkMuted)
                 }
             }
@@ -658,7 +642,7 @@ internal fun DictionaryLookupSheet(
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = palette.barBg,
@@ -686,7 +670,7 @@ internal fun DictionaryLookupSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(vertical = 18.dp)
                     ) {
-                        CircularProgressIndicator(color = palette.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        ShabekiBusy(color = palette.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                         Text("Looking up “$queryWord”…", style = LABEL, color = palette.inkMuted)
                     }
                 }

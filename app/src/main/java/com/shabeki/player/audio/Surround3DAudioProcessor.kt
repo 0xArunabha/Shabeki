@@ -2,6 +2,7 @@ package com.shabeki.player.audio
 
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import com.shabeki.player.audio.dsp.HeadphoneHrtf
 import com.shabeki.player.data.model.Surround3DConfig
 import com.shabeki.player.data.model.Surround3DOutputMode
 import com.shabeki.player.data.model.Surround3DRoomSize
@@ -21,8 +22,11 @@ import kotlin.math.sqrt
  * 3D Surround: stereo in, stereo out, with two renders.
  *
  * **Headphones** upmixes each frame into Centre, Front L/R and decorrelated Surround L/R, then
- * renders five virtual speakers binaurally: Woodworth ITDs, complementary ipsi/contra shelves that
- * keep a phantom centre flat, rear speakers with precedence delays, and a small spatialised room.
+ * renders five virtual speakers binaurally through head-related filters measured on a dummy head
+ * ([HeadphoneHrtf]): the front pair's angle follows Width, the rear pair sits at 110 degrees with
+ * precedence delays, and a small room is added. Above [HeadphoneHrtf.MAX_RATE_HZ] a lighter
+ * render stands in: Woodworth delays and complementary ipsi/contra shelves that keep a phantom
+ * centre flat.
  *
  * **Speakers** leaves the mid untouched, centres side bass, adds rear ambience, and runs a
  * band-limited recursive crosstalk canceller on the side only. The mono fold-down therefore
@@ -94,6 +98,12 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
     private var appliedRateHz = 0
     private var sr = 48_000f
 
+    // Headphone binaural stage. [hrtfEnabled] exists so tests can set the two renders side by side.
+    private val hrtf = HeadphoneHrtf()
+
+    @Volatile
+    internal var hrtfEnabled = true
+
     // Per-rate constants.
     private var a120 = 0f
     private var a1600 = 0f
@@ -156,6 +166,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
     private var hpWR = 0f
     private var hpSide2 = 0f
     private var hpSo = 0f
+    private var hpSo2 = 0f
     private var hpMd = 0f
     private var xtcHp1 = 0f
     private var xtcHp2 = 0f
@@ -177,6 +188,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
     private var sSteer = 0f
     private var sWideG = 0f
     private var sPsG = 0f
+    private var sWidth = 0.5f
 
     // Engage, loudness lock, correlation and peak guard.
     private var engage = 0f
@@ -358,6 +370,13 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         val tLam = lamTarget
         val tWide = t.wideG
         val tPs = t.psG
+        val tWidth = t.width
+
+        // Head-related filters up to their rate limit, the lighter shelf render above it.
+        val hrtfOn = hrtfEnabled && appliedRateHz <= HeadphoneHrtf.MAX_RATE_HZ
+        val hrtf = hrtf
+        if (hrtfOn) hrtf.setWidth(sWidth)
+        val wideScale = if (hrtfOn) HRTF_WIDEN_SCALE else 1f
 
         var p = pos
         var hpM = hpM
@@ -372,9 +391,11 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         var hpWL = hpWL
         var hpWR = hpWR
         var hpSo = hpSo
+        var hpSo2 = hpSo2
         var hpMd = hpMd
         var sWideG = sWideG
         var sPsG = sPsG
+        var sWid = sWidth
         var sInt = sIntensity
         var sGI = sGI
         var sGX = sGX
@@ -412,6 +433,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
             sSteer += aSt * (tSteer - sSteer)
             sWideG += aP * (tWide - sWideG)
             sPsG += aP * (tPs - sPsG)
+            sWid += aP * (tWidth - sWid)
             lam += aLam * (tLam - lam)
             e = if (e < engageTarget) min(engageTarget, e + up) else max(engageTarget, e - down)
 
@@ -436,28 +458,38 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
             ringS[p and MASK_S] = rearFeed
             val sli = sSig * ringS[(p - d1) and MASK_S]
             val sri = -sSig * ringS[(p - d2) and MASK_S]
-            val slx = sSig * readFrac(ringS, p, rearX1, MASK_S)
-            val srx = -sSig * readFrac(ringS, p, rearX2, MASK_S)
 
-            // Fronts: ipsilateral shelf, contralateral ITD plus head shadow.
-            val pf = p and MASK_F
-            ringFL[pf] = fl
-            ringFR[pf] = fr
-            val fld = readFrac(ringFL, p, sItd, MASK_F)
-            val frd = readFrac(ringFR, p, sItd, MASK_F)
-            ipsiL += a1600 * (fl - ipsiL)
-            val il = sGI * (ipsiL + sKI * (fl - ipsiL))
-            ipsiR += a1600 * (fr - ipsiR)
-            val ir = sGI * (ipsiR + sKI * (fr - ipsiR))
-            val inXL = sGX * frd + G_XS * srx
-            contraL += a1600 * (inXL - contraL)
-            val xl = contraL + K_X * (inXL - contraL)
-            val inXR = sGX * fld + G_XS * slx
-            contraR += a1600 * (inXR - contraR)
-            val xr = contraR + K_X * (inXR - contraR)
+            var wl: Float
+            var wr: Float
+            if (hrtfOn) {
+                // Five virtual speakers heard through the head-related filters.
+                hrtf.process(c, fl, fr, sli, sri)
+                wl = hrtf.outL
+                wr = hrtf.outR
+            } else {
+                val slx = sSig * readFrac(ringS, p, rearX1, MASK_S)
+                val srx = -sSig * readFrac(ringS, p, rearX2, MASK_S)
 
-            var wl = c + il + G_IS * sli + xl
-            var wr = c + ir + G_IS * sri + xr
+                // Fronts: ipsilateral shelf, contralateral ITD plus head shadow.
+                val pf = p and MASK_F
+                ringFL[pf] = fl
+                ringFR[pf] = fr
+                val fld = readFrac(ringFL, p, sItd, MASK_F)
+                val frd = readFrac(ringFR, p, sItd, MASK_F)
+                ipsiL += a1600 * (fl - ipsiL)
+                val il = sGI * (ipsiL + sKI * (fl - ipsiL))
+                ipsiR += a1600 * (fr - ipsiR)
+                val ir = sGI * (ipsiR + sKI * (fr - ipsiR))
+                val inXL = sGX * frd + G_XS * srx
+                contraL += a1600 * (inXL - contraL)
+                val xl = contraL + K_X * (inXL - contraL)
+                val inXR = sGX * fld + G_XS * slx
+                contraR += a1600 * (inXR - contraR)
+                val xr = contraR + K_X * (inXR - contraR)
+
+                wl = c + il + G_IS * sli + xl
+                wr = c + ir + G_IS * sri + xr
+            }
 
             // Room: alternating-sign early reflections, so the low end nearly cancels.
             val pe = p and MASK_E
@@ -479,15 +511,24 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
                 wr *= sDirG
             }
 
-            // Widener: boost the side above 300 Hz and add a delayed copy of the mid to it. The
-            // mid is left alone, so the mono fold-down stays what it was.
+            // Widener: boost the side and add a delayed copy of the mid to it. Under HRTF, keep the
+            // side boost above 1.6 kHz (2nd-order) so it does not disturb the 300..900 Hz ITD cue.
+            // The mid is left alone, so the mono fold-down stays what it was.
             val mo = 0.5f * (wl + wr)
             val so = 0.5f * (wl - wr)
-            hpSo += a300 * (so - hpSo)
             ringW[p and MASK_S] = mo
             val md = ringW[(p - dW) and MASK_S]
             hpMd += a300 * (md - hpMd)
-            val sWide = so + sWideG * (so - hpSo) + sPsG * (md - hpMd)
+            val wideHi = if (hrtfOn) {
+                hpSo += a1600 * (so - hpSo)
+                val h1 = so - hpSo
+                hpSo2 += a1600 * (h1 - hpSo2)
+                h1 - hpSo2
+            } else {
+                hpSo += a300 * (so - hpSo)
+                so - hpSo
+            }
+            val sWide = so + wideScale * sWideG * wideHi + sPsG * (md - hpMd)
             wl = mo + sWide
             wr = mo - sWide
 
@@ -534,9 +575,11 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         this.hpWL = hpWL
         this.hpWR = hpWR
         this.hpSo = hpSo
+        this.hpSo2 = hpSo2
         this.hpMd = hpMd
         this.sWideG = sWideG
         this.sPsG = sPsG
+        sWidth = sWid
         sIntensity = sInt
         this.sGI = sGI
         this.sGX = sGX
@@ -738,6 +781,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         hpWR = flushDenormal(hpWR)
         hpSide2 = flushDenormal(hpSide2)
         hpSo = flushDenormal(hpSo)
+        hpSo2 = flushDenormal(hpSo2)
         hpMd = flushDenormal(hpMd)
         xtcHp1 = flushDenormal(xtcHp1)
         xtcHp2 = flushDenormal(xtcHp2)
@@ -781,6 +825,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         computeStructureConstants()
         // The ITD smoother runs in samples, so it must follow the new rate at once.
         sItd = want.itdFrontSec * rateF
+        if (rate <= HeadphoneHrtf.MAX_RATE_HZ) hrtf.configure(rate)
     }
 
     private fun computeStructureConstants() {
@@ -838,6 +883,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         sSteer = if (t.speakers) 1f - 0.5f * t.vocalFocus * rhoHat else t.vocalFocus * rhoHat
         sWideG = t.wideG
         sPsG = t.psG
+        sWidth = t.width
     }
 
     private fun zeroRingsAndFilters() {
@@ -848,6 +894,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         ringER.fill(0f)
         ringX.fill(0f)
         ringW.fill(0f)
+        hrtf.reset()
         hpM = 0f
         hpS = 0f
         shelfRear = 0f
@@ -861,6 +908,7 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         hpWR = 0f
         hpSide2 = 0f
         hpSo = 0f
+        hpSo2 = 0f
         hpMd = 0f
         xtcHp1 = 0f
         xtcHp2 = 0f
@@ -892,7 +940,8 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         val sigmaSpk: Float,
         val aSpk: Float,
         val wideG: Float,
-        val psG: Float
+        val psG: Float,
+        val width: Float
     ) {
         companion object {
             val DISABLED: Targets = derive(Surround3DConfig(), Surround3DOutputMode.HEADPHONES)
@@ -921,7 +970,8 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
                     sigmaSpk = sigmaSpk,
                     aSpk = sqrt((1f - sigmaSpk * sigmaSpk).coerceAtLeast(0f)),
                     wideG = WIDEN_BASE + WIDEN_SPAN * c.width,
-                    psG = PSEUDO_STEREO_MAX * c.surround
+                    psG = PSEUDO_STEREO_MAX * c.surround,
+                    width = c.width
                 )
             }
         }
@@ -958,6 +1008,10 @@ class Surround3DAudioProcessor : ShabekiFloatDspProcessor() {
         private const val WIDEN_BASE = 0.40f
         private const val WIDEN_SPAN = 1.10f
         private const val PSEUDO_STEREO_MAX = 0.42f
+
+        // The head-related render already carries the interaural level and time differences, so the
+        // widener adds only a share of its side boost on top of it.
+        private const val HRTF_WIDEN_SCALE = 0.6f
         private const val GUARD_CEILING = 0.989f
 
         // Caps the guard's input envelope (+18 dBFS) so one absurd sample cannot switch the

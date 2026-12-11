@@ -22,25 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,12 +45,17 @@ import com.shabeki.player.data.model.BookMediaType
 import com.shabeki.player.data.model.BookProgress
 import com.shabeki.player.data.model.ShabekiPlaylist
 import com.shabeki.player.data.source.BookMergeEngine
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PrintedButton
+import com.shabeki.player.ui.components.ShabekiBusy
 
 /** Dedicated full-screen book details page with cover, synopsis, reading time, and edition/source picker. */
 @Composable
@@ -111,7 +99,7 @@ fun BookDetailPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .roomSurface()
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -132,7 +120,7 @@ fun BookDetailPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = ShabekiIcons.ArrowBack,
                     contentDescription = "Back",
                     tint = colors.onSurface,
                     modifier = Modifier.size(20.dp)
@@ -160,14 +148,14 @@ fun BookDetailPage(
                         .clickable(role = Role.Button, onClickLabel = "Share book card", onClick = onShareBookCard),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share book card", tint = colors.onSurface, modifier = Modifier.size(18.dp))
+                    Icon(ShabekiIcons.Share, contentDescription = "Share book card", tint = colors.onSurface, modifier = Modifier.size(18.dp))
                 }
             }
         }
         ShabekiLedgerDivider()
 
         if (showPairingDialog) {
-            AlertDialog(
+            PaperDialog(
                 onDismissRequest = { showPairingDialog = false },
                 title = { Text("Ambient playlist", style = typo.editorialSubhead) },
                 text = {
@@ -219,7 +207,7 @@ fun BookDetailPage(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showPairingDialog = false }) { Text("Done") }
+                    PrintedButton(onClick = { showPairingDialog = false }) { Text("Done") }
                 }
             )
         }
@@ -320,7 +308,7 @@ fun BookDetailPage(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                CircularProgressIndicator(
+                                ShabekiBusy(
                                     color = colors.primary,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(16.dp)
@@ -402,7 +390,7 @@ fun BookDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Info,
+                                imageVector = ShabekiIcons.Info,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(18.dp)
@@ -437,7 +425,7 @@ fun BookDetailPage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    imageVector = ShabekiIcons.OpenInNew,
                                     contentDescription = null,
                                     tint = if (hasSample) colors.onPrimary else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -464,7 +452,7 @@ fun BookDetailPage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                                    imageVector = if (isSaved) ShabekiIcons.BookmarkAdded else ShabekiIcons.BookmarkAdd,
                                     contentDescription = null,
                                     tint = if (isSaved) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -496,7 +484,7 @@ fun BookDetailPage(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                Icon(ShabekiIcons.FileOpen, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Add EPUB or TXT", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             }
@@ -514,7 +502,7 @@ fun BookDetailPage(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                Icon(ShabekiIcons.Headphones, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Add audio", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             }
@@ -544,7 +532,7 @@ fun BookDetailPage(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (book.mediaType == BookMediaType.EBOOK) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.Headphones,
+                                imageVector = if (book.mediaType == BookMediaType.EBOOK) ShabekiIcons.MenuBook else ShabekiIcons.Headphones,
                                 contentDescription = null,
                                 tint = colors.onPrimary,
                                 modifier = Modifier.size(19.dp)
@@ -582,7 +570,7 @@ fun BookDetailPage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isDownloading) {
-                                    CircularProgressIndicator(
+                                    ShabekiBusy(
                                         color = colors.surfaceContainerLowest,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(16.dp)
@@ -591,7 +579,7 @@ fun BookDetailPage(
                                     Text("Saving…", style = typo.uiMicro, color = colors.surfaceContainerLowest)
                                 } else {
                                     Icon(
-                                        imageVector = if (isOffline) Icons.Rounded.DownloadDone else Icons.Rounded.DownloadForOffline,
+                                        imageVector = if (isOffline) ShabekiIcons.DownloadDone else ShabekiIcons.DownloadForOffline,
                                         contentDescription = null,
                                         tint = if (isOffline) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
@@ -621,7 +609,7 @@ fun BookDetailPage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isSaved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                                    imageVector = if (isSaved) ShabekiIcons.BookmarkAdded else ShabekiIcons.BookmarkAdd,
                                     contentDescription = null,
                                     tint = if (isSaved) colors.surfaceContainerLowest else colors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -647,7 +635,7 @@ fun BookDetailPage(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
+                                    imageVector = ShabekiIcons.CheckCircle,
                                     contentDescription = if (isFinished) "Mark as unfinished" else "Mark as finished",
                                     tint = if (isFinished) colors.onPrimary else colors.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
@@ -678,7 +666,7 @@ fun BookDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Icon(ShabekiIcons.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                             Column {
                                 Text("Reading playlist", style = typo.uiMicro, color = colors.onSurface)
                                 Text(

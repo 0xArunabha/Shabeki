@@ -170,7 +170,9 @@ fun ThreadSeekbar(
     val clock = rememberPlayheadClock(
         resetKey = trackKey,
         rawPositionMs = rawProvider,
-        isRunning = isPlaying && !isBuffering && enabled,
+        // Parked behind Home between opens of Now Playing: it follows the position ticks without
+        // running every frame.
+        isRunning = isPlaying && !isBuffering && enabled && !LocalNowPlayingParked.current,
         speedHint = playbackSpeed,
         frameBudgetMs = { state.frameBudgetMs() }
     )
@@ -195,7 +197,7 @@ fun ThreadSeekbar(
         state.waveAmp.animateTo(waveTarget, spec)
     }
 
-    val cometOn = isBuffering && !reduceMotion && enabled
+    val cometOn = isBuffering && !reduceMotion && enabled && !LocalNowPlayingParked.current
     LaunchedEffect(cometOn) {
         if (!cometOn) {
             state.shimmer.floatValue = 0f

@@ -34,25 +34,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,6 +67,9 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -104,6 +93,7 @@ import com.shabeki.player.ui.components.ShabekiBakeliteSwitch
 import com.shabeki.player.ui.components.ShabekiCalibratedSlider
 import com.shabeki.player.ui.components.ShabekiHardwareChip
 import com.shabeki.player.ui.components.ShabekiHardwarePalette
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.Stage3DRadarPanel
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberReduceMotion
@@ -119,6 +109,9 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.shabeki.player.ui.components.LedgerTextField
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PrintedButton
 
 private val EQ_CURVE_FREQS_HZ = FloatArray(29) { i ->
     val t = i / 28.0
@@ -172,7 +165,8 @@ fun AcousticsScreen(
     onSetTapeWarmth: (TapeWarmthConfig) -> Unit = {},
     onSetEightD: (EightDRotationConfig) -> Unit = {},
     onSetSurround3D: (Surround3DConfig) -> Unit = {},
-    onSetLoudnessBoostDb: (Float) -> Unit = {}
+    onSetLoudnessBoostDb: (Float) -> Unit = {},
+    onCompareOriginal: (Boolean) -> Unit = {}
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -240,6 +234,14 @@ fun AcousticsScreen(
             directUsb = bitPerfectBypass,
             stages = chainStages,
             onJump = jumpTo
+        )
+
+        CompareOriginalCard(
+            holding = acoustics.compareOriginal,
+            anyEffectOn = acoustics.hasAnyEffectOn(),
+            bitPerfectBypass = bitPerfectBypass,
+            builtInSpeaker = acoustics.outputDeviceType == "INTERNAL",
+            onCompareOriginal = onCompareOriginal
         )
 
         SoundSimpleCard(
@@ -473,9 +475,9 @@ private fun HardwareOutputAndGearCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 val devIcon = when (acoustics.outputDeviceType) {
-                    "USB DAC", "USB AUDIO" -> Icons.Rounded.Usb
-                    "BLUETOOTH", "WIRED", "BLE AUDIO" -> Icons.Rounded.Headphones
-                    else -> Icons.Rounded.Speaker
+                    "USB DAC", "USB AUDIO" -> ShabekiIcons.Usb
+                    "BLUETOOTH", "WIRED", "BLE AUDIO" -> ShabekiIcons.Headphones
+                    else -> ShabekiIcons.Speaker
                 }
                 Box(
                     modifier = Modifier
@@ -529,7 +531,7 @@ private fun HardwareOutputAndGearCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Refresh,
+                    imageVector = ShabekiIcons.Refresh,
                     contentDescription = "Refresh output device",
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(17.dp)
@@ -634,7 +636,7 @@ private fun HardwareOutputAndGearCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = ShabekiIcons.Add,
                     contentDescription = null,
                     tint = if (colors.isDark) ShabekiHardwarePalette.BrassHighlight else ShabekiHardwarePalette.ArchivalCreamInk,
                     modifier = Modifier.size(13.dp)
@@ -1065,7 +1067,7 @@ private fun ParametricEqConsoleCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.UploadFile,
+                    imageVector = ShabekiIcons.UploadFile,
                     contentDescription = null,
                     tint = if (acoustics.autoEqName != null) ShabekiHardwarePalette.BrassFoil else colors.primary,
                     modifier = Modifier.size(17.dp)
@@ -1111,7 +1113,7 @@ private fun ParametricEqConsoleCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ShabekiIcons.Close,
                             contentDescription = "Clear AutoEQ",
                             tint = colors.error,
                             modifier = Modifier.size(16.dp)
@@ -1473,7 +1475,7 @@ private fun DeskExtrasDrawerCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
+                    imageVector = ShabekiIcons.ExpandMore,
                     contentDescription = if (expanded) "Collapse" else "Expand",
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier
@@ -1857,9 +1859,8 @@ private fun SaveAudioGearDialog(
     var gearName by remember { mutableStateOf(defaultName) }
     var autoApply by remember { mutableStateOf(true) }
 
-    AlertDialog(
+    PaperDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Save audio gear", style = typo.uiMicro, color = colors.primary)
@@ -1868,7 +1869,7 @@ private fun SaveAudioGearDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                LedgerTextField(
                     value = gearName,
                     onValueChange = { gearName = it.take(32) },
                     label = { Text("Gear profile name") },
@@ -1901,12 +1902,12 @@ private fun SaveAudioGearDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(gearName, autoApply) }) {
-                Text("Save", style = typo.uiMicro, color = colors.primary)
+            PrintedButton(onClick = { onConfirm(gearName, autoApply) }) {
+                Text("Save", style = typo.uiMicro)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            PrintedButton(onClick = onDismiss) {
                 Text("Cancel", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
@@ -1924,9 +1925,8 @@ private fun ManageGearProfileDialog(
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
 
-    AlertDialog(
+    PaperDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Audio gear profile", style = typo.uiMicro, color = colors.primary)
@@ -1967,19 +1967,19 @@ private fun ManageGearProfileDialog(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                    Icon(ShabekiIcons.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Delete", style = typo.uiMicro, color = colors.error)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onApply) {
-                Text("Apply", style = typo.uiMicro, color = colors.primary)
+            PrintedButton(onClick = onApply) {
+                Text("Apply", style = typo.uiMicro)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            PrintedButton(onClick = onDismiss) {
                 Text("Close", style = typo.uiMicro, color = colors.onSurfaceVariant)
             }
         }
@@ -2207,6 +2207,86 @@ private fun VerticalChannelFader(
     }
 }
 
+private fun AcousticsState.hasAnyEffectOn(): Boolean =
+    eqEnabled || crossfeed.enabled || voiceClarity.enabled || stage3D.isActive || surround3D.isActive ||
+        tapeWarmth.enabled || monoBass.enabled || eightD.enabled || vinylCrackleEnabled
+
+/**
+ * Press and hold to hear the original. Every effect fades out while the finger is down and fades back in
+ * on release, so a listener can judge for themselves what the effects do. It lets go by itself if the
+ * page goes away mid-hold, so the sound can never be left in the "original" state.
+ */
+@Composable
+private fun CompareOriginalCard(
+    holding: Boolean,
+    anyEffectOn: Boolean,
+    bitPerfectBypass: Boolean,
+    builtInSpeaker: Boolean,
+    onCompareOriginal: (Boolean) -> Unit
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(12.dp)
+    val canHold = !bitPerfectBypass
+    DisposableEffect(Unit) { onDispose { onCompareOriginal(false) } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (holding) colors.primary else colors.surfaceContainerLow)
+            .border(1.dp, if (holding) colors.primary else colors.outlineVariant.copy(alpha = 0.45f), shape)
+            .then(
+                if (canHold) {
+                    Modifier.pointerInput(Unit) {
+                        detectTapGestures(onPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCompareOriginal(true)
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                onCompareOriginal(false)
+                            }
+                        })
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .semantics {
+                role = Role.Button
+                contentDescription = "Hold to hear the original sound without any effects"
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = if (holding) "Hearing the original" else "Hold to hear the original",
+            style = typo.bodyMedium,
+            color = if (holding) colors.onPrimary else colors.onSurface
+        )
+        Text(
+            text = when {
+                !canHold -> "Direct USB is on, so nothing is being changed."
+                holding -> "Every effect is off. Let go to hear your sound again."
+                anyEffectOn -> "Keep your finger down to switch every effect off, let go to bring them back."
+                else -> "No effects are on yet, so there is nothing to compare."
+            },
+            style = typo.body.copy(fontSize = 12.sp),
+            color = if (holding) colors.onPrimary.copy(alpha = 0.85f) else colors.onSurfaceVariant
+        )
+        if (builtInSpeaker && !holding) {
+            Text(
+                text = "You are on the phone speaker, which plays almost no bass and has no left and right, " +
+                    "so most effects stay faint here. Headphones show them best.",
+                style = typo.body.copy(fontSize = 12.sp),
+                color = colors.tertiary
+            )
+        }
+    }
+}
+
 private enum class SimpleSoundPreset(val label: String, val caption: String) {
     FLAT("Flat", "Original sound"),
     HEADPHONES("Headphones", "Natural stereo"),
@@ -2275,9 +2355,9 @@ private fun SoundSimpleCard(
         ) {
             SimpleSoundPreset.entries.forEach { preset ->
                 val icon = when (preset) {
-                    SimpleSoundPreset.FLAT -> Icons.Rounded.GraphicEq
-                    SimpleSoundPreset.HEADPHONES -> Icons.Rounded.Headphones
-                    SimpleSoundPreset.VOICE -> Icons.Rounded.RecordVoiceOver
+                    SimpleSoundPreset.FLAT -> ShabekiIcons.GraphicEq
+                    SimpleSoundPreset.HEADPHONES -> ShabekiIcons.Headphones
+                    SimpleSoundPreset.VOICE -> ShabekiIcons.RecordVoiceOver
                 }
                 SimplePresetTile(
                     label = preset.label,
@@ -2430,7 +2510,7 @@ private fun SoundAdvancedToggleRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = ShabekiIcons.ExpandMore,
                 contentDescription = if (expanded) "Collapse" else "Expand",
                 tint = colors.onSurfaceVariant,
                 modifier = Modifier

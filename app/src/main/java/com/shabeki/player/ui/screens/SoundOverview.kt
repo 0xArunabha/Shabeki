@@ -20,11 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.AcousticsState
 import com.shabeki.player.ui.components.ShabekiHardwarePalette
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
@@ -169,9 +165,9 @@ internal fun SoundOverviewCard(
     val hiRes = remember(streamLabel) { isHiResStreamLabel(streamLabel) }
     val effectCount = remember(stages) { soundEffectCount(stages) }
     val icon = when (deviceType) {
-        "USB DAC", "USB AUDIO" -> Icons.Rounded.Usb
-        "BLUETOOTH", "WIRED", "BLE AUDIO" -> Icons.Rounded.Headphones
-        else -> Icons.Rounded.Speaker
+        "USB DAC", "USB AUDIO" -> ShabekiIcons.Usb
+        "BLUETOOTH", "WIRED", "BLE AUDIO" -> ShabekiIcons.Headphones
+        else -> ShabekiIcons.Speaker
     }
     val streamColor = when {
         hiRes && colors.isDark -> ShabekiHardwarePalette.BrassHighlight
@@ -332,7 +328,7 @@ private fun ChainSeparator() {
     val colors = LocalShabekiColors.current
     Box(modifier = Modifier.height(CHAIN_ITEM_HEIGHT), contentAlignment = Alignment.Center) {
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = ShabekiIcons.ChevronRight,
             contentDescription = null,
             tint = colors.outline,
             modifier = Modifier.size(16.dp)

@@ -2,7 +2,7 @@ package com.shabeki.player
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import com.shabeki.player.ui.theme.withAlbumTint
+import com.shabeki.player.ui.theme.withAlbumInk
 import com.shabeki.player.data.ShabekiBackupCodec
 import com.shabeki.player.data.ShabekiBackupPayload
 import com.shabeki.player.data.model.ShabekiPlaylist
@@ -568,10 +568,10 @@ class Phase5ReadinessTest {
     }
 
     @Test
-    fun lagoonAndReadingPalettesMeetWcagContrastForTextAndHotBadges() {
+    fun listeningAndReadingPalettesMeetWcagContrastForTextAndHotBadges() {
         val palettes = listOf(
-            "DaylightStone" to com.shabeki.player.ui.theme.DaylightStoneColors,
-            "KilnCharcoal" to com.shabeki.player.ui.theme.KilnCharcoalColors,
+            "StudioDay" to com.shabeki.player.ui.theme.StudioDayColors,
+            "KissaNight" to com.shabeki.player.ui.theme.KissaNightColors,
             "DaylightDostoy" to com.shabeki.player.ui.theme.DaylightDostoyColors,
             "MidnightDostoy" to com.shabeki.player.ui.theme.MidnightDostoyColors
         )
@@ -584,11 +584,35 @@ class Phase5ReadinessTest {
             assertTrue("$name heroInk on heroGradientStart", contrastRatio(p.heroInk, p.heroGradientStart) >= 4.5)
             assertTrue("$name heroInk on heroGradientEnd", contrastRatio(p.heroInk, p.heroGradientEnd) >= 4.5)
             assertTrue("$name heroBtnFg on heroBtnBg", contrastRatio(p.heroBtnFg, p.heroBtnBg) >= 4.5)
-            val whiteTinted = p.withAlbumTint(Color.White)
+            val whiteInked = p.withAlbumInk(Color.White)
             assertTrue(
-                "$name heroInk on bright-tinted heroGradientEnd",
-                contrastRatio(whiteTinted.heroInk, whiteTinted.heroGradientEnd) >= 4.5
+                "$name heroInk on white-artwork heroGradientEnd",
+                contrastRatio(whiteInked.heroInk, whiteInked.heroGradientEnd) >= 4.5
             )
+        }
+    }
+
+    @Test
+    fun obiInkKeepsPaperTextReadableAndLeavesTheRoomUntinted() {
+        val seeds = listOf(
+            Color.White, Color.Black, Color.Gray, Color.Red, Color.Green, Color.Blue,
+            Color.Yellow, Color.Cyan, Color.Magenta, Color(0xFFFFB761), Color(0xFFF3C644),
+            Color(0xFF7FFFD4), Color(0xFFFFC0CB), Color(0xFF1D6B66), Color(0xFF3A0B0B)
+        )
+        listOf(
+            "StudioDay" to com.shabeki.player.ui.theme.StudioDayColors,
+            "KissaNight" to com.shabeki.player.ui.theme.KissaNightColors
+        ).forEach { (name, p) ->
+            seeds.forEach { seed ->
+                val inked = p.withAlbumInk(seed)
+                val label = "$name seed ${seed.value.toString(16)}"
+                assertTrue("$label onObi", contrastRatio(inked.onObi, inked.obiInk) >= 4.5)
+                assertTrue("$label onObiMuted", contrastRatio(inked.onObiMuted, inked.obiInk) >= 4.5)
+                assertTrue("$label heroMuted", contrastRatio(inked.heroMuted, inked.heroGradientStart) >= 4.5)
+                assertTrue("$label heroInk", contrastRatio(inked.heroInk, inked.heroGradientEnd) >= 4.5)
+                assertEquals("$label surface untouched", p.surface, inked.surface)
+                assertEquals("$label containers untouched", p.surfaceContainerHigh, inked.surfaceContainerHigh)
+            }
         }
     }
 

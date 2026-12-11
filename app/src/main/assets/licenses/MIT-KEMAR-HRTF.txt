@@ -1,0 +1,11 @@
+HRTF Measurements of a KEMAR Dummy-Head Microphone
+Bill Gardner and Keith Martin, MIT Media Laboratory, 1994
+https://sound.media.mit.edu/resources/KEMAR/
+
+Terms of use, from the README of the data set:
+
+"This data is Copyright 1994 by the MIT Media Laboratory. It is provided free with no restrictions on use, provided the authors are cited when the data is used in any research or commercial application."
+
+How Shabeki uses it
+
+The headphone render of 3D Surround (Settings, Sound) places five virtual speakers around the listener. It hears them through short filters derived from the compact set: equalised against the average over all directions, smoothed, and rebuilt as minimum phase plus the measured delay between the ears. The derivation is in tools/hrtf/make_hrtf_tables.py in the source repository. The original measurements are not bundled with the app.

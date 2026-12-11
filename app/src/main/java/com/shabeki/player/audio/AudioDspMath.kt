@@ -451,7 +451,18 @@ abstract class ShabekiFloatDspProcessor : BaseAudioProcessor() {
     @Volatile
     var bitPerfectBypass: Boolean = false
 
+    /**
+     * A/B check. While true the effect keeps running, so its filters stay warm, but its output is
+     * faded back to the untouched input over [COMPARE_RAMP_SEC]; clearing it fades the effect back in.
+     */
+    @Volatile
+    var compareBypass: Boolean = false
+
+    /** 1 = fully processed, 0 = the original. Audio thread only. */
+    private var wetMix: Float = 1f
+
     private var workBuffer: FloatArray = FloatArray(WORK_CHUNK_FRAMES * 2)
+    private var dryWork: FloatArray = FloatArray(WORK_CHUNK_FRAMES * 2)
 
     protected abstract fun isDspActive(): Boolean
 
@@ -492,6 +503,7 @@ abstract class ShabekiFloatDspProcessor : BaseAudioProcessor() {
     }
 
     final override fun onFlush() {
+        wetMix = if (compareBypass) 0f else 1f
         if (inputAudioFormat.channelCount > 0) {
             ensureWorkBuffer(inputAudioFormat.channelCount)
             onFormatConfigured(inputAudioFormat)
@@ -500,6 +512,7 @@ abstract class ShabekiFloatDspProcessor : BaseAudioProcessor() {
     }
 
     final override fun onReset() {
+        wetMix = if (compareBypass) 0f else 1f
         onStateReset()
     }
 
@@ -538,8 +551,13 @@ abstract class ShabekiFloatDspProcessor : BaseAudioProcessor() {
                 }
             }
 
+            val comparing = compareBypass || wetMix < 0.9999f
+            if (comparing) System.arraycopy(workBuffer, 0, dryWork, 0, sampleCount)
             val emittedFrames = processFloatBlockEmitting(workBuffer, chunkFrames, channels, sampleRate)
                 .coerceIn(0, chunkFrames)
+            if (comparing && emittedFrames == chunkFrames) {
+                blendWithDry(chunkFrames, channels, sampleRate)
+            }
             if (emittedFrames > 0) {
                 val targetOut = out ?: replaceOutputBuffer(totalFrames * frameBytes).also { out = it }
                 writeSamples(targetOut, workBuffer, emittedFrames * channels, is16Bit)
@@ -582,9 +600,30 @@ abstract class ShabekiFloatDspProcessor : BaseAudioProcessor() {
         if (workBuffer.size < needed) {
             workBuffer = FloatArray(needed)
         }
+        if (dryWork.size < needed) {
+            dryWork = FloatArray(needed)
+        }
+    }
+
+    /** Moves [wetMix] toward the A/B target a little every frame and mixes the saved input back in. */
+    private fun blendWithDry(frames: Int, channels: Int, sampleRate: Int) {
+        val target = if (compareBypass) 0f else 1f
+        val step = 1f / (COMPARE_RAMP_SEC * sampleRate)
+        var w = wetMix
+        for (f in 0 until frames) {
+            w = if (w < target) minOf(target, w + step) else maxOf(target, w - step)
+            val base = f * channels
+            for (ch in 0 until channels) {
+                val i = base + ch
+                val d = dryWork[i]
+                workBuffer[i] = d + (workBuffer[i] - d) * w
+            }
+        }
+        wetMix = w
     }
 
     companion object {
         private const val WORK_CHUNK_FRAMES = 256
+        private const val COMPARE_RAMP_SEC = 0.03f
     }
 }

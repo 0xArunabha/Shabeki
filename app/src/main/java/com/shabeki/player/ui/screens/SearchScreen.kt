@@ -36,10 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,36 +49,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.HotCatalogState
 import com.shabeki.player.data.model.SearchCatalogSource
 import com.shabeki.player.data.model.SearchQuerySuggestion
 import com.shabeki.player.data.model.SearchScope
 import com.shabeki.player.data.model.SourceType
-import com.shabeki.player.data.model.TasteGroup
-import com.shabeki.player.data.model.TasteInterest
 import com.shabeki.player.data.model.TastePreferences
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.data.source.SearchHistoryEngine
 import com.shabeki.player.ui.components.HotSearchTracksGroup
 import com.shabeki.player.ui.components.SearchMotionShell
 import com.shabeki.player.ui.components.SearchTypingSuggestionRow
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.formatTimecode
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberSearchScrollDismissConnection
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
-import com.shabeki.player.ui.theme.forScript
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.text.AnnotatedString
+import com.shabeki.player.ui.components.DividerTab
+import com.shabeki.player.ui.components.dividerTabsRule
 
 internal val MUSIC_QUICK_PILLS = listOf(
     "Jazz Piano",
@@ -259,7 +254,7 @@ fun SearchScreen(
                 ) {
                     if (isFocusedVisual) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = ShabekiIcons.ArrowBack,
                             contentDescription = "Exit search",
                             tint = colors.primary,
                             modifier = Modifier
@@ -272,7 +267,7 @@ fun SearchScreen(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = ShabekiIcons.Search,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(19.dp)
@@ -334,7 +329,7 @@ fun SearchScreen(
                     if (discoverQuery.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ShabekiIcons.Close,
                             contentDescription = "Clear search",
                             tint = colors.outline,
                             modifier = Modifier
@@ -466,57 +461,24 @@ internal fun MusicSearchFilterStrip(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
+            .dividerTabsRule(colors.outlineVariant)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.Bottom
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            SearchCatalogSource.entries.forEach { source ->
-                val selected = source == searchSourceTab
-                val tabFg by animateColorAsState(
-                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
-                    animationSpec = tween(160),
-                    label = "searchSrcFg"
-                )
-                Column(
-                    modifier = Modifier
-                        .clickable { onSelectSourceTab(source) }
-                        .padding(top = 4.dp),
-                    horizontalAlignment = Alignment.Start
-                ) {
-                    Text(
-                        text = source.label,
-                        style = typo.uiMicro.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = tabFg,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(20.dp)
-                            .height(2.dp)
-                            .background(if (selected) colors.primary else Color.Transparent)
-                    )
-                }
-            }
+        SearchCatalogSource.entries.forEach { source ->
+            DividerTab(
+                label = AnnotatedString(source.label),
+                selected = source == searchSourceTab,
+                onClick = { onSelectSourceTab(source) }
+            )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .height(1.dp)
-                .background(colors.outlineVariant.copy(alpha = 0.45f))
-        )
     }
 }
 
@@ -641,27 +603,12 @@ internal fun MusicTypingSuggestionsPane(
         item(key = "music_typing_sources") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(SearchCatalogSource.entries, key = { "m_src_chip_${it.name}" }) { src ->
-                    val selected = src == searchSourceTab
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) colors.primary else colors.surfaceContainerHigh)
-                            .border(
-                                1.dp,
-                                colors.outlineVariant.copy(alpha = if (selected) 0f else 0.55f),
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelectSourceTab(src) }
-                            .padding(horizontal = 11.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = src.label,
-                            style = typo.uiMicro.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (selected) colors.onPrimary else colors.primary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    LibraryChip(
+                        label = src.label,
+                        selected = src == searchSourceTab,
+                        accent = false,
+                        onClick = { onSelectSourceTab(src) }
+                    )
                 }
             }
         }

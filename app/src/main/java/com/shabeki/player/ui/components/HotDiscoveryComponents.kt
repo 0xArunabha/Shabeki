@@ -30,21 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.NorthWest
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -88,6 +76,7 @@ import com.shabeki.player.ui.theme.NewsreaderFamily
 import com.shabeki.player.ui.theme.SpaceMonoFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
+import com.shabeki.player.ui.components.ledgerSection
 
 @Composable
 fun TasteFilterStrip(
@@ -104,11 +93,14 @@ fun TasteFilterStrip(
         TasteInterest.byGroup(group).filter { it.id in selectedIds }
     }
 
+    // Crate divider tabs standing on a shared rule.
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .dividerTabsRule(colors.outlineVariant),
         contentPadding = PaddingValues(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.Bottom
     ) {
         item(key = "taste_for_you") {
             TasteFilterChipPill(
@@ -127,27 +119,29 @@ fun TasteFilterStrip(
         item(key = "taste_edit_btn") {
             Row(
                 modifier = Modifier
-                    .shabekiTactilePress(pressedScale = 0.96f, enableHaptic = true)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Edit home interests") {
+                    .height(DividerTabRowHeight)
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = "Edit home interests"
+                    ) {
                         onEditInterests()
                     }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(start = 10.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
+                    imageVector = ShabekiIcons.Tune,
                     contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(14.dp)
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = "Edit",
-                    style = typo.uiLabel.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.primary
+                    style = typo.uiLabel.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant
                 )
             }
         }
@@ -160,30 +154,13 @@ private fun TasteFilterChipPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val bg = if (selected) colors.primaryContainer else colors.surfaceContainerLow
-    val fg = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
-    val borderColor = if (selected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.65f)
-
-    Box(
-        modifier = Modifier
-            .shabekiTactilePress(pressedScale = 0.96f, enableHaptic = true)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = stylizeScriptText(label, useSerif = false),
-            style = typo.uiLabel.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                .forScript(label, useSerif = false),
-            color = fg,
-            maxLines = 1
-        )
-    }
+    DividerTab(
+        label = stylizeScriptText(label, useSerif = false),
+        selected = selected,
+        onClick = onClick,
+        textStyle = typo.uiLabel.copy(fontSize = 13.sp).forScript(label, useSerif = false)
+    )
 }
 
 @Composable
@@ -326,7 +303,7 @@ fun HotMusicShelf(
                                         .background(colors.onSurface.copy(alpha = 0.45f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularProgressIndicator(
+                                    ShabekiBusy(
                                         color = colors.surface,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(22.dp)
@@ -474,7 +451,7 @@ fun HotBooksShelf(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Headphones,
+                                        imageVector = ShabekiIcons.Headphones,
                                         contentDescription = null,
                                         tint = colors.surface,
                                         modifier = Modifier.size(10.dp)
@@ -518,7 +495,7 @@ internal fun HotShelfHeader(
     sourceLine: String,
     canSeeAll: Boolean,
     onSeeAll: () -> Unit,
-    icon: ImageVector = Icons.Rounded.LocalFireDepartment
+    icon: ImageVector = ShabekiIcons.LocalFireDepartment
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -568,7 +545,7 @@ internal fun HotShelfHeader(
                         color = colors.primary
                     )
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = ShabekiIcons.ChevronRight,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(16.dp)
@@ -616,9 +593,8 @@ fun HotSearchTracksGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLowest)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                .ledgerSection(colors)
+                .padding(top = 5.dp)
         ) {
             if (shelf.isLoading && shelf.items.isEmpty()) {
                 repeat(3) { idx ->
@@ -645,15 +621,14 @@ fun HotSearchTracksGroup(
                             .fillMaxWidth()
                             .shabekiTactilePress(pressedScale = 0.985f, enableHaptic = true)
                             .clickable(role = Role.Button) { onPlayTrack(track, tracks) }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(horizontal = 2.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(2.dp))
                                 .background(colors.surfaceContainerHigh)
-                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                         ) {
                             TrackCoverImage(
                                 track = track,
@@ -682,7 +657,7 @@ fun HotSearchTracksGroup(
                         }
                         Spacer(Modifier.width(8.dp))
                         if (isResolving) {
-                            CircularProgressIndicator(
+                            ShabekiBusy(
                                 color = colors.primary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(16.dp)
@@ -696,7 +671,7 @@ fun HotSearchTracksGroup(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
+                                imageVector = ShabekiIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = colors.outline,
                                 modifier = Modifier.size(18.dp)
@@ -795,7 +770,7 @@ fun HotSearchBooksGroup(
                         }
                         Spacer(Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
+                            imageVector = ShabekiIcons.ChevronRight,
                             contentDescription = null,
                             tint = colors.outline,
                             modifier = Modifier.size(18.dp)
@@ -846,7 +821,7 @@ private fun HotCompactGroupHeader(
                         color = colors.primary
                     )
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = ShabekiIcons.ChevronRight,
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(15.dp)
@@ -916,7 +891,7 @@ fun HotSeeAllSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val trackQueue = remember(trackItems) { trackItems.map { it.item } }
 
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceContainerLowest
@@ -955,7 +930,7 @@ fun HotSeeAllSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ShabekiIcons.Close,
                         contentDescription = "Close",
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -1041,7 +1016,7 @@ fun HotSeeAllSheet(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
+                            imageVector = ShabekiIcons.ChevronRight,
                             contentDescription = null,
                             tint = colors.outline,
                             modifier = Modifier.size(18.dp)
@@ -1136,7 +1111,7 @@ private fun TasteGroupSection(
                 ) {
                     if (isSelected) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = ShabekiIcons.Check,
                             contentDescription = null,
                             tint = pillFg,
                             modifier = Modifier.size(14.dp)
@@ -1166,7 +1141,7 @@ fun TasteEditorModalSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var workingSelection by remember(initialSelectedIds) { mutableStateOf(initialSelectedIds) }
 
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceContainerLowest
@@ -1210,7 +1185,7 @@ fun TasteEditorModalSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ShabekiIcons.Close,
                         contentDescription = "Close",
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -1367,7 +1342,7 @@ fun SearchMotionShell(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .roomSurface()
     ) {
         Layout(
             contents = listOf(
@@ -1381,7 +1356,7 @@ fun SearchMotionShell(
                     }
                 },
                 {
-                    Box(modifier = Modifier.background(colors.surface)) {
+                    Box(modifier = Modifier.roomSurface()) {
                         topChromeContent()
                     }
                 },
@@ -1389,7 +1364,7 @@ fun SearchMotionShell(
                     if (showResultsLayer) {
                         Box(
                             modifier = Modifier
-                                .background(colors.surface)
+                                .roomSurface()
                                 .then(if (!resultsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
                         ) {
                             resultFiltersContent()
@@ -1612,7 +1587,7 @@ fun SearchTypingSuggestionRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (suggestion.isRecent) Icons.Rounded.History else Icons.Rounded.Search,
+                imageVector = if (suggestion.isRecent) ShabekiIcons.History else ShabekiIcons.Search,
                 contentDescription = null,
                 tint = if (suggestion.isRecent) colors.onSurfaceVariant else colors.primary,
                 modifier = Modifier.size(16.dp)
@@ -1647,7 +1622,7 @@ fun SearchTypingSuggestionRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = ShabekiIcons.Close,
                     contentDescription = "Remove recent search",
                     tint = colors.outline,
                     modifier = Modifier.size(14.dp)
@@ -1665,7 +1640,7 @@ fun SearchTypingSuggestionRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.NorthWest,
+                    imageVector = ShabekiIcons.NorthWest,
                     contentDescription = "Insert query",
                     tint = colors.outline,
                     modifier = Modifier.size(15.dp)
@@ -1746,7 +1721,7 @@ internal fun RankedHotTrackRow(
             )
         }
         if (isResolving) {
-            CircularProgressIndicator(
+            ShabekiBusy(
                 color = colors.primary,
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(16.dp)

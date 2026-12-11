@@ -25,11 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.TasteInterest
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.TastePickerSectionList
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -76,7 +73,7 @@ fun WelcomeOnboardingOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .roomSurface()
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -285,7 +282,7 @@ private fun OnboardingPageDeviceSetup(
         OnboardingActionCard(
             icon = {
                 Icon(
-                    imageVector = if (hasAudioPermission) Icons.Rounded.CheckCircle else Icons.Rounded.LibraryMusic,
+                    imageVector = if (hasAudioPermission) ShabekiIcons.CheckCircle else ShabekiIcons.LibraryMusic,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(21.dp)
@@ -305,7 +302,7 @@ private fun OnboardingPageDeviceSetup(
         OnboardingActionCard(
             icon = {
                 Icon(
-                    imageVector = Icons.Rounded.FileOpen,
+                    imageVector = ShabekiIcons.FileOpen,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(21.dp)
@@ -321,7 +318,7 @@ private fun OnboardingPageDeviceSetup(
         OnboardingActionCard(
             icon = {
                 Icon(
-                    imageVector = Icons.Rounded.CloudDownload,
+                    imageVector = ShabekiIcons.CloudDownload,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(21.dp)

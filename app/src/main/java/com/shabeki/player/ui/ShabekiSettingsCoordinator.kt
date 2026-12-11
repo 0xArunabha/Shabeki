@@ -264,6 +264,10 @@ internal class ShabekiSettingsCoordinator(
         persistAcousticsSnapshot(immediate = true)
     }
 
+    fun setCompareOriginal(active: Boolean) {
+        acousticsEngine.setCompareOriginal(active)
+    }
+
     fun setLoudnessBoostDb(db: Float) {
         acousticsEngine.setLoudnessBoostDb(db)
         persistAcousticsSnapshot(immediate = false)

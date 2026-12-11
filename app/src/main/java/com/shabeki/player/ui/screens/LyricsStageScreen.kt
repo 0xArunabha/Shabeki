@@ -44,31 +44,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -111,6 +90,7 @@ import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.LyricsMotionStyle
 import com.shabeki.player.data.model.PlaybackSnapshot
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.lyrics.LyricSweepText
@@ -131,6 +111,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.sqrt
+import com.shabeki.player.ui.components.LedgerTextField
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PaperMenu
+import com.shabeki.player.ui.components.PrintedButton
 
 /** Non-active lines are laid out at the active size and scaled down, so activating a line never re-wraps text. */
 private const val STAGE_INACTIVE_SCALE = 0.82f
@@ -222,7 +206,7 @@ fun LyricsStageScreen(
     }
 
     val optionsMenuContent: @Composable () -> Unit = {
-        DropdownMenu(
+        PaperMenu(
             expanded = showMoreMenu,
             onDismissRequest = { showMoreMenu = false }
         ) {
@@ -230,7 +214,7 @@ fun LyricsStageScreen(
                 DropdownMenuItem(
                     text = { Text(if (isFocusMode) "Layout: Scrolling stage" else "Layout: Focus poster") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(ShabekiIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     onClick = {
                         isShareSelectionMode = false
@@ -246,7 +230,7 @@ fun LyricsStageScreen(
                     trailingIcon = if (romanizationEnabled) {
                         {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = ShabekiIcons.Check,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(16.dp)
@@ -268,7 +252,7 @@ fun LyricsStageScreen(
                     trailingIcon = if (preset == motionStyle) {
                         {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = ShabekiIcons.Check,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(16.dp)
@@ -286,7 +270,7 @@ fun LyricsStageScreen(
                 DropdownMenuItem(
                     text = { Text("Timing & sync") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(ShabekiIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     onClick = {
                         isShareSelectionMode = false
@@ -301,7 +285,7 @@ fun LyricsStageScreen(
                         Text(if (isShareSelectionMode) "Cancel share selection" else "Share lines")
                     },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(ShabekiIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     onClick = {
                         if (isFocusMode) onToggleFocusMode?.invoke(false)
@@ -315,7 +299,7 @@ fun LyricsStageScreen(
             DropdownMenuItem(
                 text = { Text("Edit text and timestamps") },
                 leadingIcon = {
-                    Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(ShabekiIcons.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                 },
                 onClick = {
                     showRawTextEditor = true
@@ -325,7 +309,7 @@ fun LyricsStageScreen(
             DropdownMenuItem(
                 text = { Text("Search lyrics again") },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(ShabekiIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 },
                 onClick = {
                     onRefreshLyrics()
@@ -336,12 +320,12 @@ fun LyricsStageScreen(
                 DropdownMenuItem(
                     text = { Text("Floating lyrics") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(ShabekiIcons.PictureInPictureAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     trailingIcon = if (floatingLyricsEnabled) {
                         {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = ShabekiIcons.Check,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(16.dp)
@@ -481,7 +465,7 @@ fun LyricsStageScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = ShabekiIcons.KeyboardArrowDown,
                         contentDescription = "Close lyrics",
                         tint = colors.onSurface,
                         modifier = Modifier.size(20.dp)
@@ -550,7 +534,7 @@ fun LyricsStageScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Image,
+                            imageVector = ShabekiIcons.Image,
                             contentDescription = "Focus poster mode",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -588,7 +572,7 @@ fun LyricsStageScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = if (isSyncEditorOpen) Icons.Rounded.Check else Icons.Rounded.Tune,
+                        imageVector = if (isSyncEditorOpen) ShabekiIcons.Check else ShabekiIcons.Tune,
                         contentDescription = "Timing sync",
                         tint = if (isSyncEditorOpen || lyricOffsetMs != 0L) colors.primary else colors.onSurfaceVariant,
                         modifier = Modifier.size(15.dp)
@@ -612,7 +596,7 @@ fun LyricsStageScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
+                            imageVector = ShabekiIcons.MoreVert,
                             contentDescription = "Lyrics options",
                             tint = colors.onSurface,
                             modifier = Modifier.size(18.dp)
@@ -1140,7 +1124,7 @@ private fun StageMiniTransport(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
+                    imageVector = ShabekiIcons.SkipPrevious,
                     contentDescription = "Previous track",
                     tint = colors.onSurface,
                     modifier = Modifier
@@ -1158,14 +1142,14 @@ private fun StageMiniTransport(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (isPlaying) ShabekiIcons.Pause else ShabekiIcons.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = colors.onPrimary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
                 Icon(
-                    imageVector = Icons.Rounded.SkipNext,
+                    imageVector = ShabekiIcons.SkipNext,
                     contentDescription = "Next track",
                     tint = colors.onSurface,
                     modifier = Modifier
@@ -1280,7 +1264,7 @@ private fun LyricsSyncEditorPane(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
+                        imageVector = ShabekiIcons.GraphicEq,
                         contentDescription = null,
                         tint = if (canAutoSync) colors.primary else colors.outline,
                         modifier = Modifier.size(14.dp)
@@ -1353,7 +1337,7 @@ private fun LyricsSyncEditorPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.TouchApp,
+                    imageVector = ShabekiIcons.TouchApp,
                     contentDescription = null,
                     tint = colors.onPrimary,
                     modifier = Modifier.size(18.dp)
@@ -1468,11 +1452,11 @@ private fun RawLyricsEditorDialog(
     onSave: (String) -> Unit
 ) {
     var draft by remember(initialText) { mutableStateOf(initialText) }
-    AlertDialog(
+    PaperDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit lyrics") },
         text = {
-            OutlinedTextField(
+            LedgerTextField(
                 value = draft,
                 onValueChange = { draft = it },
                 label = { Text("LRC or plain lines") },
@@ -1482,10 +1466,10 @@ private fun RawLyricsEditorDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onSave(draft) }) { Text("Save") }
+            PrintedButton(onClick = { onSave(draft) }) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            PrintedButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

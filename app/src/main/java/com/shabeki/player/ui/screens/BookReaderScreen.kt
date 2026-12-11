@@ -41,31 +41,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,6 +77,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.shabeki.player.ui.components.ShabekiIcons
 import kotlinx.coroutines.delay
 import com.shabeki.player.audio.ReadAloudState
 import com.shabeki.player.data.db.BookBookmarkEntity
@@ -136,6 +114,20 @@ import com.shabeki.player.ui.theme.NotoSerifBengaliFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.luminance
+import com.shabeki.player.ui.components.Fader
+import com.shabeki.player.ui.components.partColorsFor
+import com.shabeki.player.ui.components.ShabekiBusy
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.text.TextStyle
+import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.LocalPartColors
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.theme.NewsreaderFamily
 
 @Composable
 private fun BarButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
@@ -382,7 +374,7 @@ fun BookReaderScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp, modifier = Modifier.size(32.dp))
+                    ShabekiBusy(color = accent, strokeWidth = 2.5.dp, modifier = Modifier.size(32.dp))
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = stylizeScriptText(book.title, useSerif = true),
@@ -548,11 +540,15 @@ fun BookReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    BarButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Library", inkPrimary, onCloseReader)
+                    BarButton(ShabekiIcons.Close, "Close book", inkPrimary, onCloseReader)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stylizeScriptText(book.title),
-                            style = typo.ledgerTitle.forScript(book.title),
+                            style = typo.ledgerTitle.copy(
+                                fontFamily = NewsreaderFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 17.sp
+                            ).forScript(book.title),
                             color = inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -567,31 +563,21 @@ fun BookReaderScreen(
                         )
                     }
                     if (activeChapter != null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(chipBg)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = "Display and Voice options"
-                                ) { showSettings = true }
-                                .padding(horizontal = 11.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FormatSize,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Display & Voice",
-                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = inkPrimary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                        CompositionLocalProvider(LocalPartColors provides partColorsFor(dark = barBg.luminance() < 0.4f)) {
+                            val keyParts = currentPartColors()
+                            ShabekiKey(
+                                onClick = { showSettings = true },
+                                finish = KeyFinish.Cap,
+                                minFaceHeight = 36.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                onClickLabel = "Display and voice options"
+                            ) {
+                                Text(
+                                    text = "Aa",
+                                    style = TextStyle(fontFamily = NewsreaderFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp),
+                                    color = keyParts.capInk
+                                )
+                            }
                         }
                     }
                 }
@@ -669,7 +655,7 @@ fun BookReaderScreen(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Rounded.Album,
+                                imageVector = ShabekiIcons.Album,
                                 contentDescription = "Shabeki music",
                                 tint = accent,
                                 modifier = Modifier.size(15.dp)
@@ -701,7 +687,7 @@ fun BookReaderScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isAmbientMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                imageVector = if (isAmbientMusicPlaying) ShabekiIcons.Pause else ShabekiIcons.PlayArrow,
                                 contentDescription = if (isAmbientMusicPlaying) "Pause music" else "Play music",
                                 tint = onAccent,
                                 modifier = Modifier.size(16.dp)
@@ -716,7 +702,7 @@ fun BookReaderScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SkipNext,
+                                imageVector = ShabekiIcons.SkipNext,
                                 contentDescription = "Next track",
                                 tint = inkMuted,
                                 modifier = Modifier.size(17.dp)
@@ -735,7 +721,7 @@ fun BookReaderScreen(
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                         if (prefs.layout == ReaderLayout.PAGES && viewState.pageCount > 1) {
                             var dragged by remember { mutableStateOf<Float?>(null) }
-                            Slider(
+                            Fader(
                                 value = dragged ?: viewState.page.toFloat(),
                                 onValueChange = { dragged = it },
                                 onValueChangeFinished = {
@@ -743,11 +729,35 @@ fun BookReaderScreen(
                                     dragged = null
                                 },
                                 valueRange = 0f..(viewState.pageCount - 1).toFloat(),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accent,
-                                    activeTrackColor = accent,
-                                    inactiveTrackColor = chipBg
-                                )
+                                ink = inkPrimary,
+                                parts = partColorsFor(dark = barBg.luminance() < 0.4f)
+                            )
+                        }
+                        // The book's fore-edge: pages read are darker and the ribbon marks your place.
+                        val edgeRiffle = remember { Animatable(0f) }
+                        LaunchedEffect(Unit) {
+                            edgeRiffle.animateTo(1f, tween(700, delayMillis = 120, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            PageEdgeProgress(
+                                fraction = if (isBookFinished) 1f else progress,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { contentDescription = "$pct% of the book read" },
+                                height = 7.dp,
+                                ribbonLength = 15.dp,
+                                reveal = { edgeRiffle.value }
+                            )
+                            Text(
+                                text = "$pct%",
+                                style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = inkPrimary
                             )
                         }
                         Row(
@@ -763,7 +773,7 @@ fun BookReaderScreen(
                             val canGoBack = safeChapterIndex > 0
                             val canGoOn = safeChapterIndex < chapters.lastIndex
                             BarButton(
-                                if (pageBookmark != null) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                                if (pageBookmark != null) ShabekiIcons.BookmarkAdded else ShabekiIcons.BookmarkAdd,
                                 if (pageBookmark != null) "Remove bookmark" else "Bookmark this page",
                                 if (pageBookmark != null) accent else inkPrimary
                             ) {
@@ -777,12 +787,12 @@ fun BookReaderScreen(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 BarButton(
-                                    Icons.Rounded.ChevronLeft,
+                                    ShabekiIcons.ChevronLeft,
                                     "Previous chapter",
                                     if (canGoBack) inkPrimary else inkMuted.copy(alpha = 0.35f)
                                 ) { if (canGoBack) onChangePosition(ReadingPosition(safeChapterIndex - 1, 0)) }
                                 Text(
-                                    text = "Ch. ${safeChapterIndex + 1} of ${chapters.size}, $pct%",
+                                    text = "Ch. ${safeChapterIndex + 1} of ${chapters.size}",
                                     style = typo.bodyMedium.copy(fontSize = 13.sp),
                                     color = accent,
                                     modifier = Modifier
@@ -793,17 +803,38 @@ fun BookReaderScreen(
                                         .padding(horizontal = 6.dp, vertical = 4.dp)
                                 )
                                 BarButton(
-                                    Icons.Rounded.ChevronRight,
+                                    ShabekiIcons.ChevronRight,
                                     "Next chapter",
                                     if (canGoOn) inkPrimary else inkMuted.copy(alpha = 0.35f)
                                 ) { if (canGoOn) onChangePosition(ReadingPosition(safeChapterIndex + 1, 0)) }
                             }
-                            BarButton(
-                                Icons.Rounded.RecordVoiceOver,
-                                if (isThisBookReadAloud) "Toggle read aloud" else "Read aloud from this page",
-                                if (isThisBookReadAloud) accent else inkPrimary,
-                                ::requestAndStartReadAloud
-                            )
+                            CompositionLocalProvider(LocalPartColors provides partColorsFor(dark = barBg.luminance() < 0.4f)) {
+                                val keyParts = currentPartColors()
+                                ShabekiKey(
+                                    onClick = ::requestAndStartReadAloud,
+                                    finish = KeyFinish.Cap,
+                                    latched = isThisBookReadAloud,
+                                    lamp = isThisBookReadAloud && readAloudState.isSpeaking,
+                                    minFaceHeight = 36.dp,
+                                    contentPadding = PaddingValues(start = 10.dp, end = 12.dp),
+                                    onClickLabel = if (isThisBookReadAloud) "Pause or resume reading aloud" else "Read aloud from this page"
+                                ) {
+                                    Icon(
+                                        imageVector = ShabekiIcons.RecordVoiceOver,
+                                        contentDescription = null,
+                                        tint = keyParts.capInk,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Read aloud",
+                                        style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                                        color = keyParts.capInk,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                         if (safeChapterIndex == chapters.lastIndex) {
                             Spacer(Modifier.height(4.dp))
@@ -920,7 +951,7 @@ fun BookReaderScreen(
                             )
                         }
                     }
-                    BarButton(Icons.Rounded.Close, "Dismiss text selection", inkMuted) {
+                    BarButton(ShabekiIcons.Close, "Dismiss text selection", inkMuted) {
                         activeSelection = null
                     }
                 }
@@ -931,7 +962,7 @@ fun BookReaderScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SelectionActionChip(
-                        icon = Icons.Rounded.EditNote,
+                        icon = ShabekiIcons.EditNote,
                         label = "Note",
                         ink = inkPrimary,
                         chipBg = chipBg
@@ -939,7 +970,7 @@ fun BookReaderScreen(
                         editingSelectionNote = selBar
                     }
                     SelectionActionChip(
-                        icon = Icons.Rounded.ContentCopy,
+                        icon = ShabekiIcons.ContentCopy,
                         label = "Copy",
                         ink = inkPrimary,
                         chipBg = chipBg
@@ -949,7 +980,7 @@ fun BookReaderScreen(
                         activeSelection = null
                     }
                     SelectionActionChip(
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                        icon = ShabekiIcons.MenuBook,
                         label = "Look up",
                         ink = accent,
                         chipBg = chipBg
@@ -1013,7 +1044,7 @@ fun BookReaderScreen(
                             )
                         }
                     }
-                    BarButton(Icons.Rounded.Close, "Close highlight actions", inkMuted) {
+                    BarButton(ShabekiIcons.Close, "Close highlight actions", inkMuted) {
                         inspectedHighlight = null
                     }
                 }
@@ -1022,20 +1053,20 @@ fun BookReaderScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    SelectionActionChip(Icons.Rounded.EditNote, if (hlBar.note.isBlank()) "Add note" else "Edit note", inkPrimary, chipBg) {
+                    SelectionActionChip(ShabekiIcons.EditNote, if (hlBar.note.isBlank()) "Add note" else "Edit note", inkPrimary, chipBg) {
                         editingHighlight = hlBar
                         inspectedHighlight = null
                     }
-                    SelectionActionChip(Icons.Rounded.ContentCopy, "Copy", inkPrimary, chipBg) {
+                    SelectionActionChip(ShabekiIcons.ContentCopy, "Copy", inkPrimary, chipBg) {
                         copyTextToClipboard(context, hlBar.selectedText)
                         onCopyMessage("Copied to clipboard")
                         inspectedHighlight = null
                     }
-                    SelectionActionChip(Icons.AutoMirrored.Rounded.MenuBook, "Look up", accent, chipBg) {
+                    SelectionActionChip(ShabekiIcons.MenuBook, "Look up", accent, chipBg) {
                         onLookupWord(hlBar.selectedText)
                         inspectedHighlight = null
                     }
-                    SelectionActionChip(Icons.Rounded.DeleteOutline, "Remove", inkMuted, chipBg) {
+                    SelectionActionChip(ShabekiIcons.DeleteOutline, "Remove", inkMuted, chipBg) {
                         onDeleteHighlight(hlBar.id)
                         inspectedHighlight = null
                     }
@@ -1171,7 +1202,7 @@ private fun ReadAloudBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    imageVector = ShabekiIcons.RecordVoiceOver,
                     contentDescription = "Read aloud active",
                     tint = accent,
                     modifier = Modifier.size(16.dp)
@@ -1187,7 +1218,7 @@ private fun ReadAloudBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                BarButton(Icons.Rounded.SkipPrevious, "Previous sentence", inkPrimary, onPrev)
+                BarButton(ShabekiIcons.SkipPrevious, "Previous sentence", inkPrimary, onPrev)
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -1202,14 +1233,14 @@ private fun ReadAloudBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (state.isSpeaking) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (state.isSpeaking) ShabekiIcons.Pause else ShabekiIcons.PlayArrow,
                         contentDescription = null,
                         tint = onAccent,
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                BarButton(Icons.Rounded.SkipNext, "Next sentence", inkPrimary, onNext)
-                BarButton(Icons.Rounded.Close, "Stop read aloud", inkMuted, onStop)
+                BarButton(ShabekiIcons.SkipNext, "Next sentence", inkPrimary, onNext)
+                BarButton(ShabekiIcons.Close, "Stop read aloud", inkMuted, onStop)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

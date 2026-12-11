@@ -1,5 +1,11 @@
 package com.shabeki.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,31 +15,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shabeki.player.data.model.AlbumCrate
 import com.shabeki.player.data.model.CrateFilter
 import com.shabeki.player.data.model.CrateViewMode
@@ -55,13 +55,16 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.TasteGroup
 import com.shabeki.player.data.model.TastePreferences
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.CrateStage
+import com.shabeki.player.ui.components.CrateStageBuilder
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.HotMusicShelf
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
 import com.shabeki.player.ui.components.TasteFilterStrip
 import com.shabeki.player.ui.components.Top50ChartsShelf
 import com.shabeki.player.ui.components.TrackCoverImage
-import com.shabeki.player.ui.components.formatTimecode
 import com.shabeki.player.ui.components.shabekiBufferingAura
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -70,6 +73,18 @@ import com.shabeki.player.ui.theme.NewsreaderFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontStyle
+import com.shabeki.player.ui.components.ObiBand
+import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.ShelfLedge
+import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.components.lampPool
 
 private val RADIO_STATION_WASHES = listOf(
     Color(0xFF47545E),
@@ -150,15 +165,52 @@ fun LoungeScreen(
             ?: radioStations.firstOrNull()
     } else null
 
+    val loungeColors = LocalShabekiColors.current
+    val lampLight = if (loungeColors.isDark) loungeColors.lamp.copy(alpha = 0.11f) else Color(0xB3FFFCF4)
+
+    // The crate at the top of Home: recommended playlists, chosen from what is loaded and the tab picked below it.
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val crateSleeves = remember(hotCatalog, tastePreferences, hour) {
+        CrateStageBuilder.build(hotCatalog, tastePreferences, hour)
+    }
+    val listState = rememberLazyListState()
+    val leanRangePx = with(LocalDensity.current) { 360.dp.toPx() }
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface),
+            .roomSurface()
+            .lampPool(color = { lampLight }, radius = 270.dp, centerY = 170.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         // 1. Hero Resume / Ready Card
         item(key = "lounge_hero_card") {
+            val showCrate = crateSleeves.size >= 2
+            AnimatedContent(
+                targetState = showCrate,
+                transitionSpec = {
+                    fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+                },
+                label = "loungeHeroStageSwitch"
+            ) { useCrate ->
+            if (useCrate && crateSleeves.isNotEmpty()) {
+                CrateStage(
+                    sleeves = crateSleeves,
+                    crateKey = hotCatalog.activeMusicChipId,
+                    activeTrackId = playback.currentTrack?.id,
+                    isPlaying = playback.isPlaying,
+                    isBuffering = playback.isBuffering,
+                    resolvingTrackId = resolvingHotTrackId,
+                    scrollLean = {
+                        if (listState.firstVisibleItemIndex > 0) 1f
+                        else (listState.firstVisibleItemScrollOffset / leanRangePx).coerceIn(0f, 1f)
+                    },
+                    onOpen = { sleeve -> onOpenTopChartPlaylist(sleeve.id) },
+                    onPlay = { sleeve -> onPlayHotTrack(sleeve.tracks.first(), sleeve.tracks) },
+                    onTogglePlayPause = onTogglePlayPause
+                )
+            } else {
             val active = playback.currentTrack
             val displayTrack = active ?: idleStarterTrack
             val isStarter = active == null && idleStarterTrack != null
@@ -186,14 +238,14 @@ fun LoungeScreen(
                         isBuffering = (active != null && playback.isBuffering) ||
                             (displayTrack != null && displayTrack.id == resolvingHotTrackId),
                         isStarter = isStarter,
-                        durationMs = playback.durationMs,
-                        positionMsFlow = positionMsFlow,
                         resolveCoverResId = resolveCoverResId,
                         onPrimaryAction = startAction,
                         onCardClick = {
                             if (active != null) onOpenPlatter() else startAction()
                         }
                     )
+            }
+            }
         }
 
         // 2. Taste Filter Chips + visible Edit trigger
@@ -249,7 +301,7 @@ fun LoungeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.LibraryMusic,
+                            imageVector = ShabekiIcons.LibraryMusic,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(19.dp)
@@ -541,205 +593,161 @@ private fun LoungeHeroCard(
     isPlaying: Boolean,
     isBuffering: Boolean,
     isStarter: Boolean,
-    durationMs: Long,
-    positionMsFlow: StateFlow<Long>,
     resolveCoverResId: (String?) -> Int,
     onPrimaryAction: () -> Unit,
     onCardClick: () -> Unit
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-    val cardShape = RoundedCornerShape(16.dp)
+    val parts = currentPartColors()
 
-    val eyebrow = when {
-        track != null && isBuffering -> "Loading"
-        track != null && isPlaying -> "Now playing"
-        track != null && !isStarter -> "Resume"
-        track != null -> "Now playing"
-        else -> "Listening room"
-    }
     val headline = track?.title ?: "Nothing playing"
-    val subline = when {
-        track != null -> track.artist
-        else -> "Try a station, your own files, or a mix made for you."
-    }
-    val ctaText = when {
+    val subline = track?.artist ?: "Try a station, your own files, or a mix made for you."
+    val keyLabel = when {
         track != null && isBuffering -> "Loading"
         track != null && isPlaying -> "Pause"
         track != null && !isStarter -> "Resume"
         track != null -> "Play"
         else -> "Browse"
     }
+    // The obi is printed in the record's ink and eases to the next record's.
+    val obiInk = animateColorAsState(colors.obiInk, tween(480), label = "heroObiInk")
+    val sleeveShape = RoundedCornerShape(2.dp)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .heightIn(min = 184.dp)
-            .shabekiTactilePress(pressedScale = 0.985f, enableHaptic = true)
-            .clip(cardShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(colors.heroGradientStart, colors.heroGradientEnd)
+    // The record stands face out on a shelf, its obi band wrapped round the lower part of the sleeve.
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .shabekiTactilePress(pressedScale = 0.985f, enableHaptic = true)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = sleeveShape,
+                    ambientColor = parts.shadow,
+                    spotColor = Color.Black
                 )
-            )
-            .border(
-                1.2.dp,
-                Color.Black.copy(alpha = 0.42f),
-                cardShape
-            )
-            .clickable(role = Role.Button, onClick = onCardClick)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .background(colors.surfaceContainerHigh)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = if (track != null && !isStarter) "Open Now Playing" else keyLabel,
+                    onClick = onCardClick
+                )
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (isPlaying) {
-                        AnimatedEqualizerBars(
-                            isPlaying = true,
-                            color = colors.lagoonBright,
-                            barCount = 3,
-                            modifier = Modifier.size(width = 11.dp, height = 10.dp)
-                        )
-                    }
-                    Text(
-                        text = eyebrow,
-                        style = typo.uiMicro,
-                        color = colors.heroMuted,
-                        maxLines = 1
-                    )
-                }
+            if (track != null) {
+                TrackCoverImage(
+                    track = track,
+                    resolveCoverResId = resolveCoverResId,
+                    contentDescription = track.album,
+                    targetSizePx = 900
+                )
+            } else {
+                EmptySleeve(modifier = Modifier.fillMaxSize())
+            }
 
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ObiBand(
+                ink = { obiInk.value },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 58.dp)
+                    .fillMaxWidth()
+                    .height(84.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = stylizeScriptText(headline, useSerif = true),
                         style = typo.trackHeadline.copy(
                             fontFamily = NewsreaderFamily,
-                            fontSize = 21.sp,
-                            lineHeight = 25.sp
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 28.sp,
+                            lineHeight = 32.sp
                         ).forScript(headline, useSerif = true),
-                        color = colors.heroInk,
-                        maxLines = 2,
+                        color = colors.onObi,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = stylizeScriptText(subline),
-                        style = typo.body.copy(fontSize = 12.5.sp).forScript(subline),
-                        color = colors.heroMuted,
+                        style = typo.body.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        ).forScript(subline),
+                        color = colors.onObi,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (track != null && !isStarter) {
-                        HeroTimecodeLabel(
-                            positionMsFlow = positionMsFlow,
-                            durationMs = durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L),
-                            isLiveStream = track.isLiveStream
-                        )
-                    }
                 }
-
-                Row(
+                ShabekiKey(
+                    onClick = onPrimaryAction,
                     modifier = Modifier
-                        .shabekiTactilePress(pressedScale = 0.94f, enableHaptic = true)
+                        .width(52.dp)
                         .shabekiBufferingAura(
                             isBuffering = track != null && isBuffering,
-                            color = colors.heroBtnBg,
-                            cornerRadius = 10.dp
-                        )
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.heroBtnBg)
-                        .clickable(role = Role.Button, onClick = onPrimaryAction)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ShabekiPlayPauseIcon(
-                        isPlaying = track != null && isPlaying,
-                        isBuffering = track != null && isBuffering,
-                        tint = colors.heroBtnFg,
-                        size = 16.dp,
-                        labelPrefix = "loungeHeroPlayMorph"
-                    )
-                    Text(
-                        text = ctaText,
-                        style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.heroBtnFg
-                    )
-                }
-            }
-
-            // Right-side stylized vinyl sleeve with Lagoon center ring (cannot collide with title)
-            Box(
-                modifier = Modifier
-                    .size(104.dp)
-                    .clip(CircleShape)
-                    .background(colors.vinylBody.copy(alpha = 0.92f))
-                    .border(1.dp, colors.heroInk.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, colors.heroInk.copy(alpha = 0.1f), CircleShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(colors.lagoonBright)
-                        .border(2.dp, colors.lagoonBright, CircleShape),
-                    contentAlignment = Alignment.Center
+                            color = colors.onObi,
+                            cornerRadius = 4.dp
+                        ),
+                    minFaceHeight = 46.dp,
+                    contentPadding = PaddingValues(0.dp),
+                    onClickLabel = keyLabel
                 ) {
                     if (track != null) {
-                        TrackCoverImage(
-                            track = track,
-                            resolveCoverResId = resolveCoverResId,
-                            contentDescription = track.album,
-                            targetSizePx = 240
+                        ShabekiPlayPauseIcon(
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            tint = LocalContentColor.current,
+                            size = 20.dp,
+                            labelPrefix = "loungeHeroPlayMorph"
                         )
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(colors.heroInk)
+                        Icon(
+                            imageVector = ShabekiIcons.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
         }
+        ShelfLedge()
     }
 }
 
+/** A plain paper sleeve with the record showing through its centre hole, for when nothing is queued. */
 @Composable
-private fun HeroTimecodeLabel(
-    positionMsFlow: StateFlow<Long>,
-    durationMs: Long,
-    isLiveStream: Boolean
-) {
+private fun EmptySleeve(modifier: Modifier = Modifier) {
     val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    val pos by positionMsFlow.collectAsStateWithLifecycle()
-    Text(
-        text = if (isLiveStream) "Live" else "${formatTimecode(pos)} / ${formatTimecode(durationMs)}",
-        style = typo.monoMicro,
-        color = colors.lagoonBright,
-        maxLines = 1
-    )
+    Canvas(modifier = modifier) {
+        val radius = size.minDimension * 0.27f
+        val center = Offset(size.width / 2f, size.height * 0.32f)
+        val hairline = 1.dp.toPx()
+        drawCircle(colors.vinylBody, radius = radius, center = center)
+        for (ring in 1..4) {
+            drawCircle(
+                color = colors.onSurface.copy(alpha = 0.07f),
+                radius = radius * (0.5f + ring * 0.11f),
+                center = center,
+                style = Stroke(width = hairline)
+            )
+        }
+        drawCircle(colors.brass, radius = radius * 0.32f, center = center)
+        drawCircle(colors.vinylBody, radius = radius * 0.04f, center = center)
+        drawCircle(
+            color = colors.onSurface.copy(alpha = 0.12f),
+            radius = radius + hairline * 3f,
+            center = center,
+            style = Stroke(width = hairline)
+        )
+    }
 }
 
 @Composable
@@ -885,7 +893,7 @@ private fun LoungeShelfHeader(
                     color = colors.primary
                 )
                 Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
+                    imageVector = ShabekiIcons.ChevronRight,
                     contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(16.dp)

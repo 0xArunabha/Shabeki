@@ -34,15 +34,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Forward30
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,6 +66,7 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.VoiceClarityConfig
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
 import com.shabeki.player.ui.components.ShabekiHardwareChip
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.ShabekiOfflineActionButton
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
@@ -214,7 +206,7 @@ fun AudiobookDeckSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = ShabekiIcons.KeyboardArrowDown,
                         contentDescription = "Collapse audiobook deck",
                         tint = colors.onSurface,
                         modifier = Modifier.size(24.dp)
@@ -381,7 +373,7 @@ fun AudiobookDeckSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
+                            imageVector = ShabekiIcons.SkipPrevious,
                             contentDescription = "Previous chapter",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(26.dp)
@@ -402,7 +394,7 @@ fun AudiobookDeckSheet(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Replay,
+                            imageVector = ShabekiIcons.Replay,
                             contentDescription = "Rewind 15 seconds",
                             tint = colors.onSurface,
                             modifier = Modifier.size(20.dp)
@@ -452,7 +444,7 @@ fun AudiobookDeckSheet(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Forward30,
+                            imageVector = ShabekiIcons.Forward30,
                             contentDescription = "Forward 30 seconds",
                             tint = colors.onSurface,
                             modifier = Modifier.size(20.dp)
@@ -469,7 +461,7 @@ fun AudiobookDeckSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SkipNext,
+                            imageVector = ShabekiIcons.SkipNext,
                             contentDescription = "Next chapter",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(26.dp)
@@ -651,7 +643,7 @@ fun AudiobookDeckSheet(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    imageVector = ShabekiIcons.DeleteOutline,
                                     contentDescription = "Remove bookmark",
                                     tint = colors.outline,
                                     modifier = Modifier
@@ -759,7 +751,7 @@ private fun AudiobookHeaderBookmarkButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (matchingBookmark != null) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+            imageVector = if (matchingBookmark != null) ShabekiIcons.BookmarkAdded else ShabekiIcons.BookmarkAdd,
             contentDescription = "Bookmark timestamp",
             tint = if (matchingBookmark != null) colors.primary else colors.onSurfaceVariant,
             modifier = Modifier.size(19.dp)

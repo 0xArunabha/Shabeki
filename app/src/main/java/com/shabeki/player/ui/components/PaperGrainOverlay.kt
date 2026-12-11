@@ -3,6 +3,7 @@ package com.shabeki.player.ui.components
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import androidx.compose.ui.graphics.drawscope.DrawScope
 
 private val paperGrainTileCache = ConcurrentHashMap<Pair<Boolean, Int>, ImageBitmap>()
 private val leatherGrainTileCache = ConcurrentHashMap<Int, ImageBitmap>()
@@ -73,6 +75,40 @@ fun Modifier.paperGrainBackground(
         )
         onDrawBehind {
             drawRect(brush = brush)
+        }
+    }
+}
+
+/**
+ * The room's own surface: its paper (day) or walnut (night) with the grain pressed into it.
+ * Use it where a screen or the shell would otherwise paint plain [ShabekiColors.surface].
+ */
+fun Modifier.roomSurface(): Modifier = composed {
+    background(LocalShabekiColors.current.surface).paperGrainBackground()
+}
+
+/**
+ * [roomSurface] painted only down to [visibleBottomPx] (in this element's pixels, given its height),
+ * for a surface that something opaque covers from below: what is under the cover is never seen.
+ */
+fun Modifier.roomSurface(visibleBottomPx: DrawScope.(heightPx: Float) -> Float): Modifier = composed {
+    val colors = LocalShabekiColors.current
+    val tileBitmap = rememberPaperGrainTile(isDark = colors.isDark, alpha = 0.055f)
+    drawWithCache {
+        val grain = ShaderBrush(
+            ImageShader(
+                image = tileBitmap,
+                tileModeX = TileMode.Repeated,
+                tileModeY = TileMode.Repeated
+            )
+        )
+        onDrawBehind {
+            val bottom = visibleBottomPx(size.height).coerceIn(0f, size.height)
+            if (bottom > 0f) {
+                val area = Size(size.width, bottom)
+                drawRect(colors.surface, size = area)
+                drawRect(grain, size = area)
+            }
         }
     }
 }
@@ -261,7 +297,7 @@ private fun buildPaperGrainTile(isDark: Boolean, alpha: Float): ImageBitmap {
 
         val darkPaint = Paint().apply {
             isAntiAlias = false
-            color = Color(if (isDark) 0xFF040706 else 0xFF332D22).copy(alpha = darkAlpha).toArgb()
+            color = Color(if (isDark) 0xFF080604 else 0xFF332D22).copy(alpha = darkAlpha).toArgb()
         }
         val lightPaint = Paint().apply {
             isAntiAlias = false

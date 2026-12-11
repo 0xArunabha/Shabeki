@@ -8,12 +8,14 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,16 +24,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,16 +49,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.shabeki.player.data.model.TopChartPlaylist
+import com.shabeki.player.ui.components.findCratePlaylist
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,8 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -103,7 +91,6 @@ import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.CrateFilter
 import com.shabeki.player.data.model.CrateViewMode
 import com.shabeki.player.data.model.ShabekiPlaylist
-import com.shabeki.player.data.model.DostoyCatalogFilter
 import com.shabeki.player.data.model.DostoyDestination
 import com.shabeki.player.data.model.LyricsMotionStyle
 import com.shabeki.player.data.model.MainDestination
@@ -111,11 +98,11 @@ import com.shabeki.player.data.model.PlatterDeckMode
 import com.shabeki.player.data.model.ReaderSurfaceTheme
 import com.shabeki.player.data.model.ReadingPosition
 import com.shabeki.player.data.model.ShabekiRoom
-import com.shabeki.player.data.model.SearchCatalogSource
-import com.shabeki.player.data.model.SearchScope
 import com.shabeki.player.data.model.SettingsSection
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.AppUpdateOverlay
 import com.shabeki.player.ui.components.HotSeeAllSheet
 import com.shabeki.player.ui.components.ShabekiBottomBar
@@ -132,6 +119,7 @@ import com.shabeki.player.ui.components.rememberNowPlayingSheetState
 import com.shabeki.player.ui.components.PlaylistImportSheet
 import com.shabeki.player.ui.components.ShabekiMasthead
 import com.shabeki.player.ui.components.TasteEditorModalSheet
+import com.shabeki.player.ui.components.SleeveFlightHost
 import com.shabeki.player.ui.components.Top50PlaylistSheet
 import com.shabeki.player.ui.components.VintagePlaylistCover
 import com.shabeki.player.ui.components.rememberTopChromeCollapseState
@@ -160,6 +148,16 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.shabeki.player.ui.components.LedgerTextField
+import com.shabeki.player.ui.components.PaperDialog
+import com.shabeki.player.ui.components.PrintedButton
+import com.shabeki.player.ui.components.NowPlayingObiOverlay
+import androidx.compose.ui.graphics.CompositingStrategy
+import com.shabeki.player.ui.components.KeptScreens
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import com.shabeki.player.ui.components.overlayRiseMotion
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -484,9 +482,10 @@ fun ShabekiApp(
         val colors = LocalShabekiColors.current
         val view = LocalView.current
         val effectiveDarkChrome = when {
-            uiState.isPlatterExpanded && uiState.isLyricsStageOpen && uiState.lyricsFocusMode -> true
-            uiState.isPlatterExpanded && uiState.deckMode == PlatterDeckMode.LYRICS && !uiState.isLyricsStageOpen -> true
-            uiState.isPlatterExpanded -> colors.isDark
+            // The lyric stage plays with the lights down, so it takes light-on-dark chrome at any hour; the
+            // cover deck and the lyrics page follow the room.
+            uiState.isPlatterExpanded ->
+                colors.isDark || (uiState.deckMode == PlatterDeckMode.LYRICS && !uiState.isLyricsStageOpen)
             uiState.isAudiobookDeckExpanded -> colors.isDark
             uiState.activeReadingBook != null -> readerTheme == ReaderSurfaceTheme.NIGHT_INK
             else -> colors.isDark
@@ -578,6 +577,9 @@ fun ShabekiApp(
             uiState.isAudiobookDeckExpanded ||
             uiState.selectedBookForDetail != null ||
             uiState.showWelcomeOnboarding
+        // A playlist sheet stands in this window, over the room: the room is kept as one picture under it, its loops
+        // stop, and a screen reader is not sent into it.
+        val playlistSheetOpen = uiState.selectedTopChartPlaylistId != null
         val nowPlayingSheet = rememberNowPlayingSheetState(
             expanded = uiState.isPlatterExpanded,
             heroSuppressed = hasOtherFullScreenOverlay,
@@ -585,11 +587,23 @@ fun ShabekiApp(
             onClose = viewModel::closePlatter
         )
 
+        // When the screen was last touched, so building ahead (Now Playing) waits for a quiet moment.
+        val lastTouchMs = remember { longArrayOf(SystemClock.uptimeMillis()) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.surface)
+                // Not painted under the opaque Now Playing sheet: nothing there is ever seen.
+                .roomSurface(visibleBottomPx = { height -> nowPlayingSheet.roomVisibleBottomPx(height, this) })
                 .nowPlayingSheetContainer(nowPlayingSheet)
+                .pointerInput(Unit) {
+                    // Only watches for touches; consumes nothing.
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            lastTouchMs[0] = SystemClock.uptimeMillis()
+                        }
+                    }
+                }
         ) {
             val hasFullScreenOverlay = hasOtherFullScreenOverlay || uiState.isPlatterExpanded
             val shellScale by animateFloatAsState(
@@ -600,6 +614,12 @@ fun ShabekiApp(
                 ),
                 label = "shellOverlayDepthScale"
             )
+            // Settings and the book reader are opaque: once one has fully arrived, the room under it
+            // is not drawn at all (see the shell's layer below).
+            val settingsVisibility = remember { MutableTransitionState(uiState.isSettingsOpen) }
+            settingsVisibility.targetState = uiState.isSettingsOpen
+            val readerVisibility = remember { MutableTransitionState(uiState.activeReadingBook != null) }
+            readerVisibility.targetState = uiState.activeReadingBook != null
             val shellAlpha by animateFloatAsState(
                 targetValue = if (hasOtherFullScreenOverlay) 0.78f else 1f,
                 animationSpec = tween(220),
@@ -611,6 +631,30 @@ fun ShabekiApp(
             val isViewingMusicLibrary = uiState.activeRoom == ShabekiRoom.MUSIC &&
                 !isOnSearch &&
                 uiState.currentTab == MainDestination.CRATE
+            // Which screen the room shows, and whether the latest move went right (to a later tab, or
+            // into the reading room) or left.
+            val shellScreen = when {
+                isOnSearch -> ShellScreen.SEARCH
+                uiState.activeRoom == ShabekiRoom.DOSTOY ->
+                    if (uiState.dostoyTab == DostoyDestination.SHELF) ShellScreen.SHELF else ShellScreen.DESK
+                uiState.currentTab == MainDestination.CRATE -> ShellScreen.LIBRARY
+                else -> ShellScreen.HOME
+            }
+            val shellOrder = (if (uiState.activeRoom == ShabekiRoom.DOSTOY) 10 else 0) + when (shellScreen) {
+                ShellScreen.HOME -> 0
+                ShellScreen.SEARCH -> 1
+                ShellScreen.LIBRARY -> 2
+                ShellScreen.DESK -> 0
+                ShellScreen.SHELF -> 2
+            }
+            var shellForward by remember { mutableStateOf(true) }
+            val lastShellOrder = remember { intArrayOf(shellOrder) }
+            SideEffect {
+                if (shellOrder != lastShellOrder[0]) {
+                    shellForward = shellOrder > lastShellOrder[0]
+                    lastShellOrder[0] = shellOrder
+                }
+            }
             LaunchedEffect(isViewingMusicLibrary) {
                 if (!isViewingMusicLibrary) {
                     topChromeCollapseState.expandSmoothly()
@@ -625,9 +669,25 @@ fun ShabekiApp(
                         val scale = minOf(shellScale, nowPlayingSheet.shellScale())
                         scaleX = scale
                         scaleY = scale
-                        // Under a fully open sheet the room is out of sight, so it is not drawn at
-                        // all. Its dimming while the sheet rises is the scrim after this column.
-                        alpha = if (nowPlayingSheet.coversRoom) 0f else shellAlpha
+                        // While Now Playing is up or on its way, the room is kept as one finished
+                        // picture: each frame of the slide then only moves, clips and fades that
+                        // picture, instead of repainting every card, lamp and the grain behind the
+                        // sheet. Under a fully open sheet it is not drawn at all, but stays ready for
+                        // the way back down. The room dims as the sheet rises by the picture's own
+                        // transparency over the room colour beneath it, which costs nothing extra.
+                        // The same holds while Settings, the book reader or another full-screen overlay
+                        // is over the room: it is one cached picture, shrunk back and dimmed, and once
+                        // an opaque overlay has fully arrived it is not drawn at all.
+                        val overlayCovers = (settingsVisibility.isIdle && settingsVisibility.currentState) ||
+                            (readerVisibility.isIdle && readerVisibility.currentState)
+                        val layered = nowPlayingSheet.roomLayered || shellAlpha < 1f || shellScale < 1f || playlistSheetOpen
+                        compositingStrategy =
+                            if (layered) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                        alpha = when {
+                            nowPlayingSheet.coversRoom || overlayCovers -> 0f
+                            layered -> shellAlpha * (1f - nowPlayingSheet.roomDimAlpha())
+                            else -> shellAlpha
+                        }
                         // The room rounds off its corners as Now Playing slides over it, and is only
                         // drawn down to where the opaque sheet starts: below that is hidden anyway.
                         val corner = nowPlayingSheet.shellCornerRadius().toPx()
@@ -638,7 +698,7 @@ fun ShabekiApp(
                         }
                     }
                     .nowPlayingShell(nowPlayingSheet)
-                    .then(if (hasFullScreenOverlay) Modifier.clearAndSetSemantics {} else Modifier)
+                    .then(if (hasFullScreenOverlay || playlistSheetOpen) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
                 ShabekiMasthead(
                     activeRoom = uiState.activeRoom,
@@ -659,7 +719,26 @@ fun ShabekiApp(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    if (isOnSearch) {
+                    // Read out here so Home's radio callback does not change with every UI update,
+                    // which would rebuild Home even while it is out of sight.
+                    val homeRadioStations = uiState.radioStations
+                    // Once Now Playing covers the room, what loops on the screen beneath it (the crate's
+                    // page turns and tilt light, say) stops until the sheet comes down, instead of drawing
+                    // frames nobody sees under the sheet.
+                    val nowPlayingCoversRoom by remember { derivedStateOf { nowPlayingSheet.coversRoom } }
+                    // Every screen stays built after its first visit (Library and Search are built
+                    // ahead of time while the app sits idle), so moving between them never rebuilds a
+                    // screen mid-move and each keeps its place. Search is shared by both rooms.
+                    KeptScreens(
+                        current = shellScreen,
+                        forward = { shellForward },
+                        modifier = Modifier.fillMaxSize(),
+                        prewarm = listOf(ShellScreen.LIBRARY, ShellScreen.SEARCH),
+                        prewarmAllowed = { !hasFullScreenOverlay && !playlistSheetOpen },
+                        covered = playlistSheetOpen || nowPlayingCoversRoom
+                    ) { screen ->
+                    when (screen) {
+                    ShellScreen.SEARCH -> {
                         val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
                         UnifiedSearchScreen(
                             activeSearchScope = uiState.activeSearchScope,
@@ -784,23 +863,12 @@ fun ShabekiApp(
                             onStartRadio = { t -> viewModel.startRadio(t) },
                             onNotRecommended = viewModel::markNotRecommended
                         )
-                    } else {
-                        AnimatedContent(
-                            targetState = uiState.activeRoom,
-                            transitionSpec = {
-                                val toDostoy = targetState == ShabekiRoom.DOSTOY
-                                val enter = slideInHorizontally(tween(260)) { if (toDostoy) it / 8 else -it / 8 } +
-                                    scaleIn(initialScale = 0.97f, animationSpec = tween(260)) +
-                                    fadeIn(tween(240))
-                                val exit = slideOutHorizontally(tween(200)) { if (toDostoy) -it / 10 else it / 10 } +
-                                    fadeOut(tween(180))
-                                enter togetherWith exit
-                            },
-                            label = "shabekiRoomTransition"
-                        ) { room ->
-                            if (room == ShabekiRoom.DOSTOY) {
+                    }
+                    ShellScreen.DESK, ShellScreen.SHELF -> {
+                                // Each of the reading room's screens is kept on its own, so the move
+                                // between them is the same as everywhere else.
                                 DostoyRoomShell(
-                                    destination = uiState.dostoyTab,
+                                    destination = if (screen == ShellScreen.SHELF) DostoyDestination.SHELF else DostoyDestination.DESK,
                                     modernBooks = uiState.modernEssentialBooks,
                                     featuredAudiobooks = uiState.featuredAudiobooks,
                                     featuredEbooks = uiState.featuredEbooks,
@@ -853,22 +921,8 @@ fun ShabekiApp(
                                     onPlayHotTrack = { t, q -> viewModel.playHotTrack(t, q, openPlatterAfter = false) },
                                     onOpenHotSeeAll = viewModel::openHotSeeAll
                                 )
-                            } else {
-                                AnimatedContent(
-                                    targetState = uiState.currentTab,
-                                    transitionSpec = {
-                                        val forward = targetState.ordinal > initialState.ordinal
-                                        val enter = slideInHorizontally(tween(240)) { if (forward) it / 10 else -it / 10 } +
-                                            scaleIn(initialScale = 0.98f, animationSpec = tween(240)) +
-                                            fadeIn(tween(220))
-                                        val exit = slideOutHorizontally(tween(180)) { if (forward) -it / 12 else it / 12 } +
-                                            fadeOut(tween(160))
-                                        enter togetherWith exit
-                                    },
-                                    label = "musicTabTransition"
-                                ) { activeTab ->
-                                    when (activeTab) {
-                            MainDestination.LOUNGE -> LoungeScreen(
+                    }
+                    ShellScreen.HOME -> LoungeScreen(
                                 playback = playback,
                                 positionMsFlow = viewModel.playbackPositionMs,
                                 crates = uiState.crates,
@@ -895,7 +949,7 @@ fun ShabekiApp(
                                     viewModel.playAndSaveHiResTrack(track, list, openPlatterAfter = false)
                                 },
                                 onPlayRadioStation = { station ->
-                                    viewModel.playTrack(station, uiState.radioStations, openPlatterAfter = false)
+                                    viewModel.playTrack(station, homeRadioStations, openPlatterAfter = false)
                                 },
                                 onPlayCrate = { crate ->
                                     viewModel.playCrate(crate, 0, openPlatterAfter = true)
@@ -910,9 +964,7 @@ fun ShabekiApp(
                                 onOpenTopChartPlaylist = viewModel::openTopChartPlaylist
                             )
 
-                            MainDestination.SEARCH -> Box(Modifier.fillMaxSize())
-
-                            MainDestination.CRATE -> CrateScreen(
+                    ShellScreen.LIBRARY -> CrateScreen(
                             crates = uiState.crates,
                             allTracks = uiState.allTracks,
                             localTrackCount = uiState.localTrackCount,
@@ -982,10 +1034,7 @@ fun ShabekiApp(
                             onConsumeRequestedPlaylistId = { requestedPlaylistId = null },
                             collapseState = topChromeCollapseState
                         )
-                                    }
-                                }
-                            }
-                        }
+                    }
                     }
                 }
 
@@ -1039,21 +1088,6 @@ fun ShabekiApp(
                     )
                 }
             }
-
-            // The room dims as Now Playing rises over it. Painting the room's own colour over it
-            // at the same strength looks the same as fading it, without an offscreen copy, and it
-            // only needs to cover the strip the sheet hasn't reached yet.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        val dim = nowPlayingSheet.roomDimAlpha()
-                        if (dim > 0.001f) {
-                            val bottom = nowPlayingSheet.roomVisibleBottomPx(size.height, this)
-                            drawRect(colors.surface, size = Size(size.width, bottom), alpha = dim)
-                        }
-                    }
-            )
 
             uiState.selectedBookForDetail?.let { detailBook ->
                 BookDetailPage(
@@ -1114,10 +1148,11 @@ fun ShabekiApp(
 
             // Full-screen Editorial E-Book Reader (Shabeki music stays playing undisturbed!)
             AnimatedVisibility(
-                visible = uiState.activeReadingBook != null,
-                enter = slideInVertically { it / 3 } + fadeIn(),
-                exit = slideOutVertically { it / 3 } + fadeOut()
+                visibleState = readerVisibility,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
             ) {
+                Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
                 val readingBook = uiState.activeReadingBook
                 if (readingBook != null) {
                     val ambientTrack = playback.currentTrack?.takeIf { it.sourceType != SourceType.AUDIOBOOK }
@@ -1193,14 +1228,16 @@ fun ShabekiApp(
                         onCloseReader = viewModel::closeEbookReader
                     )
                 }
+                }
             }
 
             // Unified Settings Overlay (Backup, Acoustics, Reader Defaults, Downloads, Logbook, About)
             AnimatedVisibility(
-                visible = uiState.isSettingsOpen,
-                enter = slideInVertically { it / 3 } + fadeIn(),
-                exit = slideOutVertically { it / 3 } + fadeOut()
+                visibleState = settingsVisibility,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
             ) {
+                Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
                 SettingsScreen(
                     section = uiState.settingsSection,
                     acoustics = acoustics,
@@ -1326,6 +1363,7 @@ fun ShabekiApp(
                     onSetEightD = viewModel::setEightD,
                     onSetSurround3D = viewModel::setSurround3D,
                     onSetLoudnessBoostDb = viewModel::setLoudnessBoostDb,
+                    onCompareOriginal = viewModel::setCompareOriginal,
                     liveLyricsPillEnabled = uiState.liveLyricsPillEnabled,
                     floatingLyricsEnabled = uiState.floatingLyricsEnabled,
                     hasOverlayPermission = hasOverlayPermission,
@@ -1333,20 +1371,51 @@ fun ShabekiApp(
                     onToggleLiveLyricsPill = handleToggleLiveLyricsPill,
                     onToggleFloatingLyrics = handleToggleFloatingLyrics
                 )
+                }
             }
 
             // Now Playing sheet. It rises out of the mini player and follows the finger both
-            // ways; it is only composed (and only collects position ticks) while visible.
+            // ways. Once built it stays built between opens, parked out of sight (its per-frame
+            // animations wait meanwhile, the lyric stage's playhead included), so opens don't spend
+            // their first frames building the whole screen.
             val reduceMotion = rememberReduceMotion()
             val isPlatterExpanded = uiState.isPlatterExpanded
             val isNowPlayingVisible by remember(isPlatterExpanded) {
                 derivedStateOf { isPlatterExpanded || nowPlayingSheet.progress > 0f }
             }
-            if (isNowPlayingVisible) NowPlayingSheetHost(
+            var nowPlayingBuilt by remember { mutableStateOf(false) }
+            // It is built ahead of the first open too: once a record is loaded and the screen has been
+            // left alone for a moment, the deck is built parked, so even the first open slides up a
+            // finished screen instead of building it under the finger (a few hundred ms right after an
+            // install, while nothing is compiled yet).
+            val hasTrack = playback.currentTrack != null
+            LaunchedEffect(hasTrack) {
+                if (!hasTrack) return@LaunchedEffect
+                while (!nowPlayingBuilt) {
+                    delay(400)
+                    val idleMs = SystemClock.uptimeMillis() - lastTouchMs[0]
+                    if (idleMs > 1_200L && nowPlayingSheet.progress == 0f && !nowPlayingSheet.isDragging) {
+                        nowPlayingBuilt = true
+                    }
+                }
+            }
+            // The player connects once Now Playing has risen, not in the tap that opens it: on a cold
+            // start the connection builds the playback service on the main thread, which used to hold
+            // up the first rising frame by about 55 ms.
+            val nowPlayingRisen by remember { derivedStateOf { nowPlayingSheet.coversRoom } }
+            LaunchedEffect(nowPlayingRisen) {
+                if (nowPlayingRisen) viewModel.connectPlayer()
+            }
+            val keepNowPlayingBuilt = nowPlayingBuilt && hasTrack
+            // With the deck kept, opening it is not read here, so an open doesn't recompose this screen.
+            if (keepNowPlayingBuilt || isNowPlayingVisible) NowPlayingSheetHost(
                 state = nowPlayingSheet,
-                nestedScrollEnabled = uiState.deckMode != PlatterDeckMode.LYRICS
+                nestedScrollEnabled = uiState.deckMode != PlatterDeckMode.LYRICS,
+                parked = { !isNowPlayingVisible }
             ) {
+                SideEffect { nowPlayingBuilt = true }
                 val activeTrack = playback.currentTrack
+                SideEffect { nowPlayingSheet.noteDeckTrack(activeTrack?.id) }
                 val activeCacheKey = activeTrack?.offlineCacheKey
                 PlatterScreen(
                     playback = playback,
@@ -1379,12 +1448,7 @@ fun ShabekiApp(
                     sleepRemainingSec = sleepRemainingSec,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onSetPlaybackSpeed = { sp -> viewModel.setSpeedAndPitch(sp, acoustics.pitchMultiplier) },
-                    onOpenLyrics = {
-                        if (uiState.deckMode == PlatterDeckMode.LYRICS && uiState.lyricsFocusMode) {
-                            viewModel.setLyricsFocusMode(false)
-                        }
-                        viewModel.openLyricsStage()
-                    },
+                    onOpenLyrics = viewModel::openLyricsStage,
                     onOpenQueue = { viewModel.setLinerNotesVisible(true, initialTab = 2) },
                     onToggleFavorite = { activeTrack?.id?.let(viewModel::toggleFavorite) },
                     onAddToPlaylist = { activeTrack?.let(viewModel::requestAddToPlaylist) },
@@ -1398,6 +1462,7 @@ fun ShabekiApp(
                     albumBackdropPalette = uiState.albumBackdropPalette,
                     lyricsSynced = uiState.lyricsSynced,
                     isLoadingLyrics = uiState.isLoadingLyrics,
+                    lyricsSourceLabel = uiState.lyricsSourceLabel,
                     romanizationEnabled = uiState.lyricsRomanizationEnabled,
                     smoothMotion = !reduceMotion && uiState.lyricsMotionStyle == LyricsMotionStyle.SMOOTH,
                     onToggleRomanization = viewModel::setLyricsRomanizationEnabled,
@@ -1406,6 +1471,9 @@ fun ShabekiApp(
                     onToggleSurround3D = viewModel::toggleSurround3D
                 )
             }
+
+            // The mini player's obi band, rising to become the deck's obi under the flying cover.
+            NowPlayingObiOverlay(state = nowPlayingSheet)
 
             // The cover that flies between the mini player and the Now Playing deck.
             NowPlayingHeroOverlay(
@@ -1457,11 +1525,12 @@ fun ShabekiApp(
                     onToggleFloatingLyrics = handleToggleFloatingLyrics,
                     autoSyncStatus = uiState.autoSyncStatus,
                     onAutoSync = viewModel::autoSyncActiveLyrics,
-                    isFocusMode = uiState.lyricsFocusMode,
+                    // The old focus poster is retired: the lyric card in Now Playing is the focus view now,
+                    // so the page always opens as its scrolling stage and offers no poster layout.
+                    isFocusMode = false,
                     romanizationEnabled = uiState.lyricsRomanizationEnabled,
                     albumBackdropPalette = uiState.albumBackdropPalette,
                     isFavorite = activeTrack != null && activeTrack.id in uiState.favoriteIds,
-                    onToggleFocusMode = viewModel::setLyricsFocusMode,
                     onToggleRomanization = viewModel::setLyricsRomanizationEnabled,
                     onToggleFavorite = activeTrack?.id?.let { id -> { viewModel.toggleFavorite(id) } },
                     onClose = viewModel::closeLyricsStage
@@ -1705,7 +1774,19 @@ fun ShabekiApp(
             }
 
             uiState.selectedTopChartPlaylistId?.let { playlistId ->
-                val selectedPlaylist = uiState.hotCatalog.topChartsPlaylists.firstOrNull { it.id == playlistId }
+                val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+                val madeForCrate = remember(playlistId) { mutableStateOf<TopChartPlaylist?>(null) }
+                val found = remember(playlistId, uiState.hotCatalog, uiState.tastePreferences, hour) {
+                    uiState.hotCatalog.topChartsPlaylists.firstOrNull { it.id == playlistId }
+                        ?: uiState.hotCatalog.findCratePlaylist(
+                            id = playlistId,
+                            tastes = uiState.tastePreferences,
+                            hour = hour
+                        )
+                }
+                // A crate playlist is built from shelves that can refresh while its sheet is open: keep the last one found.
+                if (found != null) madeForCrate.value = found
+                val selectedPlaylist = found ?: madeForCrate.value?.takeIf { it.id == playlistId }
                 if (selectedPlaylist != null) {
                     Top50PlaylistSheet(
                         playlist = selectedPlaylist,
@@ -1726,6 +1807,8 @@ fun ShabekiApp(
                         onStartRadio = { t -> viewModel.startRadio(t, openPlatterAfter = false) },
                         onNotRecommended = viewModel::markNotRecommended
                     )
+                    // A sleeve opened from the Home crate flies into the sheet's cover (drawn above the sheet).
+                    SleeveFlightHost(playlistId)
                 }
             }
 
@@ -1841,7 +1924,7 @@ fun ShabekiApp(
                     }
                     Spacer(Modifier.width(8.dp))
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ShabekiIcons.Close,
                         contentDescription = "Dismiss",
                         tint = colors.surfaceContainerLowest,
                         modifier = Modifier.size(14.dp)
@@ -1870,9 +1953,8 @@ private fun PlaylistPickerDialog(
     val typo = LocalShabekiTypography.current
     var newName by remember { mutableStateOf("") }
 
-    AlertDialog(
+    PaperDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLowest,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Add to playlist", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
@@ -1892,7 +1974,7 @@ private fun PlaylistPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedTextField(
+                    LedgerTextField(
                         value = newName,
                         onValueChange = { newName = it },
                         label = { Text("New playlist name") },
@@ -1908,7 +1990,7 @@ private fun PlaylistPickerDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = ShabekiIcons.Add,
                             contentDescription = "Create and add",
                             tint = if (newName.isNotBlank()) colors.onPrimary else colors.outline,
                             modifier = Modifier.size(20.dp)
@@ -1957,7 +2039,7 @@ private fun PlaylistPickerDialog(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Check,
+                                                imageVector = ShabekiIcons.Check,
                                                 contentDescription = null,
                                                 tint = colors.onPrimary,
                                                 modifier = Modifier.size(18.dp)
@@ -1987,9 +2069,12 @@ private fun PlaylistPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.onSurfaceVariant)
+            PrintedButton(onClick = onDismiss) {
+                Text("Close", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
             }
         }
     )
 }
+
+/** The screens the room's content area moves between (see [KeptScreens]). */
+private enum class ShellScreen { HOME, SEARCH, LIBRARY, DESK, SHELF }

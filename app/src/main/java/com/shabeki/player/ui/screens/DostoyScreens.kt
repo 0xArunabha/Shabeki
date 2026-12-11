@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +42,7 @@ import com.shabeki.player.data.model.HotCatalogState
 import com.shabeki.player.data.model.SearchScope
 import com.shabeki.player.data.model.TastePreferences
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.shabekiShimmer
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -121,6 +119,7 @@ fun DostoyRoomShell(
     onOpenHotSeeAll: (String) -> Unit = {}
 ) {
     val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
+    val deskIntroGate = remember { booleanArrayOf(true) }
     AnimatedContent(
         targetState = destination,
         transitionSpec = {
@@ -160,6 +159,7 @@ fun DostoyRoomShell(
                 onSelectBookTasteChip = onSelectBookTasteChip,
                 onEditInterests = onEditInterests,
                 onOpenHotSeeAll = onOpenHotSeeAll,
+                introGate = deskIntroGate,
                 modifier = modifier
             )
 
@@ -212,6 +212,7 @@ fun DostoyRoomShell(
                 onOpenBookDetail = onOpenBookDetail,
                 onToggleSaveBook = onToggleSaveBook,
                 onToggleOfflineBook = onToggleOfflineBook,
+                onResumeBook = onResumeBook,
                 modifier = modifier
             )
         }
@@ -231,14 +232,19 @@ internal fun DostoyShelfHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp),
+            .height(44.dp)
+            .padding(start = 20.dp, end = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = stylizeScriptText(title, useSerif = true),
-            style = typo.trackHeadline.copy(fontFamily = NewsreaderFamily, fontSize = 21.sp, lineHeight = 26.sp)
-                .forScript(title, useSerif = true),
+            style = typo.trackHeadline.copy(
+                fontFamily = NewsreaderFamily,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                fontSize = 20.sp,
+                lineHeight = 24.sp
+            ).forScript(title, useSerif = true),
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -246,26 +252,19 @@ internal fun DostoyShelfHeader(
                 .weight(1f)
                 .padding(end = 8.dp)
         )
-        Row(
+        Text(
+            text = actionLabel,
+            style = typo.body.copy(
+                fontSize = 13.sp,
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+            ),
+            color = colors.primary,
+            maxLines = 1,
             modifier = Modifier
-                .shabekiTactilePress(pressedScale = 0.94f)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onActionClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = actionLabel,
-                style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                color = colors.primary
-            )
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(16.dp)
-            )
-        }
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onActionClick)
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+        )
     }
 }
 

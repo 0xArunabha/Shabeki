@@ -18,26 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,16 +62,28 @@ import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.ShabekiHeaderIconButton
 import com.shabeki.player.ui.components.TopChromeCollapseState
 import com.shabeki.player.ui.components.rememberTopChromeCollapseState
-import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.ShabekiTheme
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlin.math.roundToInt
+import com.shabeki.player.ui.components.PaperMenu
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import com.shabeki.player.ui.components.DividerTab
+import com.shabeki.player.ui.components.LampDot
+import com.shabeki.player.ui.components.dividerTabsRule
+import androidx.compose.foundation.layout.PaddingValues
+import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.ShabekiKey
 
 internal const val FAVORITES_SYNC_KEY = "__favorites__"
 
@@ -373,7 +367,7 @@ fun CrateScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .roomSurface()
             .nestedScroll(collapseState.nestedScrollConnection)
     ) {
         val activePlaylistDrill = playlists.firstOrNull { it.id == selectedPlaylistDrill }
@@ -441,7 +435,7 @@ fun CrateScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ShabekiIcons.ArrowBack,
                                 contentDescription = "Back",
                                 tint = colors.primary,
                                 modifier = Modifier.size(15.dp)
@@ -499,9 +493,9 @@ fun CrateScreen(
                             ) {
                                 Icon(
                                     imageVector = if (isGrid) {
-                                        Icons.AutoMirrored.Rounded.FormatListBulleted
+                                        ShabekiIcons.FormatListBulleted
                                     } else {
-                                        Icons.Rounded.GridView
+                                        ShabekiIcons.GridView
                                     },
                                     contentDescription = if (isGrid) "List layout" else "Grid layout",
                                     tint = colors.onSurface,
@@ -520,10 +514,10 @@ fun CrateScreen(
                                 } else {
                                     crateSort.label
                                 }
+                                // A printed label with a caret, not a button: it opens the sort list.
                                 Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(colors.surfaceContainerHigh)
+                                        .clip(RoundedCornerShape(4.dp))
                                         .clickable(role = Role.Button, onClickLabel = "Sort options") {
                                             showSortMenu = true
                                         }
@@ -538,10 +532,9 @@ fun CrateScreen(
                                         softWrap = false
                                     )
                                 }
-                                DropdownMenu(
+                                PaperMenu(
                                     expanded = showSortMenu,
-                                    onDismissRequest = { showSortMenu = false },
-                                    containerColor = colors.surfaceContainerLow
+                                    onDismissRequest = { showSortMenu = false }
                                 ) {
                                     if (crateViewMode == CrateViewMode.PLAYLISTS) {
                                         PlaylistSortOrder.entries.forEach { sortOpt ->
@@ -554,7 +547,7 @@ fun CrateScreen(
                                                     )
                                                 },
                                                 trailingIcon = if (sortOpt == playlistSortOrder) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                                                    { Icon(ShabekiIcons.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
                                                 } else null,
                                                 onClick = {
                                                     playlistSortOrder = sortOpt
@@ -573,7 +566,7 @@ fun CrateScreen(
                                                     )
                                                 },
                                                 trailingIcon = if (sortOpt == crateSort) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
+                                                    { Icon(ShabekiIcons.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp)) }
                                                 } else null,
                                                 onClick = {
                                                     onSelectSort(sortOpt)
@@ -611,51 +604,48 @@ fun CrateScreen(
                         }
 
                         if (crateViewMode == CrateViewMode.PLAYLISTS && activePlaylistDrill == null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colors.primary)
-                                    .clickable { showCreatePlaylistDialog = true }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ShabekiKey(
+                                onClick = { showCreatePlaylistDialog = true },
+                                depth = 3.dp,
+                                cornerRadius = 3.dp,
+                                minFaceHeight = 32.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                onClickLabel = "New playlist"
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "New playlist",
-                                    tint = colors.onPrimary,
+                                    imageVector = ShabekiIcons.Add,
+                                    contentDescription = null,
                                     modifier = Modifier.size(14.dp)
                                 )
+                                Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = "New",
                                     style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                    color = colors.onPrimary,
                                     maxLines = 1
                                 )
                             }
                         } else if (visibleTracksForSummary.isNotEmpty() && crateViewMode != CrateViewMode.DECK) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colors.surfaceContainerHigh)
-                                    .clickable {
-                                        val shuffled = visibleTracksForSummary.shuffled()
-                                        onPlayTrack(shuffled.first(), shuffled)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ShabekiKey(
+                                onClick = {
+                                    val shuffled = visibleTracksForSummary.shuffled()
+                                    onPlayTrack(shuffled.first(), shuffled)
+                                },
+                                finish = KeyFinish.Cap,
+                                depth = 3.dp,
+                                cornerRadius = 3.dp,
+                                minFaceHeight = 32.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                onClickLabel = "Shuffle"
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = "Shuffle",
-                                    tint = colors.primary,
+                                    imageVector = ShabekiIcons.Shuffle,
+                                    contentDescription = null,
                                     modifier = Modifier.size(14.dp)
                                 )
+                                Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = "Shuffle",
                                     style = typo.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                    color = colors.primary,
                                     maxLines = 1
                                 )
                             }
@@ -774,36 +764,27 @@ fun CrateScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .shabekiTactilePress(pressedScale = 0.95f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.surfaceContainerHigh)
-                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                .clickable(role = Role.Button, onClickLabel = "Import playlist") {
-                                    onImportPlaylist()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ShabekiKey(
+                            onClick = onImportPlaylist,
+                            finish = KeyFinish.Cap,
+                            depth = 3.dp,
+                            cornerRadius = 3.dp,
+                            minFaceHeight = 32.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            onClickLabel = "Import playlist"
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.FileDownload,
+                                imageVector = ShabekiIcons.FileDownload,
                                 contentDescription = null,
-                                tint = colors.primary,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Text(
-                                text = "Import",
-                                style = typo.uiMicro,
-                                color = colors.primary,
-                                maxLines = 1
-                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(text = "Import", style = typo.uiMicro, maxLines = 1)
                         }
 
                         if (importBatchCount > 0 || importedPlaylistsCount > 0) {
                             ShabekiHeaderIconButton(
-                                icon = Icons.Rounded.Tune,
+                                icon = ShabekiIcons.Tune,
                                 contentDescription = "Manage imports",
                                 tint = colors.primary,
                                 onClick = onOpenManageImports
@@ -811,7 +792,7 @@ fun CrateScreen(
                         }
 
                         ShabekiHeaderIconButton(
-                            icon = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                            icon = if (showLibrarySearch) ShabekiIcons.Close else ShabekiIcons.Search,
                             contentDescription = if (showLibrarySearch) "Close library filter" else "Filter library",
                             tint = if (showLibrarySearch || librarySearchQuery.isNotBlank()) colors.primary else colors.onSurfaceVariant,
                             onClick = {
@@ -844,63 +825,40 @@ fun CrateScreen(
                             CrateViewMode.FOLDERS to "Folders"
                         )
                     }
+                    // Crate divider cards on a rule; the open section's card stands up in ink.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .dividerTabsRule(colors.outlineVariant)
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            .padding(horizontal = 16.dp)
+                            .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
                         viewTabs.forEach { (mode, label) ->
                             val isSelected = crateViewMode == mode ||
                                 (mode == CrateViewMode.ALBUMS && crateViewMode == CrateViewMode.DECK)
-                            Column(
-                                modifier = Modifier
-                                    .shabekiTactilePress(pressedScale = 0.96f)
-                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                    .clickable(role = Role.Tab, onClickLabel = label) {
-                                        if (mode == CrateViewMode.PLAYLISTS) {
-                                            onSelectViewMode(CrateViewMode.PLAYLISTS)
-                                            selectedPlaylistDrill = null
-                                        } else {
-                                            if (quickHub == LibraryQuickHub.IMPORTED) {
-                                                onSelectQuickHub(LibraryQuickHub.NONE)
-                                            }
-                                            if (crateFilter == CrateFilter.PLAYLISTS) {
-                                                onSelectFilter(CrateFilter.ALL)
-                                            }
-                                            onSelectViewMode(mode)
+                            DividerTab(
+                                label = AnnotatedString(label),
+                                selected = isSelected,
+                                onClick = {
+                                    if (mode == CrateViewMode.PLAYLISTS) {
+                                        onSelectViewMode(CrateViewMode.PLAYLISTS)
+                                        selectedPlaylistDrill = null
+                                    } else {
+                                        if (quickHub == LibraryQuickHub.IMPORTED) {
+                                            onSelectQuickHub(LibraryQuickHub.NONE)
                                         }
+                                        if (crateFilter == CrateFilter.PLAYLISTS) {
+                                            onSelectFilter(CrateFilter.ALL)
+                                        }
+                                        onSelectViewMode(mode)
                                     }
-                                    .padding(top = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = typo.bodyMedium.copy(
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (isSelected) colors.onSurface else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Spacer(Modifier.height(7.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(24.dp)
-                                        .height(2.5.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(if (isSelected) colors.primary else Color.Transparent)
-                                )
-                            }
+                                }
+                            )
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.8.dp,
-                        color = colors.outlineVariant.copy(alpha = 0.35f)
-                    )
                 }
 
                 // Tier 2B: Single Unified Context Filter Row (replaces scattered QuickHub + duplicate Source rows)
@@ -939,7 +897,7 @@ fun CrateScreen(
                                     label = "Imported ($importedPlaylistsCount)",
                                     selected = importedSelected,
                                     accent = false,
-                                    leadingIcon = Icons.Rounded.FileDownload,
+                                    leadingIcon = ShabekiIcons.FileDownload,
                                     onClick = {
                                         showOnlyCustomPlaylists = false
                                         onSelectQuickHub(
@@ -989,7 +947,7 @@ fun CrateScreen(
                                 label = "Favorites (${favoriteIds.size})",
                                 selected = isFavSelected,
                                 accent = false,
-                                leadingIcon = if (isFavSelected) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                leadingIcon = if (isFavSelected) ShabekiIcons.Favorite else ShabekiIcons.FavoriteBorder,
                                 onClick = {
                                     if (isFavSelected) {
                                         onSelectQuickHub(LibraryQuickHub.NONE)
@@ -1004,7 +962,7 @@ fun CrateScreen(
                                 label = "Offline (${offlineTrackIds.size})",
                                 selected = isOfflineSelected,
                                 accent = false,
-                                leadingIcon = Icons.Rounded.DownloadDone,
+                                leadingIcon = ShabekiIcons.DownloadDone,
                                 onClick = {
                                     if (isOfflineSelected) {
                                         onSelectQuickHub(LibraryQuickHub.NONE)
@@ -1054,7 +1012,7 @@ fun CrateScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                Icon(ShabekiIcons.LibraryMusic, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "Allow audio access for local files",
@@ -1106,7 +1064,7 @@ fun CrateScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = ShabekiIcons.Search,
                     contentDescription = null,
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(17.dp)
@@ -1135,7 +1093,7 @@ fun CrateScreen(
                 if (librarySearchQuery.isNotEmpty()) {
                     Spacer(Modifier.width(6.dp))
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ShabekiIcons.Close,
                         contentDescription = "Clear filter",
                         tint = colors.outline,
                         modifier = Modifier
@@ -1371,6 +1329,10 @@ fun CrateScreen(
     }
 }
 
+/**
+ * A filter printed on the crate's label strip: ink, no container. The chosen filter's lamp is lit.
+ * [accent] is kept for callers; the lamp is the only mark of selection now.
+ */
 @Composable
 internal fun LibraryChip(
     label: String,
@@ -1381,28 +1343,24 @@ internal fun LibraryChip(
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
-
-    val bg = when {
-        selected && accent -> colors.primary
-        selected -> colors.inverseSurface
-        else -> colors.surfaceContainer
-    }
-    val fg = when {
-        selected && accent -> colors.onPrimary
-        selected -> colors.surfaceContainerLowest
-        else -> colors.onSurfaceVariant
-    }
+    val fg = if (selected) colors.onSurface else colors.onSurfaceVariant
 
     Row(
         modifier = Modifier
-            .shabekiTactilePress(pressedScale = 0.94f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .heightIn(min = 36.dp)
+            .semantics { this.selected = selected }
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Tab,
+                onClickLabel = label,
+                onClick = onClick
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        LampDot(on = selected)
         if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
@@ -1414,7 +1372,7 @@ internal fun LibraryChip(
         Text(
             text = label,
             style = typo.uiMicro.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = fg,
             maxLines = 1,

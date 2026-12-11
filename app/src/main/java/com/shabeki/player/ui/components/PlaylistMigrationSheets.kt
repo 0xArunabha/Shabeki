@@ -24,27 +24,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -101,12 +84,11 @@ fun PlaylistImportSheet(
     var textListInput by remember { mutableStateOf("") }
     var copiedUnmatched by remember(state.notFoundLines) { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surface,
-        contentColor = colors.onSurface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        contentColor = colors.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -136,7 +118,7 @@ fun PlaylistImportSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ShabekiIcons.Close,
                         contentDescription = "Close",
                         tint = colors.onSurface,
                         modifier = Modifier.size(16.dp)
@@ -195,18 +177,18 @@ fun PlaylistImportSheet(
 
                     when (selectedTab) {
                         0 -> {
-                            OutlinedTextField(
+                            LedgerTextField(
                                 value = linkInput,
                                 onValueChange = { linkInput = it },
                                 label = { Text("Playlist or album URL") },
                                 singleLine = true,
                                 trailingIcon = {
-                                    TextButton(onClick = {
+                                    PrintedButton(onClick = {
                                         val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
                                         if (clip.isNotEmpty()) linkInput = clip
                                     }) {
                                         Icon(
-                                            imageVector = Icons.Rounded.ContentPaste,
+                                            imageVector = ShabekiIcons.ContentPaste,
                                             contentDescription = "Paste",
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -221,14 +203,9 @@ fun PlaylistImportSheet(
                                 style = typo.body.copy(fontSize = 12.sp),
                                 color = colors.onSurfaceVariant
                             )
-                            Button(
+                            ShabekiKey(
                                 onClick = { onReadLink(linkInput) },
                                 enabled = linkInput.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.primary,
-                                    contentColor = colors.onPrimary
-                                ),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
@@ -238,18 +215,13 @@ fun PlaylistImportSheet(
                         }
 
                         1 -> {
-                            Button(
+                            ShabekiKey(
                                 onClick = onPickFile,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.primary,
-                                    contentColor = colors.onPrimary
-                                ),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
                             ) {
-                                Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(ShabekiIcons.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Choose file", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                             }
@@ -278,7 +250,8 @@ fun PlaylistImportSheet(
                                     style = typo.body.copy(fontSize = 12.sp),
                                     color = colors.onSurfaceVariant
                                 )
-                                OutlinedButton(
+                                ShabekiKey(
+                                    finish = KeyFinish.Cap,
                                     onClick = {
                                         runCatching {
                                             context.startActivity(
@@ -286,25 +259,24 @@ fun PlaylistImportSheet(
                                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             )
                                         }
-                                    },
-                                    shape = RoundedCornerShape(8.dp)
+                                    }
                                 ) {
                                     Text("Open TuneMyMusic", style = typo.bodyMedium.copy(fontSize = 12.sp))
                                     Spacer(Modifier.width(5.dp))
-                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Icon(ShabekiIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                 }
                             }
                         }
 
                         else -> {
-                            OutlinedTextField(
+                            LedgerTextField(
                                 value = textPlaylistTitle,
                                 onValueChange = { textPlaylistTitle = it },
                                 label = { Text("Playlist name") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedTextField(
+                            LedgerTextField(
                                 value = textListInput,
                                 onValueChange = { textListInput = it },
                                 label = { Text("One song per line (Artist - Title)") },
@@ -312,14 +284,9 @@ fun PlaylistImportSheet(
                                 maxLines = 8,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Button(
+                            ShabekiKey(
                                 onClick = { onReadPlainText(textListInput, textPlaylistTitle) },
                                 enabled = textListInput.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.primary,
-                                    contentColor = colors.onPrimary
-                                ),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
@@ -338,7 +305,7 @@ fun PlaylistImportSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator(
+                        ShabekiBusy(
                             color = colors.primary,
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(22.dp)
@@ -384,7 +351,7 @@ fun PlaylistImportSheet(
                         }
 
                         if (previewCount == 1) {
-                            OutlinedTextField(
+                            LedgerTextField(
                                 value = state.editablePlaylistName,
                                 onValueChange = onUpdateEditableName,
                                 label = { Text("Playlist name") },
@@ -425,22 +392,17 @@ fun PlaylistImportSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        ShabekiKey(
+                            finish = KeyFinish.Cap,
                             onClick = onResetToInput,
-                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
                         ) {
                             Text("Back", style = typo.bodyMedium)
                         }
-                        Button(
+                        ShabekiKey(
                             onClick = onConfirmImport,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary
-                            ),
-                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1.4f)
                                 .height(46.dp)
@@ -469,7 +431,7 @@ fun PlaylistImportSheet(
                             style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface
                         )
-                        LinearProgressIndicator(
+                        PrintedProgressLine(
                             progress = { progress },
                             color = colors.primary,
                             trackColor = colors.surfaceContainerHigh,
@@ -485,9 +447,9 @@ fun PlaylistImportSheet(
                         )
                     }
 
-                    OutlinedButton(
+                    ShabekiKey(
+                        finish = KeyFinish.Cap,
                         onClick = onCancelImport,
-                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
@@ -517,7 +479,7 @@ fun PlaylistImportSheet(
                                     .background(colors.primary),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(15.dp))
+                                Icon(ShabekiIcons.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(15.dp))
                             }
                             Text(
                                 text = "Imported ${state.matchedTotalCount} of ${state.totalCount} songs",
@@ -563,7 +525,7 @@ fun PlaylistImportSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = colors.primary, modifier = Modifier.size(13.dp))
+                                        Icon(ShabekiIcons.ContentCopy, contentDescription = null, tint = colors.primary, modifier = Modifier.size(13.dp))
                                         Text(
                                             text = if (copiedUnmatched) "Copied" else "Copy list",
                                             style = typo.monoMicro,
@@ -597,12 +559,12 @@ fun PlaylistImportSheet(
                     ) {
                         val targetId = state.importedPlaylistId
                         if (!targetId.isNullOrBlank()) {
-                            OutlinedButton(
+                            ShabekiKey(
+                                finish = KeyFinish.Cap,
                                 onClick = {
                                     onOpenImportedPlaylist(targetId)
                                     onDismiss()
                                 },
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp)
@@ -610,16 +572,11 @@ fun PlaylistImportSheet(
                                 Text("Open playlist", style = typo.bodyMedium)
                             }
                         }
-                        Button(
+                        ShabekiKey(
                             onClick = {
                                 onResetToInput()
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary
-                            ),
-                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
@@ -665,12 +622,11 @@ fun ManageImportsSheet(
     }
     var pendingDeleteConfirm by remember { mutableStateOf<Pair<String, String>?>(null) } // code to label (or "ALL")
 
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surface,
-        contentColor = colors.onSurface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        contentColor = colors.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -699,7 +655,7 @@ fun ManageImportsSheet(
                         .clickable(role = Role.Button, onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colors.onSurface, modifier = Modifier.size(16.dp))
+                    Icon(ShabekiIcons.Close, contentDescription = "Close", tint = colors.onSurface, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -718,13 +674,11 @@ fun ManageImportsSheet(
                         style = typo.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
-                    Button(
+                    ShabekiKey(
                         onClick = {
                             onDismiss()
                             onOpenImportSheet()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
-                        shape = RoundedCornerShape(10.dp)
+                        }
                     ) {
                         Text("Import playlist", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
@@ -756,7 +710,7 @@ fun ManageImportsSheet(
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        OutlinedButton(onClick = onUndoLastImport, shape = RoundedCornerShape(8.dp)) {
+                        ShabekiKey(finish = KeyFinish.Cap, onClick = onUndoLastImport) {
                             Text("Undo", style = typo.bodyMedium.copy(fontSize = 12.sp))
                         }
                     }
@@ -782,7 +736,7 @@ fun ManageImportsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
+                            Icon(ShabekiIcons.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
                             Text("Re-sync all", style = typo.monoMicro, color = colors.primary)
                         }
                     }
@@ -822,16 +776,16 @@ fun ManageImportsSheet(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 if (isBusy) {
-                                    CircularProgressIndicator(
+                                    ShabekiBusy(
                                         color = colors.primary,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 } else {
-                                    OutlinedButton(
+                                    ShabekiKey(
+                                        finish = KeyFinish.Cap,
                                         onClick = { onResyncPlaylist(pl) },
-                                        enabled = resyncingPlaylistId == null,
-                                        shape = RoundedCornerShape(8.dp)
+                                        enabled = resyncingPlaylistId == null
                                     ) {
                                         Text("Re-sync", style = typo.bodyMedium.copy(fontSize = 12.sp))
                                     }
@@ -865,17 +819,17 @@ fun ManageImportsSheet(
                                 style = typo.bodyMedium,
                                 color = colors.onSurface
                             )
-                            TextButton(onClick = { pendingDeleteConfirm = code to label }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                            PrintedButton(onClick = { pendingDeleteConfirm = code to label }) {
+                                Icon(ShabekiIcons.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Remove", style = typo.bodyMedium.copy(fontSize = 12.sp), color = colors.error)
                             }
                         }
                     }
 
-                    OutlinedButton(
+                    ShabekiKey(
+                        finish = KeyFinish.Cap,
                         onClick = { pendingDeleteConfirm = "__ALL__" to "all" },
-                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Delete all imports", color = colors.error, style = typo.bodyMedium)
@@ -886,9 +840,8 @@ fun ManageImportsSheet(
     }
 
     pendingDeleteConfirm?.let { (code, label) ->
-        AlertDialog(
+        PaperDialog(
             onDismissRequest = { pendingDeleteConfirm = null },
-            containerColor = colors.surfaceContainerLowest,
             title = {
                 Text(
                     text = if (code == "__ALL__") "Delete all imports?" else "Remove $label imports?",
@@ -908,16 +861,16 @@ fun ManageImportsSheet(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                PrintedButton(onClick = {
                     pendingDeleteConfirm = null
                     if (code == "__ALL__") onDeleteAllImports()
                     else onDeletePlatformImports(code, label)
                 }) {
-                    Text("Remove", color = colors.error, style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text("Remove", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteConfirm = null }) {
+                PrintedButton(onClick = { pendingDeleteConfirm = null }) {
                     Text("Cancel", style = typo.bodyMedium)
                 }
             }

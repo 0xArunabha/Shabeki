@@ -20,11 +20,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +70,9 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.observeReads
 
 @Volatile
 private var cachedReduceMotionPref: Boolean? = null
@@ -313,6 +311,7 @@ private class ShabekiShelfEntranceNode(
                     val p = progress.value
                     alpha = p
                     translationY = (1f - p) * risePx
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
             } else {
                 placeable.place(0, 0)
@@ -351,12 +350,33 @@ private class ShabekiShimmerNode(
     var cornerRadius: Dp
 ) : Modifier.Node(),
     DrawModifierNode,
-    CompositionLocalConsumerModifierNode {
+    CompositionLocalConsumerModifierNode,
+    ObserverModifierNode {
 
     private var shiftAnim: Animatable<Float, *>? = null
     private var animJob: Job? = null
+    private var parked = false
 
     override fun onAttach() {
+        readParked()
+        restartSweep()
+    }
+
+    // Out of sight (a screen not showing, or a parked Now Playing) the sweep stops; it starts over
+    // when the placeholder is seen again.
+    override fun onObservedReadsChanged() {
+        val was = parked
+        readParked()
+        if (parked != was) restartSweep()
+    }
+
+    private fun readParked() {
+        observeReads {
+            parked = currentValueOf(LocalScreenParked) || currentValueOf(LocalNowPlayingParked)
+        }
+    }
+
+    private fun restartSweep() {
         val reduceMotion = cachedReduceMotionPref ?: run {
             val ctx = currentValueOf(LocalContext).applicationContext
             val resolved = runCatching {
@@ -370,7 +390,8 @@ private class ShabekiShimmerNode(
             resolved
         }
         animJob?.cancel()
-        if (reduceMotion) return
+        animJob = null
+        if (reduceMotion || parked) return
         val anim = shiftAnim ?: Animatable(-0.6f).also { shiftAnim = it }
         animJob = coroutineScope.launch {
             anim.snapTo(-0.6f)
@@ -428,9 +449,11 @@ fun AnimatedEqualizerBars(
         label = "eqActivity"
     )
 
-    LaunchedEffect(isPlaying) {
+    // Out of sight (a parked screen or a parked Now Playing) the bars stop moving.
+    val parked = LocalScreenParked.current || LocalNowPlayingParked.current
+    LaunchedEffect(isPlaying, parked) {
         var last = 0L
-        while (isPlaying) {
+        while (isPlaying && !parked) {
             withFrameNanos { now ->
                 if (last != 0L) {
                     val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
@@ -513,7 +536,7 @@ fun AnimatedHeartIcon(
     )
 
     Icon(
-        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+        imageVector = if (isFavorite) ShabekiIcons.Favorite else ShabekiIcons.FavoriteBorder,
         contentDescription = if (isFavorite) "Remove from favorites" else "Favorite",
         tint = tint,
         modifier = modifier
@@ -605,13 +628,13 @@ fun ShabekiPlayPauseIcon(
                 modifier = Modifier.size((size * 0.90f).coerceAtLeast(15.dp))
             )
             PlayPauseVisualState.PLAYING -> Icon(
-                imageVector = Icons.Rounded.Pause,
+                imageVector = ShabekiIcons.Pause,
                 contentDescription = "Pause",
                 tint = tint,
                 modifier = Modifier.size(size)
             )
             PlayPauseVisualState.PAUSED -> Icon(
-                imageVector = Icons.Rounded.PlayArrow,
+                imageVector = ShabekiIcons.PlayArrow,
                 contentDescription = "Play",
                 tint = tint,
                 modifier = Modifier.size(size)
@@ -633,8 +656,9 @@ fun ShabekiVinylCueLoader(
     val reduceMotion = rememberReduceMotion()
     var elapsedSec by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) return@LaunchedEffect
+    val parked = LocalScreenParked.current || LocalNowPlayingParked.current
+    LaunchedEffect(reduceMotion, parked) {
+        if (reduceMotion || parked) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->
@@ -800,7 +824,10 @@ fun Modifier.shabekiBufferingAura(
     }
 
     var pulseTime by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    // Out of sight the halo holds still.
+    val parked = LocalScreenParked.current || LocalNowPlayingParked.current
+    LaunchedEffect(parked) {
+        if (parked) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->
@@ -813,7 +840,6 @@ fun Modifier.shabekiBufferingAura(
         }
     }
 
-    val breathe = 1f + 0.025f * sin(pulseTime * 4.2f)
     this
         .drawBehind {
             val baseCorner = cornerRadius.toPx()
@@ -836,6 +862,8 @@ fun Modifier.shabekiBufferingAura(
             }
         }
         .graphicsLayer {
+            // Read here rather than while composing, so the breathing redraws without recomposing.
+            val breathe = 1f + 0.025f * sin(pulseTime * 4.2f)
             scaleX = breathe
             scaleY = breathe
         }

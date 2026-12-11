@@ -532,9 +532,39 @@ enum class Surround3DLive {
     ODD_RATE
 }
 
+/**
+ * Built-in EQ presets, in millibels for the 60 / 230 / 910 / 3600 / 14000 Hz bands. Earlier versions
+ * shipped curves that moved the sound by about two decibels, which most listeners could not tell from
+ * no EQ at all, so these are roughly twice as strong.
+ */
+object EqPresets {
+    val WARM_TUBE: List<Int> = listOf(350, 250, -100, 120, 250)
+    const val DEFAULT_BASS_BOOST: Int = 220
+
+    val current: Map<String, List<Int>> = linkedMapOf(
+        "Warm tube" to WARM_TUBE,
+        "Flat studio" to listOf(0, 0, 0, 0, 0),
+        "Late night" to listOf(380, 180, 0, -180, -380),
+        "Vinyl crackle" to listOf(220, 100, 220, 420, 220),
+        "Bass boost" to listOf(600, 400, 80, 0, 0),
+        "Bright" to listOf(-50, -50, 0, 300, 550)
+    )
+
+    /** What earlier versions saved for these names. */
+    private val legacy: Map<String, List<Int>> = mapOf(
+        "Warm tube" to listOf(220, 140, -60, 80, 160),
+        "Late night" to listOf(260, 80, -120, 60, -80),
+        "Vinyl crackle" to listOf(140, 60, 140, 220, 120)
+    )
+
+    /** A saved band set that still matches an old built-in curve moves to the new one; anything the user shaped stays. */
+    fun upgradeLegacy(presetName: String, bandLevelsMb: List<Int>): List<Int> =
+        if (legacy[presetName] == bandLevelsMb) current.getValue(presetName) else bandLevelsMb
+}
+
 fun normalizeEqPresetName(raw: String): String = when (raw.trim()) {
     "Kissa Warm Tube" -> "Warm tube"
-    "Flat Studio" -> "Flat studio"
+    "Flat Studio", "Flat" -> "Flat studio"
     "Late Night" -> "Late night"
     "Vinyl Presence" -> "Vinyl crackle"
     else -> raw.ifBlank { "Warm tube" }
@@ -548,7 +578,7 @@ data class AudioGearProfile(
     val autoApplyOnConnect: Boolean = false,
     val eqEnabled: Boolean = true,
     val presetName: String = "Warm tube",
-    val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
+    val bandLevelsMb: List<Int> = EqPresets.WARM_TUBE,
     val bassBoostStrength: Int = 220,
     val parametricEq: ParametricEqConfig = ParametricEqConfig(),
     val autoEqName: String? = null,
@@ -568,7 +598,7 @@ data class AudioGearProfile(
     fun applyToState(current: AcousticsState): AcousticsState = current.copy(
         eqEnabled = eqEnabled,
         presetName = normalizeEqPresetName(presetName),
-        bandLevelsMb = bandLevelsMb,
+        bandLevelsMb = EqPresets.upgradeLegacy(normalizeEqPresetName(presetName), bandLevelsMb),
         bassBoostStrength = bassBoostStrength,
         parametricEq = parametricEq,
         autoEqName = autoEqName,
@@ -591,7 +621,7 @@ data class AudioGearProfile(
 data class AcousticsBackupSnapshot(
     val eqEnabled: Boolean = true,
     val presetName: String = "Warm tube",
-    val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
+    val bandLevelsMb: List<Int> = EqPresets.WARM_TUBE,
     val bassBoostStrength: Int = 220,
     val speedMultiplier: Float = 1.0f,
     val pitchMultiplier: Float = 1.0f,
@@ -642,7 +672,7 @@ data class AcousticsState(
     val eqAvailable: Boolean = true,
     val presetName: String = "Warm tube",
     val bandFrequenciesHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
-    val bandLevelsMb: List<Int> = listOf(220, 140, -60, 80, 160),
+    val bandLevelsMb: List<Int> = EqPresets.WARM_TUBE,
     val minBandLevelMb: Int = -1500,
     val maxBandLevelMb: Int = 1500,
     val speedMultiplier: Float = 1.0f,
@@ -677,7 +707,9 @@ data class AcousticsState(
     /** What Auto resolved to for the current output device. Derived, never persisted. */
     val surround3DResolvedMode: Surround3DOutputMode = Surround3DOutputMode.HEADPHONES,
     val surround3DLive: Surround3DLive = Surround3DLive.OFF,
-    val activeGearProfileId: String? = null
+    val activeGearProfileId: String? = null,
+    /** Hold-to-compare on the Sound page: effects step aside so the original can be heard. Never persisted. */
+    val compareOriginal: Boolean = false
 ) {
     fun toSnapshot(): AcousticsBackupSnapshot = AcousticsBackupSnapshot(
         eqEnabled = eqEnabled,
@@ -716,7 +748,7 @@ data class AcousticsState(
         autoApplyOnConnect = autoApplyOnConnect,
         eqEnabled = eqEnabled,
         presetName = presetName,
-        bandLevelsMb = bandLevelsMb,
+        bandLevelsMb = EqPresets.upgradeLegacy(normalizeEqPresetName(presetName), bandLevelsMb),
         bassBoostStrength = bassBoostStrength,
         parametricEq = parametricEq,
         autoEqName = autoEqName,
@@ -1191,7 +1223,9 @@ data class TopChartPlaylist(
     val sourceLine: String,
     val tracks: List<Track> = emptyList(),
     val accentHex: Long,
-    val secondaryHex: Long
+    val secondaryHex: Long,
+    /** "MOTIF:palette:seed" of the printed series sleeve a recommended playlist wears; blank for the chart editions. */
+    val artSpec: String = ""
 )
 
 @Immutable
@@ -1245,7 +1279,11 @@ data class HotCatalogState(
         title = "Forgotten favorites",
         sourceLine = "Loved on this phone"
     ),
-    val musicRecommendationShelves: List<HotShelf<Track>> = emptyList()
+    val musicRecommendationShelves: List<HotShelf<Track>> = emptyList(),
+    /** Mood mixes (late night, deep cuts, live...) for the active genre tab; they fill that tab's crate on Home. */
+    val stageMixes: List<HotShelf<Track>> = emptyList(),
+    /** The tab [stageMixes] were made for, so a stale set is never shown under another tab. */
+    val stageMixesChipId: String = ""
 ) {
     fun findTrackShelf(shelfKey: String): HotShelf<Track>? = when (shelfKey) {
         musicMainstream.key -> musicMainstream

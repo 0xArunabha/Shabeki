@@ -33,16 +33,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -828,7 +822,7 @@ fun ListenerPassCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Edit,
+                        imageVector = ShabekiIcons.Edit,
                         contentDescription = null,
                         tint = if (colors.isDark) ShabekiHardwarePalette.BrassHighlight else ShabekiHardwarePalette.WaxOxblood,
                         modifier = Modifier.size(12.dp)
@@ -977,7 +971,7 @@ fun ListenerPassEditorSheet(
     val hasAnyAvatar = !pendingRemoveAvatar && (pendingAvatarUri != null || !profile.avatarUri.isNullOrBlank())
 
     val isLightSystemBars = !colors.isDark
-    ModalBottomSheet(
+    PaperSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceContainerLowest,
@@ -1029,7 +1023,7 @@ fun ListenerPassEditorSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ShabekiIcons.Close,
                         contentDescription = "Close",
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -1097,7 +1091,7 @@ fun ListenerPassEditorSheet(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Rounded.PhotoCamera,
+                                imageVector = ShabekiIcons.PhotoCamera,
                                 contentDescription = null,
                                 tint = ShabekiHardwarePalette.BrassHighlight,
                                 modifier = Modifier.size(22.dp)
@@ -1176,7 +1170,7 @@ fun ListenerPassEditorSheet(
                     focusedBorderColor = colors.primary,
                     unfocusedBorderColor = colors.outlineVariant
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = displayName,
                     onValueChange = { displayName = it.take(40) },
                     label = { Text("Display name") },
@@ -1188,7 +1182,7 @@ fun ListenerPassEditorSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
+                    LedgerTextField(
                         value = handle,
                         onValueChange = { handle = it.take(28) },
                         label = { Text("Handle") },
@@ -1197,7 +1191,7 @@ fun ListenerPassEditorSheet(
                         colors = fieldColors,
                         modifier = Modifier.weight(1.3f)
                     )
-                    OutlinedTextField(
+                    LedgerTextField(
                         value = passSerial,
                         onValueChange = { passSerial = it.take(12) },
                         label = { Text("Serial") },
@@ -1207,7 +1201,7 @@ fun ListenerPassEditorSheet(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                OutlinedTextField(
+                LedgerTextField(
                     value = signatureGear,
                     onValueChange = { signatureGear = it.take(48) },
                     label = { Text("Headphones or speaker") },
@@ -1216,7 +1210,7 @@ fun ListenerPassEditorSheet(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                LedgerTextField(
                     value = tagline,
                     onValueChange = { tagline = it.take(90) },
                     label = { Text("Bio") },

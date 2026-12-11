@@ -37,7 +37,7 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
     var warmthAmount: Float = 0.35f
 
     @Volatile
-    var warmthBlend: Float = 0.50f
+    var warmthBlend: Float = 0.75f
 
     @Volatile
     var oversamplingFactor: Int = 2
@@ -61,7 +61,8 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
     private var upLpf = emptyArray<BiquadFilter>()
     private var downLpf = emptyArray<BiquadFilter>()
     private var dcBlocker = emptyArray<BiquadFilter>()
-    private var tapeSilk = emptyArray<BiquadFilter>()
+    private var toneHigh = emptyArray<BiquadFilter>()
+    private var toneLow = emptyArray<BiquadFilter>()
 
     private var appliedSampleRateHz = 0
     private var appliedMonoCutoffHz = -1f
@@ -87,7 +88,8 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
         for (f in upLpf) f.reset()
         for (f in downLpf) f.reset()
         for (f in dcBlocker) f.reset()
-        for (f in tapeSilk) f.reset()
+        for (f in toneHigh) f.reset()
+        for (f in toneLow) f.reset()
     }
 
     override fun onBypassed() {
@@ -113,7 +115,7 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
         val applyWarmth = warmthEnabled && safeAmount > 0.005f && safeBlend > 0.005f
         val mode = warmthMode
         val os2x = oversamplingFactor >= 2
-        val drive = if (mode == WarmthMode.TUBE) 1f + safeAmount * 2.8f else 1f + safeAmount * 2.4f
+        val drive = if (mode == WarmthMode.TUBE) 1f + safeAmount * 4.2f else 1f + safeAmount * 3.6f
         val bias = if (mode == WarmthMode.TUBE) 0.16f * safeAmount else 0f
         val tBias = if (bias > 0f) DspMath.fastTanh(bias) else 0f
         val invGain = 1f / (drive * (1f - tBias * tBias).coerceAtLeast(0.5f))
@@ -150,11 +152,10 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
                     }
 
                     wet = dcBlocker[ch].process(wet)
-                    if (mode == WarmthMode.TAPE) {
-                        wet = tapeSilk[ch].process(wet)
-                    }
+                    // The colour comes from the tone shelves, which act on the whole mix. Saturation alone only
+                    // squashes peaks, which is far too quiet a change to hear on ordinary music.
                     val mixed = x * (1f - safeBlend) + wet * safeBlend
-                    buffer[base + ch] = DspMath.sanitizeFinite(mixed)
+                    buffer[base + ch] = DspMath.sanitizeFinite(toneHigh[ch].process(toneLow[ch].process(mixed)))
                 }
             }
         }
@@ -181,7 +182,8 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
             upLpf = Array(safeChannels) { BiquadFilter() }
             downLpf = Array(safeChannels) { BiquadFilter() }
             dcBlocker = Array(safeChannels) { BiquadFilter() }
-            tapeSilk = Array(safeChannels) { BiquadFilter() }
+            toneHigh = Array(safeChannels) { BiquadFilter() }
+            toneLow = Array(safeChannels) { BiquadFilter() }
             appliedSampleRateHz = 0
         }
     }
@@ -221,19 +223,29 @@ class VintageWarmthAudioProcessor : ShabekiFloatDspProcessor() {
             freqHz = 12f,
             q = DspMath.INV_SQRT2
         )
-        val silkCoeffs = BiquadDesign.compute(
+        // Tape: fuller low end ("head bump") and a softer top. Tube: a warm lower mid and a gentler top roll-off.
+        val tape = mode == WarmthMode.TAPE
+        val lowCoeffs = BiquadDesign.compute(
+            type = BiquadType.LOW_SHELF,
+            sampleRateHz = sampleRateHz,
+            freqHz = if (tape) 110f else 140f,
+            q = DspMath.INV_SQRT2,
+            gainDb = (if (tape) 6.0f else 5.0f) * safeAmount
+        )
+        val highCoeffs = BiquadDesign.compute(
             type = BiquadType.HIGH_SHELF,
             sampleRateHz = sampleRateHz,
-            freqHz = 12_000f,
+            freqHz = if (tape) 7_500f else 10_000f,
             q = DspMath.INV_SQRT2,
-            gainDb = -1.6f * safeAmount
+            gainDb = (if (tape) -7.0f else -3.5f) * safeAmount
         )
 
         for (ch in upLpf.indices) {
             upLpf[ch].coeffs = aaCoeffs
             downLpf[ch].coeffs = aaCoeffs
             dcBlocker[ch].coeffs = dcCoeffs
-            tapeSilk[ch].coeffs = silkCoeffs
+            toneLow[ch].coeffs = lowCoeffs
+            toneHigh[ch].coeffs = highCoeffs
         }
 
         appliedSampleRateHz = sampleRateHz

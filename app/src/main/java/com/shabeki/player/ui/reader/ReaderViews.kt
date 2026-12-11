@@ -110,6 +110,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** What the reader's toolbars need to know about, and ask of, the visible text. */
 @Stable
@@ -509,7 +518,7 @@ private fun TurningPages(
                     } else if (turnStyle == PageTurnStyle.FLIP && turned > 0f) {
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         rotationY = -90f * turned
-                        cameraDistance = 20f * density
+                        cameraDistance = FLIP_CAMERA_DISTANCE * density
                     }
                 }
                 .drawWithContent {
@@ -519,7 +528,9 @@ private fun TurningPages(
                         PageTurnStyle.FLIP -> {
                             drawContent()
                             if (turned > 0f && turned < 1f) {
-                                drawRect(Color.Black, alpha = 0.22f * turned)
+                                drawFlipLeafLight(turned)
+                            } else if (turned < 0f && turned > -1f) {
+                                drawFlipCastShadow(turned + 1f, FLIP_CAMERA_DISTANCE * density * 72f)
                             }
                         }
                         PageTurnStyle.CURL -> {
@@ -769,6 +780,107 @@ private fun NeighbourPage(
     }
 }
 
+private const val FLIP_CAMERA_DISTANCE = 30f
+private val MarkerEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+
+/** The warm wash of the reading lamp over the sentence being read aloud. */
+private fun readAloudLampTint(isDark: Boolean): Color =
+    if (isDark) Color(0xFFFFB761).copy(alpha = 0.24f) else Color(0xFFF2A93B).copy(alpha = 0.30f)
+
+/**
+ * Paints [start] until [end] of [layout] the way a highlighter would: a band over the body of each
+ * line with soft ends, laid down in reading order as far as [progress] has got.
+ */
+private fun DrawScope.drawMarkerStroke(layout: TextLayoutResult, start: Int, end: Int, color: Color, progress: Float) {
+    if (progress <= 0f || end <= start) return
+    val firstLine = layout.getLineForOffset(start)
+    val lastLine = layout.getLineForOffset((end - 1).coerceAtLeast(start))
+    // The pen keeps one speed across line breaks, so measure all the ink first.
+    var total = 0f
+    for (line in firstLine..lastLine) {
+        val span = markerSpan(layout, line, start, end) ?: continue
+        total += span.second - span.first
+    }
+    if (total <= 0f) return
+    var ink = total * progress.coerceIn(0f, 1f)
+    val bleed = 1.5.dp.toPx()
+    val radius = CornerRadius(3.dp.toPx())
+    for (line in firstLine..lastLine) {
+        if (ink <= 0f) break
+        val span = markerSpan(layout, line, start, end) ?: continue
+        val top = layout.getLineTop(line)
+        val h = layout.getLineBottom(line) - top
+        val full = span.second - span.first
+        val w = minOf(full, ink)
+        ink -= full
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(span.first - bleed, top + h * 0.14f),
+            size = Size(w + bleed * 2f, h * 0.78f),
+            cornerRadius = radius
+        )
+    }
+}
+
+private fun markerSpan(layout: TextLayoutResult, line: Int, start: Int, end: Int): Pair<Float, Float>? {
+    val lineStart = layout.getLineStart(line)
+    val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+    val s = maxOf(start, lineStart)
+    val e = minOf(end, lineEnd)
+    if (e <= s) return null
+    val a = layout.getHorizontalPosition(s, usePrimaryDirection = true)
+    val b = if (e >= lineEnd) layout.getLineRight(line) else layout.getHorizontalPosition(e, usePrimaryDirection = true)
+    return when {
+        b > a -> a to b
+        a > b -> b to a
+        else -> null
+    }
+}
+
+/** The turning leaf darkens as it tips away from the lamp, deepest at the spine, with a sheen across it. */
+private fun DrawScope.drawFlipLeafLight(p: Float) {
+    drawRect(
+        Brush.horizontalGradient(
+            0f to Color.Black.copy(alpha = 0.12f + 0.34f * p),
+            0.3f to Color.Black.copy(alpha = 0.04f + 0.18f * p),
+            1f to Color.Black.copy(alpha = 0.06f + 0.22f * p)
+        )
+    )
+    val sheen = sin(p * PI.toFloat()) * 0.11f
+    if (sheen > 0.005f) {
+        drawRect(
+            Brush.horizontalGradient(
+                0.36f to Color.Transparent,
+                0.62f to Color.White.copy(alpha = sheen),
+                0.86f to Color.Transparent
+            )
+        )
+    }
+}
+
+/**
+ * The page beneath a turning leaf: dim while it is covered, with a soft shadow just past the leaf's
+ * edge that spreads and fades as the leaf rises. [cameraPx] matches the leaf layer's perspective so
+ * the shadow stays under its projected edge.
+ */
+private fun DrawScope.drawFlipCastShadow(p: Float, cameraPx: Float) {
+    val theta = p * (PI.toFloat() / 2f)
+    val w = size.width
+    val lift = w * sin(theta)
+    val edge = (w * cos(theta) * cameraPx / (cameraPx - lift).coerceAtLeast(1f)).coerceIn(0f, w)
+    val reach = 24.dp.toPx() + 72.dp.toPx() * p
+    drawRect(Color.Black.copy(alpha = 0.10f * (1f - p)))
+    drawRect(
+        Brush.horizontalGradient(
+            listOf(Color.Black.copy(alpha = 0.34f * (1f - p)), Color.Transparent),
+            startX = edge,
+            endX = edge + reach
+        ),
+        topLeft = Offset(edge, 0f),
+        size = Size(reach, size.height)
+    )
+}
+
 private fun highlightTintColor(colorId: String, isDark: Boolean): Color = when (HighlightColor.fromId(colorId)) {
     HighlightColor.YELLOW -> Color(0xFFF3C644).copy(alpha = if (isDark) 0.28f else 0.38f)
     HighlightColor.SAGE -> Color(0xFF6FA975).copy(alpha = if (isDark) 0.28f else 0.34f)
@@ -907,6 +1019,34 @@ private fun TextPage(
     val haptic = LocalHapticFeedback.current
     val isDark = palette.pageBg.luminance() < 0.35f
     var canvasOffset by remember { mutableStateOf(Offset.Zero) }
+
+    // The sentence being read aloud is laid down in lamp light, like a marker drawn along the line.
+    val speechSweep = remember { Animatable(1f) }
+    LaunchedEffect(speechHighlight) {
+        if (speechHighlight == null) return@LaunchedEffect
+        speechSweep.snapTo(0f)
+        speechSweep.animateTo(1f, tween(durationMillis = 460, easing = MarkerEasing))
+    }
+    // A highlight made a moment ago is stroked on rather than appearing all at once.
+    val freshSweeps = remember { mutableStateMapOf<Long, Animatable<Float, AnimationVector1D>>() }
+    val knownHighlightIds = remember { arrayOfNulls<Set<Long>>(1) }
+    LaunchedEffect(chapterHighlights) {
+        val ids = chapterHighlights.mapTo(HashSet()) { it.id }
+        val known = knownHighlightIds[0]
+        knownHighlightIds[0] = ids
+        if (known == null) return@LaunchedEffect
+        for (id in ids - known) {
+            val sweep = Animatable(0f)
+            freshSweeps[id] = sweep
+            launch {
+                try {
+                    sweep.animateTo(1f, tween(durationMillis = 560, easing = MarkerEasing))
+                } finally {
+                    freshSweeps.remove(id)
+                }
+            }
+        }
+    }
 
     val pageText = remember(page) {
         page.slices.joinToString("\n") {
@@ -1068,15 +1208,14 @@ private fun TextPage(
                             val s = maxOf(r.first, slice.startChar)
                             val e = minOf(r.last + 1, slice.endChar)
                             if (e > s) {
-                                val path = layout.getPathForRange(s, e)
-                                drawPath(path, color = highlightTintColor(hl.colorId, isDark))
+                                drawMarkerStroke(layout, s, e, highlightTintColor(hl.colorId, isDark), freshSweeps[hl.id]?.value ?: 1f)
                             }
                         }
                         rangeForSelectionInItem(speechHighlight, chapterIndex, slice.block, itemLen)?.let { r ->
                             val s = maxOf(r.first, slice.startChar)
                             val e = minOf(r.last + 1, slice.endChar)
                             if (e > s) {
-                                drawPath(layout.getPathForRange(s, e), color = palette.accent.copy(alpha = 0.22f))
+                                drawMarkerStroke(layout, s, e, readAloudLampTint(isDark), speechSweep.value)
                             }
                         }
                         rangeForSelectionInItem(activeSelection, chapterIndex, slice.block, itemLen)?.let { r ->
@@ -1236,7 +1375,7 @@ internal fun ScrollingChapter(
                                 )
                             }
                             rangeForSelectionInItem(speechHighlight, chapterIndex, itemIdx, len)?.let { r ->
-                                addStyle(SpanStyle(background = palette.accent.copy(alpha = 0.22f)), r.first, r.last + 1)
+                                addStyle(SpanStyle(background = readAloudLampTint(isDark)), r.first, r.last + 1)
                             }
                             rangeForSelectionInItem(activeSelection, chapterIndex, itemIdx, len)?.let { r ->
                                 addStyle(SpanStyle(background = palette.accent.copy(alpha = 0.34f)), r.first, r.last + 1)

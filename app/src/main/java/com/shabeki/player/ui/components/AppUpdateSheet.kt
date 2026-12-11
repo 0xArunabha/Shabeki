@@ -43,13 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -186,7 +179,7 @@ fun AppUpdateOverlay(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = ShabekiIcons.Close,
                                 contentDescription = "Close",
                                 tint = colors.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
@@ -329,7 +322,7 @@ fun AppUpdateOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.padding(vertical = 8.dp)
                                     ) {
-                                        CircularProgressIndicator(
+                                        ShabekiBusy(
                                             modifier = Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
                                             color = colors.primary
@@ -797,10 +790,10 @@ private fun EditionSealEmblem(
             ) { currentPhase ->
                 val icon = when (currentPhase) {
                     AppUpdatePhase.READY_TO_INSTALL,
-                    AppUpdatePhase.UP_TO_DATE -> Icons.Rounded.Check
-                    AppUpdatePhase.DOWNLOADING -> Icons.Rounded.ArrowDownward
-                    AppUpdatePhase.ERROR -> Icons.Rounded.Refresh
-                    else -> Icons.Rounded.Album
+                    AppUpdatePhase.UP_TO_DATE -> ShabekiIcons.Check
+                    AppUpdatePhase.DOWNLOADING -> ShabekiIcons.ArrowDownward
+                    AppUpdatePhase.ERROR -> ShabekiIcons.Refresh
+                    else -> ShabekiIcons.Album
                 }
                 Icon(
                     imageVector = icon,

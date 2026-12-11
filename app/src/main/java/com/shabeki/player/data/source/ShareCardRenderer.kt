@@ -203,7 +203,7 @@ object ShareCardRenderer {
                 typeface = sansBold
             }
             val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF115E63.toInt()
+                color = 0xFF7E5E2C.toInt()
                 textSize = 30f
                 typeface = sans
             }
@@ -221,7 +221,7 @@ object ShareCardRenderer {
                 else -> 56f
             }
             val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF132223.toInt()
+                color = 0xFF26211C.toInt()
                 textSize = fontSize
                 typeface = serifItalic
             }
@@ -233,7 +233,7 @@ object ShareCardRenderer {
                 .setIncludePad(false)
                 .build()
 
-            val accentBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF115E63.toInt() }
+            val accentBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7E5E2C.toInt() }
             val drawnH = staticLayout.height.toFloat().coerceAtMost(quoteBlockHeight)
             val startY = quoteBlockTop + ((quoteBlockHeight - drawnH) * 0.42f).coerceAtLeast(0f)
             canvas.drawRoundRect(RectF(84f, startY, 92f, startY + drawnH), 4f, 4f, accentBar)
