@@ -1301,6 +1301,11 @@ private fun Modifier.jacketShadow(tilt: () -> Offset, isDark: Boolean): Modifier
     }
 }
 
+/** Public entry point for gentle phone-tilt input (-1..1 on each axis) outside this package. */
+@Composable
+fun rememberDeviceTilt(enabled: Boolean, publishStep: Float = 0.02f): State<Offset> =
+    rememberSensorTilt(enabled = enabled, publishStep = publishStep)
+
 /**
  * Gentle phone-tilt input, -1..1 on each axis, measured against a slowly adapting resting pose so it
  * works however the phone is held. Only listens while the screen is in the foreground.
