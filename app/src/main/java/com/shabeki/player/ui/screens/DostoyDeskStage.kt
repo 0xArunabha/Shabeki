@@ -1,12 +1,28 @@
 package com.shabeki.player.ui.screens
 
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,16 +38,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,17 +62,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -63,6 +94,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import androidx.palette.graphics.Palette
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
@@ -71,13 +103,21 @@ import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookMediaType
 import com.shabeki.player.data.model.BookProgress
 import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.LocalNowPlayingParked
+import com.shabeki.player.ui.components.LocalScreenParked
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiKey
 import com.shabeki.player.ui.components.currentPartColors
+import com.shabeki.player.ui.components.drawPilotLamp
+import com.shabeki.player.ui.components.rememberDeviceTilt
+import com.shabeki.player.ui.components.rememberReduceMotion
 import com.shabeki.player.ui.theme.IbmPlexSansFamily
 import com.shabeki.player.ui.theme.LocalShabekiColors
+import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.NewsreaderFamily
+import com.shabeki.player.ui.theme.ShabekiMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,20 +125,23 @@ import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import android.graphics.Matrix as NativeMatrix
 
 /*
- * The Dostoy desk's hero: one book under a reading lamp.
+ * The Reading Desk hero: one hovering 3D hardcover book under a warm reading lamp.
  *
- * The book is drawn as a real 3D object in a single canvas. Each face (board, page block edges,
- * first page, three loose leaves, cover) is a quad in book space; the whole book is posed, every
- * corner is put through a perspective projection, and the face's artwork is mapped onto the
- * projected quad with a perspective matrix. Lit faces are shaded by how they face the lamp. The
- * cover and leaves hinge on the spine, so opening the book is just their angles moving.
+ * The book is drawn as a real 3D object in a canvas (board, page block edges, first page, three
+ * loose leaves, hinged hardcover). When multiple books are supplied, horizontal drag/flick (and
+ * gentle auto-flow) swaps books straight through the lamp beam: the outgoing book tilts, drifts,
+ * and fades out of the spotlight with its shadow while the incoming 3D book glides into the light
+ * and the lamp's color pool smoothly lerps to the new cover. Tapping the front book swings its
+ * cover and leaves open just as before.
  */
 
 private val BookW = 140.dp
@@ -107,13 +150,16 @@ private val BookT = 18.dp
 private val StageHeight = 236.dp
 private val CameraDistance = 1100.dp
 
+private const val BookAutoFlowMs = 7600L
+private const val BookWarmMs = 1500
+
 private val SwingEasing = CubicBezierEasing(0.3f, 0.75f, 0.2f, 1f)
 private val LeafEasing = CubicBezierEasing(0.35f, 0.7f, 0.2f, 1f)
 private val DropEasing = CubicBezierEasing(0.3f, 1.25f, 0.45f, 1f)
 
 private const val DEG = (PI / 180.0).toFloat()
 
-/** Everything that moves the book, read at draw time so motion never recomposes. */
+/** Everything that moves the hovering book and lamp, read at draw time so motion never recomposes. */
 private class HeroBookMotion(intro: Boolean) {
     val cover = Animatable(0f)
     val leaf1 = Animatable(0f)
@@ -183,20 +229,639 @@ internal fun DostoyDeskStage(
     playIntro: Boolean,
     onPrimaryAction: () -> Unit,
     onOpenDetail: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cards: List<BookCrateCard> = emptyList(),
+    crateKey: String = "default",
+    bookProgressMap: Map<String, BookProgress> = emptyMap(),
+    measuredWpm: Int = 220,
+    scrollLean: () -> Float = { 0f },
+    onResumeBook: (BookItem) -> Unit = { onPrimaryAction() },
+    onOpenBookDetail: (BookItem) -> Unit = { onOpenDetail() }
 ) {
     val colors = LocalShabekiColors.current
     val parts = currentPartColors()
     val night = colors.isDark
     val density = LocalDensity.current
-    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val reduceMotion = rememberReduceMotion()
+    val parked = LocalScreenParked.current || LocalNowPlayingParked.current
 
+    val effectiveCards = remember(cards, book) {
+        if (cards.isNotEmpty()) cards
+        else if (book != null) listOf(BookCrateCard(book.id, book, BookCardKind.CLASSIC, ""))
+        else emptyList()
+    }
+    val n = effectiveCards.size
+    val canSwipe = n > 1
+
+    val positionState = remember(crateKey) { mutableFloatStateOf(0f) }
+    var position by positionState
+    var touching by remember { mutableStateOf(false) }
+    var interaction by remember { mutableIntStateOf(0) }
+    var dragStartIndex by remember(crateKey) { mutableIntStateOf(0) }
+    var settlingTarget by remember(crateKey) { mutableStateOf<Int?>(null) }
+    val warm = remember { Animatable(0f) }
+    val flight = remember { arrayOfNulls<Job>(1) }
+    val swingJob = remember { arrayOfNulls<Job>(1) }
+    val frontId = remember(crateKey) { arrayOfNulls<String>(1) }
+    val stageWidthPx = remember { floatArrayOf(1f) }
+
+    val cardsNow by rememberUpdatedState(effectiveCards)
+    val nNow by rememberUpdatedState(n)
+    val leanNow by rememberUpdatedState(scrollLean)
+    val front by remember(crateKey, n) {
+        derivedStateOf {
+            if (nNow <= 0) 0 else Math.floorMod(positionState.floatValue.roundToInt(), nNow)
+        }
+    }
+
+    val tilt = rememberDeviceTilt(enabled = !reduceMotion && !parked, publishStep = 0.02f)
+
+    // Cache decoded cover tints by URI so the lamp's color pool smoothly lerps with zero cold flashes.
+    val coverTints = remember { mutableStateMapOf<String, Color>() }
+
+    // Keep the active book index aligned if the backing list updates in the background.
+    LaunchedEffect(effectiveCards.map { it.id }) {
+        if (n == 0 || touching) return@LaunchedEffect
+        val id = frontId[0] ?: run {
+            frontId[0] = effectiveCards.firstOrNull()?.id
+            return@LaunchedEffect
+        }
+        val i = effectiveCards.indexOfFirst { it.id == id }
+        if (i < 0) {
+            flight[0]?.cancel()
+            settlingTarget = null
+            position = 0f
+            frontId[0] = effectiveCards.firstOrNull()?.id
+            return@LaunchedEffect
+        }
+        if (flight[0]?.isActive == true) return@LaunchedEffect
+        if (Math.floorMod(position.roundToInt(), n) != i) {
+            position = i.toFloat()
+        }
+    }
+
+    // The entrance plays when the desk opens, not again when the list scrolls back up or when swiping.
+    var entered by rememberSaveable { mutableStateOf(false) }
+    val entrance = remember { !entered }
+    val intro = playIntro && entrance
+    var entranceActive by remember { mutableStateOf(entrance) }
+    LaunchedEffect(Unit) {
+        entered = true
+        if (entrance) {
+            delay(if (intro) 1400L else 600L)
+            entranceActive = false
+        }
+    }
+
+    val motion = remember { HeroBookMotion(intro = entrance) }
+    var open by remember { mutableStateOf(false) }
+    var openBookId by remember { mutableStateOf<String?>(null) }
+    val frameNanos = remember { mutableLongStateOf(0L) }
+    val startNanos = remember { System.nanoTime() }
+
+    LaunchedEffect(Unit) {
+        if (!entrance) return@LaunchedEffect
+        if (intro) {
+            launch {
+                motion.lamp.animateTo(1f, keyframes {
+                    durationMillis = 1200
+                    delayMillis = 150
+                    0f at 0
+                    0.75f at 84
+                    0.1f at 132
+                    0.9f at 228
+                    0.3f at 300
+                    1f at 456
+                })
+            }
+            launch { motion.glow.animateTo(1f, tween(1500, delayMillis = 500, easing = LinearOutSlowInEasing)) }
+            launch { motion.drop.animateTo(1f, tween(1150, delayMillis = 300, easing = DropEasing)) }
+        } else {
+            launch { motion.lamp.animateTo(1f, tween(260)) }
+            launch { motion.glow.animateTo(1f, tween(420)) }
+            launch { motion.drop.animateTo(1f, tween(520, easing = DealEasing)) }
+        }
+    }
+
+    LaunchedEffect(reduceMotion, parked) {
+        if (reduceMotion || parked) return@LaunchedEffect
+        while (true) withFrameNanos { frameNanos.longValue = it }
+    }
+
+    fun seconds(): Float = ((frameNanos.longValue - startNanos).coerceAtLeast(0L) / 1_000_000_000.0).toFloat()
+    // The book bobs on a 6.5 s breath; 0 at rest, 1 at the top.
+    fun bob(): Float = if (reduceMotion) 0f else (1f - cos(seconds() * 2f * PI.toFloat() / 6.5f)) / 2f
+
+    fun setOpen(target: Boolean, targetBookId: String? = null) {
+        if (target && targetBookId != null) {
+            openBookId = targetBookId
+        }
+        open = target
+        swingJob[0]?.cancel()
+        swingJob[0] = scope.launch {
+            motion.swing(target)
+            if (!target && !open) {
+                openBookId = null
+            }
+        }
+    }
+
+    fun flyTo(target: Float, velocity: Float, soft: Boolean) {
+        if (nNow <= 1) return
+        flight[0]?.cancel()
+        val resolvedTarget = if (nNow == 2) target.roundToInt().coerceIn(0, 1).toFloat() else target
+        val targetCardId = cardsNow.getOrNull(Math.floorMod(resolvedTarget.roundToInt(), nNow))?.id
+        settlingTarget = resolvedTarget.roundToInt()
+        flight[0] = scope.launch {
+            try {
+                val spec: AnimationSpec<Float> = when {
+                    reduceMotion -> tween(140)
+                    soft -> spring(dampingRatio = 0.94f, stiffness = 92f, visibilityThreshold = 0.001f)
+                    else -> spring(dampingRatio = 0.88f, stiffness = 310f, visibilityThreshold = 0.001f)
+                }
+                var landed = soft || reduceMotion || abs(position - resolvedTarget) <= 0.25f
+                animate(position, resolvedTarget, velocity, spec) { v, _ ->
+                    position = v
+                    if (!landed && abs(v - resolvedTarget) < 0.04f) {
+                        landed = true
+                        haptic.performHapticFeedback(
+                            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackType.GestureEnd else HapticFeedbackType.TextHandleMove
+                        )
+                    }
+                }
+                val liveIdx = if (targetCardId != null) cardsNow.indexOfFirst { it.id == targetCardId } else -1
+                val normalized = if (liveIdx >= 0) liveIdx else Math.floorMod(resolvedTarget.roundToInt(), nNow)
+                position = normalized.toFloat()
+                frontId[0] = cardsNow.getOrNull(normalized)?.id
+            } finally {
+                settlingTarget = null
+            }
+        }
+    }
+
+    // Close an open cover cleanly if the user switches to a different book.
+    LaunchedEffect(front, n) {
+        val currentId = effectiveCards.getOrNull(front)?.id
+        if (open && openBookId != null && openBookId != currentId) {
+            setOpen(false)
+        }
+    }
+
+    // Gentle auto-advance under the lamp when idle, closed, visible, and motion is allowed.
+    val canAuto = canSwipe && !reduceMotion && !parked
+    LaunchedEffect(crateKey, n, canAuto, interaction) {
+        warm.snapTo(0f)
+        if (!canAuto) return@LaunchedEffect
+        fun blocked(): Boolean =
+            touching || open || leanNow() > 0.85f || flight[0]?.isActive == true
+        while (true) {
+            delay(BookAutoFlowMs - BookWarmMs)
+            if (blocked()) {
+                delay(BookWarmMs.toLong())
+                continue
+            }
+            warm.animateTo(0.65f, tween(BookWarmMs, easing = LinearEasing))
+            if (blocked()) {
+                warm.snapTo(0f)
+                continue
+            }
+            val nextTarget = if (nNow == 2) {
+                if (position.roundToInt() >= 1) 0f else 1f
+            } else {
+                position.roundToInt() + 1f
+            }
+            flyTo(nextTarget, 0f, soft = true)
+            warm.animateTo(0f, tween(450, easing = ShabekiMotion.Standard))
+        }
+    }
+
+    val activeCard = effectiveCards.getOrNull(front)
+    val activeBook = activeCard?.book ?: book
+
+    val visibleIndices = remember(front, n) {
+        when {
+            n <= 0 -> emptyList()
+            n == 1 -> listOf(0)
+            n == 2 -> listOf(0, 1)
+            else -> listOf(
+                Math.floorMod(front - 1, n),
+                front,
+                Math.floorMod(front + 1, n)
+            ).distinct().sorted()
+        }
+    }
+
+    val dragState = rememberDraggableState { deltaPx ->
+        if (nNow <= 1) return@rememberDraggableState
+        val unit = (stageWidthPx[0] * 0.72f).coerceAtLeast(1f)
+        val before = position.roundToInt()
+        val step = -deltaPx / unit
+        val next = position + step
+        position = if (nNow == 2) {
+            when {
+                next < 0f -> position + step * 0.25f
+                next > 1f -> position + step * 0.25f
+                else -> next
+            }.coerceIn(-0.28f, 1.28f)
+        } else {
+            next
+        }
+        if (position.roundToInt() != before) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    fun tintFor(b: BookItem): Color {
+        val uri = b.coverUri?.takeIf { it.isNotBlank() }
+        if (uri != null) coverTints[uri]?.let { return it }
+        return printedCoverFor(b.title).board
+    }
+
+    fun interpolatedTint(): Color {
+        if (n <= 0) return printedCoverFor("Open a book").board
+        if (n == 1) return tintFor(effectiveCards[0].book)
+        val p = if (n == 2) position.coerceIn(0f, 1f) else position
+        val whole = floor(p)
+        val a = Math.floorMod(whole.toInt(), n)
+        val b = (a + 1) % n
+        val frac = (p - whole).coerceIn(0f, 1f)
+        return colorLerp(tintFor(effectiveCards[a].book), tintFor(effectiveCards[b].book), frac)
+    }
+
+    fun stepBy(delta: Int) {
+        if (nNow <= 1) return
+        interaction++
+        if (open) setOpen(false)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val baseTarget = settlingTarget ?: position.roundToInt()
+        val target = if (nNow == 2) (baseTarget + delta).coerceIn(0, 1) else baseTarget + delta
+        flyTo(target.toFloat(), 0f, soft = false)
+    }
+
+    val title = activeBook?.title ?: "Open a book"
+    val author = activeBook?.author.orEmpty()
+
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(StageHeight)
+                .semantics {
+                    contentDescription = if (canSwipe) {
+                        if (author.isBlank()) "$title, ${front + 1} of $n" else "$title by $author, ${front + 1} of $n"
+                    } else {
+                        if (author.isBlank()) title else "$title by $author"
+                    }
+                    if (canSwipe) {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Next book") { stepBy(1); true },
+                            CustomAccessibilityAction("Previous book") { stepBy(-1); true }
+                        )
+                    }
+                }
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    enabled = canSwipe,
+                    onDragStarted = {
+                        flight[0]?.cancel()
+                        settlingTarget = null
+                        dragStartIndex = position.roundToInt()
+                        touching = true
+                        interaction++
+                        if (open) setOpen(false)
+                    },
+                    onDragStopped = { velocityPx ->
+                        touching = false
+                        interaction++
+                        val unit = (stageWidthPx[0] * 0.72f).coerceAtLeast(1f)
+                        val unitsPerSecond = -velocityPx / unit
+                        val target = if (nNow == 2) {
+                            when {
+                                unitsPerSecond >= 1.25f -> 1
+                                unitsPerSecond <= -1.25f -> 0
+                                else -> (position + unitsPerSecond * 0.16f).roundToInt().coerceIn(0, 1)
+                            }
+                        } else {
+                            val anchor = if (abs(position - dragStartIndex) > 1.0f) {
+                                position.roundToInt()
+                            } else {
+                                dragStartIndex
+                            }
+                            if (abs(unitsPerSecond) >= 1.25f && abs(position - anchor) < 0.5f) {
+                                anchor + if (unitsPerSecond > 0f) 1 else -1
+                            } else {
+                                (position + unitsPerSecond * 0.16f).roundToInt().coerceIn(anchor - 1, anchor + 1)
+                            }
+                        }
+                        flyTo(target.toFloat(), unitsPerSecond, soft = false)
+                    }
+                )
+                .clickable(
+                    interactionSource = rememberQuietInteraction(),
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = if (open) "Close the book" else "Open the book"
+                ) {
+                    if (activeBook == null) {
+                        onPrimaryAction()
+                    } else {
+                        interaction++
+                        setOpen(!open, activeBook.id)
+                    }
+                }
+        ) {
+            // Lamp light, its beam, drifting dust motes, and cover-tinted glow pool that lerps as you swipe.
+            Spacer(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        stageWidthPx[0] = size.width.coerceAtLeast(1f)
+                        drawDeskLight(
+                            night = night,
+                            tint = interpolatedTint(),
+                            lamp = motion.lamp.value,
+                            glow = motion.glow.value,
+                            hot = motion.pose.value,
+                            seconds = seconds()
+                        )
+                    }
+            )
+
+            if (effectiveCards.isEmpty()) {
+                val emptyArt = rememberHeroCoverArt(
+                    book = null,
+                    chapterNumber = 1,
+                    onTintResolved = { _, _ -> }
+                )
+                HoveringBookSlot(
+                    art = emptyArt,
+                    motion = motion,
+                    isOpenHost = true,
+                    night = night,
+                    bob = ::bob,
+                    rel = { 0f },
+                    tilt = { tilt.value },
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                visibleIndices.forEach { idx ->
+                    val card = effectiveCards[idx]
+                    val cardProgress = bookProgressMap[card.book.id]
+                        ?: if (card.book.id == book?.id) progress else null
+                    val cardIsResume = (cardProgress != null && !cardProgress.isFinished && cardProgress.progressFraction > 0.001f) ||
+                        (card.book.id == book?.id && isResume)
+                    val chapterNo = if (cardIsResume) (cardProgress?.chapterIndex ?: 0) + 1 else 1
+                    key(card.id) {
+                        val art = rememberHeroCoverArt(
+                            book = card.book,
+                            chapterNumber = chapterNo,
+                            cachedTint = card.book.coverUri?.let { coverTints[it] },
+                            onTintResolved = { uri, color -> coverTints[uri] = color }
+                        )
+                        HoveringBookSlot(
+                            art = art,
+                            motion = motion,
+                            isOpenHost = card.id == openBookId || (openBookId == null && idx == front),
+                            night = night,
+                            bob = ::bob,
+                            rel = { signedBookRel(idx, positionState.floatValue, nNow) },
+                            tilt = { if (idx == front) tilt.value else Offset.Zero },
+                            modifier = Modifier
+                                .matchParentSize()
+                                .zIndex(if (idx == front) 2f else 1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pilot lamps + rolling shop counter right beneath the lamp stage when multiple books can swap.
+        if (canSwipe) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .padding(top = 6.dp)
+                    .dostoyRise(delayMs = if (intro) 560 else 100, enabled = entrance),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DeskStageLamps(
+                    count = n,
+                    position = { positionState.floatValue },
+                    warm = { warm.value },
+                    onTapIndex = { tapped ->
+                        if (tapped != front) stepBy(tapped - front)
+                    }
+                )
+                DeskStageCounter(front = front, count = n, reduceMotion = reduceMotion)
+            }
+        }
+
+        // Title, author, live progress ribbon, and ivory key roll smoothly in the swipe direction.
+        AnimatedContent(
+            targetState = activeBook?.id ?: "empty",
+            modifier = Modifier
+                .fillMaxWidth()
+                .dostoyRise(delayMs = if (intro) 650 else 120, enabled = entrance),
+            transitionSpec = {
+                val fromIdx = effectiveCards.indexOfFirst { it.id == initialState }.coerceAtLeast(0)
+                val toIdx = effectiveCards.indexOfFirst { it.id == targetState }.coerceAtLeast(0)
+                val forward = n <= 2 || Math.floorMod(toIdx - fromIdx, n) <= n / 2
+                if (reduceMotion) {
+                    fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                } else {
+                    (slideInHorizontally(tween(260, easing = ShabekiMotion.Emphasized)) { if (forward) it / 8 else -it / 8 } +
+                        fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(180)) { if (forward) -it / 8 else it / 8 } +
+                            fadeOut(tween(140)))
+                }
+            },
+            label = "dostoyDeskMeta"
+        ) { targetId ->
+            val metaBook = effectiveCards.firstOrNull { it.id == targetId }?.book ?: activeBook
+            val metaTitle = metaBook?.title ?: "Open a book"
+            val metaAuthor = metaBook?.author.orEmpty()
+            val metaProgress = metaBook?.let {
+                bookProgressMap[it.id] ?: if (it.id == book?.id) progress else null
+            }
+            val metaIsResume = metaBook != null && (
+                (metaProgress != null && !metaProgress.isFinished && metaProgress.progressFraction > 0.001f) ||
+                    (metaBook.id == book?.id && isResume)
+                )
+            val metaTimeLeft = metaBook?.let {
+                if (it.id == book?.id && timeLeft != null) timeLeft
+                else estimateBookTimeLeftLabel(it, metaProgress, measuredWpm)
+            }
+            val metaKeyLabel = when {
+                metaBook == null -> "Browse books"
+                metaIsResume && metaBook.mediaType == BookMediaType.AUDIOBOOK -> "Resume audio"
+                metaIsResume -> "Resume"
+                else -> "Open book"
+            }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (canSwipe) 10.dp else 16.dp)
+                        .clickable(
+                            interactionSource = rememberQuietInteraction(),
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = "Book details"
+                        ) {
+                            if (metaBook == null) onPrimaryAction()
+                            else {
+                                interaction++
+                                onOpenBookDetail(metaBook)
+                            }
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = metaTitle,
+                        style = TextStyle(
+                            fontFamily = NewsreaderFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 26.sp,
+                            lineHeight = 30.sp,
+                            letterSpacing = (-0.2).sp,
+                            textAlign = TextAlign.Center
+                        ),
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (metaBook == null) "Free e-books, poetry and audiobooks" else metaAuthor,
+                        style = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 13.5.sp, lineHeight = 18.sp, textAlign = TextAlign.Center),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
+                if (metaBook != null && metaIsResume && metaProgress != null) {
+                    val fraction = if (metaProgress.isFinished) 1f else metaProgress.progressFraction.coerceIn(0f, 1f)
+                    val pct = (fraction * 100f).roundToInt()
+                    val chapters = metaBook.chapterCount
+                    val place = when {
+                        metaProgress.isFinished -> "Finished"
+                        chapters > 0 -> "Chapter ${(metaProgress.chapterIndex + 1).coerceAtMost(chapters)} of $chapters"
+                        else -> "$pct% read"
+                    }
+                    val riffle = remember(metaBook.id) { Animatable(if (entranceActive) 0f else 1f) }
+                    LaunchedEffect(metaBook.id) {
+                        if (riffle.value < 1f) {
+                            riffle.animateTo(
+                                1f,
+                                tween(
+                                    durationMillis = if (intro && entranceActive) 1000 else 520,
+                                    delayMillis = if (intro && entranceActive) 1050 else 80,
+                                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                )
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp)
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                text = place,
+                                style = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 12.5.sp, lineHeight = 16.sp),
+                                color = colors.onSurfaceVariant
+                            )
+                            Text(
+                                text = "$pct%",
+                                style = TextStyle(fontFamily = IbmPlexSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp),
+                                color = colors.onSurface
+                            )
+                        }
+                        PageEdgeProgress(
+                            fraction = fraction,
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .semantics { contentDescription = "$pct% read" },
+                            reveal = { riffle.value }
+                        )
+                    }
+                }
+
+                ShabekiKey(
+                    onClick = {
+                        interaction++
+                        if (metaBook == null) {
+                            onPrimaryAction()
+                        } else {
+                            val wasOpen = open && openBookId == metaBook.id
+                            if (!wasOpen) setOpen(true, metaBook.id)
+                            scope.launch {
+                                // Let the cover swing most of the way before the reader takes over.
+                                delay(if (wasOpen) 60L else 420L)
+                                if (metaIsResume) onResumeBook(metaBook) else onOpenBookDetail(metaBook)
+                                delay(900L)
+                                setOpen(false)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (metaBook != null && metaIsResume && metaProgress != null) 22.dp else 18.dp),
+                    finish = KeyFinish.Ivory,
+                    minFaceHeight = 48.dp,
+                    contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
+                    onClickLabel = metaKeyLabel
+                ) {
+                    Icon(
+                        imageVector = if (metaBook?.mediaType == BookMediaType.AUDIOBOOK) ShabekiIcons.Headphones else ShabekiIcons.MenuBook,
+                        contentDescription = null,
+                        tint = parts.keyInk,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = metaKeyLabel,
+                        style = TextStyle(fontFamily = IbmPlexSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+                        color = parts.keyInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (metaTimeLeft != null) {
+                        Text(
+                            text = metaTimeLeft,
+                            style = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 13.sp),
+                            color = parts.keyInk.copy(alpha = 0.72f),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberHeroCoverArt(
+    book: BookItem?,
+    chapterNumber: Int,
+    cachedTint: Color? = null,
+    onTintResolved: (String, Color) -> Unit
+): CoverArt {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
     val title = book?.title ?: "Open a book"
     val author = book?.author.orEmpty()
     val printed = remember(title) { printedCoverFor(title) }
 
-    // The cover image is decoded in software so it can be drawn in perspective and sampled for light.
+    // Decoded in software so it can be drawn through a perspective matrix and sampled for lamp light.
     val coverUri = book?.coverUri?.takeIf { it.isNotBlank() }
     val painter = rememberAsyncImagePainter(
         model = remember(coverUri) {
@@ -205,23 +870,26 @@ internal fun DostoyDeskStage(
     )
     val painterState = painter.state
     val loadedPainter = if (painterState is AsyncImagePainter.State.Success) painter else null
-    var coverTint by remember(coverUri) { mutableStateOf<Color?>(null) }
-    LaunchedEffect(painterState) {
+    var localTint by remember(coverUri) { mutableStateOf(cachedTint) }
+    LaunchedEffect(painterState, coverUri) {
+        if (coverUri == null) return@LaunchedEffect
         val bitmap = ((painterState as? AsyncImagePainter.State.Success)?.result?.drawable as? BitmapDrawable)?.bitmap
             ?: return@LaunchedEffect
-        coverTint = withContext(Dispatchers.Default) {
+        val resolved = withContext(Dispatchers.Default) {
             runCatching {
                 val palette = Palette.from(bitmap).maximumColorCount(12).generate()
                 val rgb = palette.getVibrantColor(palette.getDominantColor(0))
                 if (rgb == 0) null else Color(rgb)
             }.getOrNull()
         }
+        if (resolved != null) {
+            localTint = resolved
+            onTintResolved(coverUri, resolved)
+        }
     }
-    val tint = coverTint ?: printed.board
+    val tint = localTint ?: cachedTint ?: printed.board
 
-    val measurer = rememberTextMeasurer()
-    val chapterNumber = if (isResume) (progress?.chapterIndex ?: 0) + 1 else 1
-    val art = remember(title, author, loadedPainter, chapterNumber, density, tint) {
+    return remember(title, author, loadedPainter, chapterNumber, density, tint) {
         with(density) {
             val titleSize = 19.dp.toSp()
             CoverArt(
@@ -250,256 +918,188 @@ internal fun DostoyDeskStage(
             )
         }
     }
+}
 
-    // The entrance plays when the desk opens, not again when the list scrolls back up to the book.
-    var entered by rememberSaveable { mutableStateOf(false) }
-    val entrance = remember { !entered }
-    val intro = playIntro && entrance
-    LaunchedEffect(Unit) { entered = true }
-
-    val motion = remember { HeroBookMotion(intro = entrance) }
-    var open by remember { mutableStateOf(false) }
-    val frameNanos = remember { mutableLongStateOf(0L) }
-    val startNanos = remember { System.nanoTime() }
-
-    LaunchedEffect(Unit) {
-        if (!entrance) return@LaunchedEffect
-        if (intro) {
-            launch {
-                motion.lamp.animateTo(1f, keyframes {
-                    durationMillis = 1200
-                    delayMillis = 150
-                    0f at 0
-                    0.75f at 84
-                    0.1f at 132
-                    0.9f at 228
-                    0.3f at 300
-                    1f at 456
-                })
-            }
-            launch { motion.glow.animateTo(1f, tween(1500, delayMillis = 500, easing = LinearOutSlowInEasing)) }
-            launch { motion.drop.animateTo(1f, tween(1150, delayMillis = 300, easing = DropEasing)) }
-        } else {
-            launch { motion.lamp.animateTo(1f, tween(260)) }
-            launch { motion.glow.animateTo(1f, tween(420)) }
-            launch { motion.drop.animateTo(1f, tween(520, easing = DealEasing)) }
-        }
-    }
-    LaunchedEffect(Unit) {
-        while (true) withFrameNanos { frameNanos.longValue = it }
-    }
-
-    fun seconds(): Float = ((frameNanos.longValue - startNanos).coerceAtLeast(0L) / 1_000_000_000.0).toFloat()
-    // The book bobs on a 6.5 s breath; 0 at rest, 1 at the top.
-    fun bob(): Float = (1f - cos(seconds() * 2f * PI.toFloat() / 6.5f)) / 2f
-
-    fun setOpen(target: Boolean) {
-        open = target
-        scope.launch { motion.swing(target) }
-    }
-
-    val keyLabel = when {
-        book == null -> "Browse books"
-        isResume && book.mediaType == BookMediaType.AUDIOBOOK -> "Resume audio"
-        isResume -> "Resume"
-        else -> "Open book"
-    }
-
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Box(
+@Composable
+private fun HoveringBookSlot(
+    art: CoverArt,
+    motion: HeroBookMotion,
+    isOpenHost: Boolean,
+    night: Boolean,
+    bob: () -> Float,
+    rel: () -> Float,
+    tilt: () -> Offset,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        // The book's shadow on the desk breathes with the float, widens as it opens, and tracks the book sideways.
+        Spacer(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(StageHeight)
-                .semantics { contentDescription = if (author.isBlank()) title else "$title by $author" }
-                .clickable(
-                    interactionSource = rememberQuietInteraction(),
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = if (open) "Close the book" else "Open the book"
-                ) { if (book == null) onPrimaryAction() else setOpen(!open) }
-        ) {
-            // Lamp light, its beam and the dust in it.
-            Spacer(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawBehind {
-                        drawDeskLight(
-                            night = night,
-                            tint = tint,
-                            lamp = motion.lamp.value,
-                            glow = motion.glow.value,
-                            hot = motion.pose.value,
-                            seconds = seconds()
+                .align(Alignment.TopCenter)
+                .padding(top = 196.dp)
+                .size(width = 220.dp, height = 32.dp)
+                .graphicsLayer {
+                    val r = rel()
+                    val dist = abs(r).coerceIn(0f, 1.3f)
+                    val fade = 1f - deskSmoothStep((dist - 0.16f) / 0.78f)
+                    val b = bob()
+                    val drop = motion.drop.value.coerceIn(0f, 1f)
+                    val poseVal = if (isOpenHost) motion.pose.value else 0f
+                    translationX = r * (size.width * 1.15f)
+                    val s = lerp(1f, 0.74f, deskSmoothStep(dist))
+                    scaleX = lerp(0.35f, 1f, drop) * lerp(1f, 1.6f, poseVal) * (1f - 0.12f * b) * s
+                    scaleY = s
+                    alpha = drop * (1f - 0.3f * b) * fade
+                }
+                .drawBehind {
+                    scale(scaleX = size.width / size.height, scaleY = 1f) {
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(Color.Black.copy(alpha = if (night) 0.8f else 0.4f), Color.Transparent),
+                                center = center,
+                                radius = size.height / 2f
+                            ),
+                            radius = size.height / 2f
                         )
                     }
-            )
-            // The book's shadow on the desk breathes with the float and widens as it opens.
-            Spacer(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 196.dp)
-                    .size(width = 220.dp, height = 32.dp)
-                    .graphicsLayer {
-                        val b = bob()
-                        val drop = motion.drop.value.coerceIn(0f, 1f)
-                        scaleX = lerp(0.35f, 1f, drop) * lerp(1f, 1.6f, motion.pose.value) * (1f - 0.12f * b)
-                        alpha = drop * (1f - 0.3f * b)
-                    }
-                    .drawBehind {
-                        scale(scaleX = size.width / size.height, scaleY = 1f) {
-                            drawCircle(
-                                Brush.radialGradient(
-                                    listOf(Color.Black.copy(alpha = if (night) 0.8f else 0.4f), Color.Transparent),
-                                    center = center,
-                                    radius = size.height / 2f
-                                ),
-                                radius = size.height / 2f
-                            )
-                        }
-                    }
-            )
-            // The book itself.
-            Spacer(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        val d = motion.drop.value
-                        alpha = d.coerceIn(0f, 1f)
-                        translationY = -46.dp.toPx() * (1f - d) - 6.dp.toPx() * bob()
-                        val s = lerp(0.94f, 1f, d)
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .drawBehind { drawHeroBook(motion, art) }
-            )
-        }
+                }
+        )
 
-        Column(
+        // The 3D hovering book itself: sweeps, rotates gently in yaw, and fades as it enters/leaves the beam.
+        Spacer(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp)
-                .dostoyRise(delayMs = if (intro) 650 else 120, enabled = entrance)
-                .clickable(
-                    interactionSource = rememberQuietInteraction(),
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = "Book details"
-                ) { if (book == null) onPrimaryAction() else onOpenDetail() },
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+                .matchParentSize()
+                .graphicsLayer {
+                    val r = rel()
+                    val dist = abs(r).coerceIn(0f, 1.3f)
+                    val d = motion.drop.value
+                    val fade = 1f - deskSmoothStep((dist - 0.18f) / 0.76f)
+                    val s = lerp(0.94f, 1f, d) * lerp(1f, 0.78f, deskSmoothStep(dist))
+                    translationX = r * (size.width * 0.72f)
+                    translationY = -46.dp.toPx() * (1f - d) - 6.dp.toPx() * bob() + dist * 14.dp.toPx()
+                    scaleX = s
+                    scaleY = s
+                    alpha = d.coerceIn(0f, 1f) * fade
+                }
+                .drawBehind {
+                    val r = rel()
+                    if (abs(r) > 1.15f) return@drawBehind
+                    val k = tilt()
+                    drawHeroBook(
+                        m = motion,
+                        art = art,
+                        isOpenHost = isOpenHost,
+                        extraRy = r * 24f + k.x * 3.5f,
+                        extraRx = -k.y * 2.5f
+                    )
+                }
+        )
+    }
+}
+
+@Composable
+private fun DeskStageCounter(front: Int, count: Int, reduceMotion: Boolean) {
+    val typo = LocalShabekiTypography.current
+    val colors = LocalShabekiColors.current
+    val style = typo.monoMicro.copy(fontSize = 11.sp, letterSpacing = 1.sp)
+    var shown by remember { mutableIntStateOf(front) }
+    var from by remember { mutableIntStateOf(front) }
+    var forward by remember { mutableStateOf(true) }
+    val roll = remember { Animatable(1f) }
+    LaunchedEffect(front, count) {
+        if (front == shown) return@LaunchedEffect
+        if (reduceMotion || count < 2) {
+            shown = front
+            from = front
+            return@LaunchedEffect
+        }
+        forward = Math.floorMod(front - shown, count) <= count / 2
+        from = shown
+        shown = front
+        roll.snapTo(0f)
+        roll.animateTo(1f, tween(300, easing = ShabekiMotion.Emphasized))
+    }
+    fun two(i: Int) = (i + 1).toString().padStart(2, '0')
+    Row(modifier = Modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.clipToBounds()) {
             Text(
-                text = title,
-                style = TextStyle(
-                    fontFamily = NewsreaderFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 26.sp,
-                    lineHeight = 30.sp,
-                    letterSpacing = (-0.2).sp,
-                    textAlign = TextAlign.Center
-                ),
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = if (book == null) "Free e-books, poetry and audiobooks" else author,
-                style = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 13.5.sp, lineHeight = 18.sp, textAlign = TextAlign.Center),
+                text = two(from),
+                style = style,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-
-        if (book != null && isResume && progress != null) {
-            val fraction = if (progress.isFinished) 1f else progress.progressFraction.coerceIn(0f, 1f)
-            val pct = (fraction * 100f).roundToInt()
-            val chapters = book.chapterCount
-            val place = when {
-                progress.isFinished -> "Finished"
-                chapters > 0 -> "Chapter ${(progress.chapterIndex + 1).coerceAtMost(chapters)} of $chapters"
-                else -> "$pct% read"
-            }
-            val riffle = remember { Animatable(if (entrance) 0f else 1f) }
-            LaunchedEffect(Unit) {
-                if (riffle.value < 1f) riffle.animateTo(1f, tween(1000, delayMillis = if (intro) 1050 else 200, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp)
-                    .dostoyRise(delayMs = if (intro) 800 else 160, enabled = entrance)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        text = place,
-                        style = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 12.5.sp, lineHeight = 16.sp),
-                        color = colors.onSurfaceVariant
-                    )
-                    Text(
-                        text = "$pct%",
-                        style = TextStyle(fontFamily = IbmPlexSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp),
-                        color = colors.onSurface
-                    )
+                modifier = Modifier.graphicsLayer {
+                    val p = roll.value
+                    translationY = (if (forward) -size.height else size.height) * p
+                    alpha = 1f - deskSmoothStep(p * 1.5f)
                 }
-                PageEdgeProgress(
-                    fraction = fraction,
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .semantics { contentDescription = "$pct% read" },
-                    reveal = { riffle.value }
-                )
-            }
-        }
-
-        ShabekiKey(
-            onClick = {
-                if (book == null) {
-                    onPrimaryAction()
-                } else {
-                    val wasOpen = open
-                    if (!wasOpen) setOpen(true)
-                    scope.launch {
-                        // Let the cover swing most of the way before the reader takes over.
-                        delay(if (wasOpen) 60L else 420L)
-                        onPrimaryAction()
-                        delay(900L)
-                        setOpen(false)
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = if (book != null && isResume && progress != null) 26.dp else 20.dp)
-                .dostoyRise(delayMs = if (intro) 920 else 200, enabled = entrance),
-            finish = KeyFinish.Ivory,
-            minFaceHeight = 48.dp,
-            contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
-            onClickLabel = keyLabel
-        ) {
-            Icon(
-                imageVector = if (book?.mediaType == BookMediaType.AUDIOBOOK) ShabekiIcons.Headphones else ShabekiIcons.MenuBook,
-                contentDescription = null,
-                tint = parts.keyInk,
-                modifier = Modifier.size(19.dp)
             )
-            Spacer(Modifier.width(10.dp))
             Text(
-                text = keyLabel,
-                style = TextStyle(fontFamily = IbmPlexSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-                color = parts.keyInk,
-                modifier = Modifier.weight(1f)
+                text = two(shown),
+                style = style,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer {
+                    val p = roll.value
+                    translationY = (if (forward) size.height else -size.height) * (1f - p)
+                    alpha = deskSmoothStep(p * 1.5f)
+                }
             )
-            if (timeLeft != null && book != null) {
-                Text(
-                    text = timeLeft,
-                    style = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 13.sp),
-                    color = parts.keyInk.copy(alpha = 0.72f),
-                    maxLines = 1
-                )
+        }
+        Text(text = " / ${count.toString().padStart(2, '0')}", style = style, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DeskStageLamps(
+    count: Int,
+    position: () -> Float,
+    warm: () -> Float,
+    onTapIndex: (Int) -> Unit
+) {
+    val colors = LocalShabekiColors.current
+    val parts = currentPartColors()
+    val pitch = 15.dp
+    val latestOnTap by rememberUpdatedState(onTapIndex)
+    Canvas(
+        modifier = Modifier
+            .size(width = pitch * count, height = 20.dp)
+            .graphicsLayer()
+            .pointerInput(count) {
+                detectTapGestures { offset ->
+                    val idx = (offset.x / pitch.toPx()).toInt().coerceIn(0, count - 1)
+                    latestOnTap(idx)
+                }
             }
+    ) {
+        val p = position()
+        val pitchPx = pitch.toPx()
+        val nearest = Math.floorMod(p.roundToInt(), count)
+        for (i in 0 until count) {
+            val raw = abs(i - p) % count
+            val distance = min(raw, count - raw)
+            var level = (1f - distance).coerceIn(0f, 1f)
+            if (i == (nearest + 1) % count) level = max(level, warm())
+            drawPilotLamp(
+                center = Offset(pitchPx * i + pitchPx / 2f, size.height / 2f),
+                lampRadius = 2.6.dp.toPx(),
+                level = level,
+                lampOn = colors.lamp,
+                lampOff = colors.lampOff,
+                bezel = parts.bezel,
+                bezelRadius = 4.6.dp.toPx()
+            )
         }
     }
+}
+
+private fun signedBookRel(i: Int, position: Float, n: Int): Float {
+    if (n <= 1) return 0f
+    if (n == 2) return i - position
+    val raw = ((i - position) % n + n) % n
+    return if (raw > n / 2f) raw - n else raw
+}
+
+private fun deskSmoothStep(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
 }
 
 /** The board is the cover colour taken down, so the inside of the cover reads as cloth. */
@@ -610,14 +1210,24 @@ private val faceMatrix = NativeMatrix()
 private val faceSrc = FloatArray(8)
 private val faceDst = FloatArray(8)
 
-private fun DrawScope.drawHeroBook(m: HeroBookMotion, art: CoverArt) {
+private fun DrawScope.drawHeroBook(
+    m: HeroBookMotion,
+    art: CoverArt,
+    isOpenHost: Boolean,
+    extraRy: Float = 0f,
+    extraRx: Float = 0f
+) {
     val w = BookW.toPx()
     val h = BookH.toPx()
     val t = BookT.toPx()
     val dp = density
-    val pose = m.pose.value
-    val ry = lerp(-26f, -4f, pose)
-    val rx = lerp(5f, 8f, pose)
+    val pose = if (isOpenHost) m.pose.value else 0f
+    val coverVal = if (isOpenHost) m.cover.value else 0f
+    val leaf1Val = if (isOpenHost) m.leaf1.value else 0f
+    val leaf2Val = if (isOpenHost) m.leaf2.value else 0f
+    val leaf3Val = if (isOpenHost) m.leaf3.value else 0f
+    val ry = lerp(-26f, -4f, pose) + extraRy
+    val rx = lerp(5f, 8f, pose) + extraRx
     val shift = lerp(0f, 66f * dp, pose)
     val left = (size.width - w) / 2f
     val cy = h / 2f
@@ -666,10 +1276,10 @@ private fun DrawScope.drawHeroBook(m: HeroBookMotion, art: CoverArt) {
     }
 
     val hingedPieces = listOf(
-        hingedQuad(Part.Leaf, pageW, pageTop, pageBottom, -157f * m.leaf3.value, t / 2f - 0.9f * dp),
-        hingedQuad(Part.Leaf, pageW, pageTop, pageBottom, -159.5f * m.leaf2.value, t / 2f - 0.6f * dp),
-        hingedQuad(Part.Leaf, pageW, pageTop, pageBottom, -162f * m.leaf1.value, t / 2f - 0.3f * dp),
-        hingedQuad(Part.Cover, w, top, bottom, -165f * m.cover.value, t / 2f)
+        hingedQuad(Part.Leaf, pageW, pageTop, pageBottom, -157f * leaf3Val, t / 2f - 0.9f * dp),
+        hingedQuad(Part.Leaf, pageW, pageTop, pageBottom, -159.5f * leaf2Val, t / 2f - 0.6f * dp),
+        hingedQuad(Part.Leaf, pageW, pageTop, pageBottom, -162f * leaf1Val, t / 2f - 0.3f * dp),
+        hingedQuad(Part.Cover, w, top, bottom, -165f * coverVal, t / 2f)
     ).sortedBy { it.depth }
 
     for (q in statics) drawFace(q, art, left, cy, w, camera)
@@ -808,7 +1418,7 @@ private fun DrawScope.drawCoverFront(w: Float, h: Float, art: CoverArt) {
             ),
             size = Size(w, h)
         )
-        drawRect(Color.Black.copy(alpha = 0.08f), size = Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1f * dp))
+        drawRect(Color.Black.copy(alpha = 0.08f), size = Size(w, h), style = Stroke(1f * dp))
     }
 }
 

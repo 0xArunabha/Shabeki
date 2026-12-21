@@ -1,10 +1,5 @@
 package com.shabeki.player.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -194,47 +189,35 @@ internal fun DostoyDeskScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Immersive book swap stack (falls back to single 3D book under lamp when < 2 cards).
+        // 1. The hovering 3D book under the lamp, with swipeable book transitions when multiple books exist.
         item(key = "dostoy_desk_stage") {
-            val showBookCrate = bookCrateCards.size >= 2
-            AnimatedContent(
-                targetState = showBookCrate,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
-                label = "dostoyHeroStageSwitch"
-            ) { useCrate ->
-                if (useCrate && bookCrateCards.isNotEmpty()) {
-                    BookCrateStage(
-                        cards = bookCrateCards,
-                        crateKey = hotCatalog.activeBookChipId,
-                        bookProgressMap = bookProgressMap,
-                        measuredWpm = measuredWpm,
-                        scrollLean = {
-                            if (listState.firstVisibleItemIndex > 0) 1f
-                            else (listState.firstVisibleItemScrollOffset / leanRangePx).coerceIn(0f, 1f)
-                        },
-                        onOpenDetail = onOpenBookDetail,
-                        onResumeBook = onResumeBook
-                    )
-                } else {
-                    DostoyDeskStage(
-                        book = heroBook,
-                        progress = heroProgress,
-                        isResume = recentResumeBook != null,
-                        timeLeft = heroTimeLeft,
-                        playIntro = playIntro,
-                        onPrimaryAction = {
-                            when {
-                                recentResumeBook != null -> onResumeBook(recentResumeBook)
-                                heroBook != null -> onOpenBookDetail(heroBook)
-                                else -> onOpenCatalog(DostoyCatalogFilter.ALL)
-                            }
-                        },
-                        onOpenDetail = {
-                            if (heroBook != null) onOpenBookDetail(heroBook) else onOpenCatalog(DostoyCatalogFilter.ALL)
-                        }
-                    )
-                }
-            }
+            DostoyDeskStage(
+                book = heroBook,
+                progress = heroProgress,
+                isResume = recentResumeBook != null,
+                timeLeft = heroTimeLeft,
+                playIntro = playIntro,
+                cards = bookCrateCards,
+                crateKey = hotCatalog.activeBookChipId,
+                bookProgressMap = bookProgressMap,
+                measuredWpm = measuredWpm,
+                scrollLean = {
+                    if (listState.firstVisibleItemIndex > 0) 1f
+                    else (listState.firstVisibleItemScrollOffset / leanRangePx).coerceIn(0f, 1f)
+                },
+                onPrimaryAction = {
+                    when {
+                        recentResumeBook != null -> onResumeBook(recentResumeBook)
+                        heroBook != null -> onOpenBookDetail(heroBook)
+                        else -> onOpenCatalog(DostoyCatalogFilter.ALL)
+                    }
+                },
+                onOpenDetail = {
+                    if (heroBook != null) onOpenBookDetail(heroBook) else onOpenCatalog(DostoyCatalogFilter.ALL)
+                },
+                onResumeBook = onResumeBook,
+                onOpenBookDetail = onOpenBookDetail
+            )
         }
 
         // 2. Most read on this phone: wide reading-progress cards with live ribbon.
