@@ -81,7 +81,9 @@ fun BookDetailPage(
     playlists: List<ShabekiPlaylist> = emptyList(),
     pairedPlaylistId: String? = null,
     onPairPlaylist: (String?) -> Unit = {},
-    onShareBookCard: () -> Unit = {}
+    onShareBookCard: () -> Unit = {},
+    onOpenAuthor: (String) -> Unit = {},
+    onOpenShelfPicker: (BookItem) -> Unit = {}
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -260,13 +262,34 @@ fun BookDetailPage(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Text(
-                            text = stylizeScriptText(book.author),
-                            style = typo.bodyMedium.copy(fontSize = 15.sp).forScript(book.author),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (book.author.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "More by ${book.author}"
+                                    ) { onOpenAuthor(book.author) }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = stylizeScriptText(book.author),
+                                    style = typo.bodyMedium.copy(fontSize = 15.sp).forScript(book.author),
+                                    color = colors.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = ShabekiIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.primary.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
 
                         if (book.narrator.isNotBlank()) {
                             val readBy = "Read by ${book.narrator}"
@@ -507,6 +530,31 @@ fun BookDetailPage(
                                 Text("Add audio", style = typo.monoMicro.copy(fontWeight = FontWeight.Bold), color = colors.onSurface)
                             }
                         }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceContainer)
+                                .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Add to shelf"
+                                ) { onOpenShelfPicker(book) }
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = ShabekiIcons.PlaylistAdd,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add to shelf", style = typo.uiMicro, color = colors.onSurface)
+                        }
                     }
                 } else {
                     val hasProgress = progress != null &&
@@ -641,6 +689,31 @@ fun BookDetailPage(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceContainer)
+                                .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Add to shelf"
+                                ) { onOpenShelfPicker(book) }
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = ShabekiIcons.PlaylistAdd,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add to shelf", style = typo.uiMicro, color = colors.onSurface)
                         }
                     }
                 }

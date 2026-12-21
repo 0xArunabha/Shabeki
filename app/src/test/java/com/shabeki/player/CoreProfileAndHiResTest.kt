@@ -304,7 +304,7 @@ class CoreProfileAndHiResTest {
 
     @Test
     fun backupCodecV3RoundTripsProfilesAndAcousticsWhileDecodingLegacyV2() {
-        assertEquals(3, ShabekiBackupCodec.FORMAT_VERSION)
+        assertEquals(4, ShabekiBackupCodec.FORMAT_VERSION)
 
         val profile = ListenerProfile(
             displayName = "Arunabha",
@@ -380,7 +380,7 @@ class CoreProfileAndHiResTest {
         )
 
         val encoded = ShabekiBackupCodec.encode(payload, nowMs = 1_750_000_000_000L)
-        assertEquals(3, JSONObject(encoded).getInt("version"))
+        assertEquals(4, JSONObject(encoded).getInt("version"))
 
         val decoded = ShabekiBackupCodec.decode(encoded)
         assertEquals(profile, decoded.listenerProfile)

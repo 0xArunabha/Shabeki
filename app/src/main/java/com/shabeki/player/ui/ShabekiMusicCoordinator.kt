@@ -10,7 +10,11 @@ import com.shabeki.player.data.lyrics.AutoSyncStatus
 import com.shabeki.player.data.lyrics.LyricsAutoSyncEngine
 import com.shabeki.player.data.lyrics.LyricsRepository
 import com.shabeki.player.data.model.AlbumCrate
+import com.shabeki.player.data.model.AlbumDetailState
+import com.shabeki.player.data.model.ArtistProfileState
+import com.shabeki.player.data.model.CatalogPageAggregator
 import com.shabeki.player.data.model.LastSessionMode
+import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.LyricsResult
 import com.shabeki.player.data.model.MainDestination
@@ -59,8 +63,14 @@ internal class ShabekiMusicCoordinator(
     private val scrobbleClient: ScrobbleClient,
     private val playback: StateFlow<PlaybackSnapshot>,
     private val rescanTrigger: MutableStateFlow<Int>,
-    private val lyricsAutoSyncEngine: LyricsAutoSyncEngine? = null
+    private val lyricsAutoSyncEngine: LyricsAutoSyncEngine? = null,
+    private val listeningLogs: StateFlow<List<ListeningLogEntry>>? = null
 ) {
+    private sealed interface MusicOverlayEntry {
+        data class Album(val state: AlbumDetailState, val seedTrack: Track?) : MusicOverlayEntry
+        data class Artist(val state: ArtistProfileState, val seedTrack: Track?) : MusicOverlayEntry
+    }
+
     private var lastLoggedTrackId: String? = null
     private var currentLogRowId: Long = 0L
     private var lastScrobbledTrackId: String? = null
@@ -72,6 +82,11 @@ internal class ShabekiMusicCoordinator(
     private var autoSyncJob: Job? = null
     private var startRadioJob: Job? = null
     private var autoplayJob: Job? = null
+    private var albumLoadJob: Job? = null
+    private var artistLoadJob: Job? = null
+    private var activeAlbumSeedTrack: Track? = null
+    private var activeArtistSeedTrack: Track? = null
+    private val musicOverlayStack = ArrayDeque<MusicOverlayEntry>()
     private var radioSeedVideoId: String? = null
     private var radioContinuationToken: String? = null
     private var radioRelatedBrowseId: String? = null
@@ -421,6 +436,317 @@ internal class ShabekiMusicCoordinator(
         scope.launch {
             repository.removeSavedHiResTrack(trackId)
         }
+    }
+
+    // ── Album Detail & Artist Profile ───────────────────────────
+
+    fun openAlbumDetail(seedTrack: Track) {
+        val albumTitle = seedTrack.album.trim().ifBlank { return }
+        val artistName = seedTrack.artist.trim()
+        openAlbumDetailInternal(
+            albumTitle = albumTitle,
+            artistName = artistName,
+            seedTrack = seedTrack,
+            extraTracks = emptyList(),
+            yearLabel = seedTrack.yearLabel,
+            albumIdHint = seedTrack.folderName.takeIf { seedTrack.sourceType == SourceType.NAVIDROME && it.isNotBlank() }
+        )
+    }
+
+    fun openAlbumDetail(crate: AlbumCrate) {
+        val seed = crate.tracks.firstOrNull() ?: return
+        val albumTitle = crate.title.trim().ifBlank { seed.album.trim() }.ifBlank { return }
+        val artistName = crate.artist.trim().ifBlank { seed.artist.trim() }
+        openAlbumDetailInternal(
+            albumTitle = albumTitle,
+            artistName = artistName,
+            seedTrack = seed,
+            extraTracks = crate.tracks,
+            yearLabel = crate.year.ifBlank { seed.yearLabel },
+            albumIdHint = seed.folderName.takeIf { seed.sourceType == SourceType.NAVIDROME && it.isNotBlank() }
+        )
+    }
+
+    private fun openAlbumDetailInternal(
+        albumTitle: String,
+        artistName: String,
+        seedTrack: Track,
+        extraTracks: List<Track>,
+        yearLabel: String,
+        albumIdHint: String?
+    ) {
+        albumLoadJob?.cancel()
+        val currentState = uiState.value
+        val curArtist = currentState.artistProfileState
+        if (curArtist != null) {
+            musicOverlayStack.addLast(MusicOverlayEntry.Artist(curArtist, activeArtistSeedTrack))
+        } else if (currentState.albumDetailState == null) {
+            musicOverlayStack.clear()
+        }
+        activeAlbumSeedTrack = seedTrack
+        val localTracks = (extraTracks + CatalogPageAggregator.findLocalAlbumTracks(
+            allTracks = currentState.allTracks,
+            crates = currentState.crates,
+            albumTitle = albumTitle,
+            artistName = artistName
+        )).distinctBy { it.id }
+        val needsRemote = seedTrack.sourceType == SourceType.NAVIDROME ||
+            seedTrack.sourceType == SourceType.ARCHIVE_ORG ||
+            seedTrack.sourceType == SourceType.YTM
+        val key = "${seedTrack.sourceType.name}:${albumIdHint ?: "$artistName|$albumTitle"}"
+        val initialState = AlbumDetailState(
+            key = key,
+            title = albumTitle,
+            artist = artistName,
+            artistBrowseId = seedTrack.artistBrowseId,
+            artworkUri = seedTrack.artworkUri,
+            localCoverRes = seedTrack.localCoverRes,
+            yearLabel = yearLabel,
+            sourceType = seedTrack.sourceType,
+            albumId = albumIdHint,
+            tracks = localTracks,
+            isLoading = needsRemote,
+            errorMessage = null
+        )
+        uiState.update {
+            it.copy(
+                albumDetailState = initialState,
+                artistProfileState = null
+            )
+        }
+        if (needsRemote) {
+            loadRemoteAlbumTracks(initialState, seedTrack)
+        }
+    }
+
+    fun retryAlbumDetail() {
+        val current = uiState.value.albumDetailState ?: return
+        val seed = activeAlbumSeedTrack ?: current.tracks.firstOrNull() ?: return
+        albumLoadJob?.cancel()
+        uiState.update { state ->
+            state.copy(albumDetailState = state.albumDetailState?.copy(isLoading = true, errorMessage = null))
+        }
+        loadRemoteAlbumTracks(current, seed)
+    }
+
+    fun dismissAlbumDetail() {
+        albumLoadJob?.cancel()
+        val prev = musicOverlayStack.removeLastOrNull()
+        uiState.update {
+            when (prev) {
+                is MusicOverlayEntry.Artist -> {
+                    activeArtistSeedTrack = prev.seedTrack
+                    it.copy(albumDetailState = null, artistProfileState = prev.state)
+                }
+                is MusicOverlayEntry.Album -> {
+                    activeAlbumSeedTrack = prev.seedTrack
+                    it.copy(albumDetailState = prev.state, artistProfileState = null)
+                }
+                null -> it.copy(albumDetailState = null, artistProfileState = null)
+            }
+        }
+    }
+
+    private fun loadRemoteAlbumTracks(initial: AlbumDetailState, seed: Track) {
+        albumLoadJob = scope.launch {
+            var errorMsg: String? = null
+            val remoteTracks: List<Track> = try {
+                when (seed.sourceType) {
+                    SourceType.NAVIDROME -> {
+                        val albumId = initial.albumId ?: seed.folderName.takeIf { it.isNotBlank() }
+                        if (albumId.isNullOrBlank()) {
+                            emptyList()
+                        } else {
+                            navidromeProvider.loadAlbumTracks(albumId).getOrElse { err ->
+                                errorMsg = err.message ?: "Could not load this album."
+                                emptyList()
+                            }
+                        }
+                    }
+                    SourceType.ARCHIVE_ORG -> {
+                        val identifier = extractArchiveIdentifier(seed)
+                        if (identifier.isNullOrBlank()) {
+                            emptyList()
+                        } else {
+                            repository.archiveOrgProvider.loadFullAlbum(identifier).getOrElse { err ->
+                                errorMsg = err.message ?: "Could not load this album."
+                                emptyList()
+                            }
+                        }
+                    }
+                    SourceType.YTM -> {
+                        val query = "${initial.artist} ${initial.title}".trim()
+                        val candidates = repository.ytmProvider.search(query)
+                        CatalogPageAggregator.filterTracksForAlbum(
+                            candidates = candidates,
+                            albumTitle = initial.title,
+                            artistName = initial.artist
+                        )
+                    }
+                    else -> emptyList()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                errorMsg = err.message ?: "Could not load this album."
+                emptyList()
+            }
+
+            val merged = (remoteTracks + initial.tracks).distinctBy { it.id }
+            val resolvedError = when {
+                merged.isNotEmpty() -> null
+                errorMsg != null -> "Could not load this album. Check your connection and try again."
+                else -> "No songs found for this album right now."
+            }
+            uiState.update { state ->
+                if (state.albumDetailState?.key != initial.key) {
+                    state
+                } else {
+                    state.copy(
+                        albumDetailState = state.albumDetailState.copy(
+                            tracks = if (remoteTracks.isNotEmpty()) {
+                                (remoteTracks + initial.tracks.filter { local -> remoteTracks.none { it.id == local.id } })
+                            } else {
+                                initial.tracks
+                            },
+                            artworkUri = state.albumDetailState.artworkUri ?: remoteTracks.firstOrNull()?.artworkUri,
+                            yearLabel = state.albumDetailState.yearLabel.ifBlank { remoteTracks.firstOrNull()?.yearLabel.orEmpty() },
+                            isLoading = false,
+                            errorMessage = resolvedError
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun openArtistProfile(
+        artistName: String,
+        artistBrowseId: String? = null,
+        seedTrack: Track? = null
+    ) {
+        val trimmed = artistName.trim()
+        if (trimmed.isEmpty()) return
+        artistLoadJob?.cancel()
+        val currentState = uiState.value
+        val curAlbum = currentState.albumDetailState
+        if (curAlbum != null) {
+            musicOverlayStack.addLast(MusicOverlayEntry.Album(curAlbum, activeAlbumSeedTrack))
+        } else if (currentState.artistProfileState == null) {
+            musicOverlayStack.clear()
+        }
+        activeArtistSeedTrack = seedTrack
+        val effectiveBrowseId = artistBrowseId?.takeIf { it.isNotBlank() } ?: seedTrack?.artistBrowseId
+        val snapshot = CatalogPageAggregator.buildArtistSnapshot(
+            artistName = trimmed,
+            artistBrowseId = effectiveBrowseId,
+            allTracks = currentState.allTracks,
+            crates = currentState.crates,
+            logs = listeningLogs?.value.orEmpty()
+        ).copy(
+            artworkUri = seedTrack?.artworkUri,
+            localCoverRes = seedTrack?.localCoverRes,
+            isLoading = true,
+            errorMessage = null
+        )
+        uiState.update {
+            it.copy(
+                artistProfileState = snapshot,
+                albumDetailState = null
+            )
+        }
+        loadRemoteArtistCatalog(trimmed, effectiveBrowseId, snapshot.key, seedTrack)
+    }
+
+    fun retryArtistProfile() {
+        val current = uiState.value.artistProfileState ?: return
+        artistLoadJob?.cancel()
+        uiState.update { state ->
+            state.copy(artistProfileState = state.artistProfileState?.copy(isLoading = true, errorMessage = null))
+        }
+        loadRemoteArtistCatalog(current.artistName, current.artistBrowseId, current.key, activeArtistSeedTrack)
+    }
+
+    fun dismissArtistProfile() {
+        artistLoadJob?.cancel()
+        val prev = musicOverlayStack.removeLastOrNull()
+        uiState.update {
+            when (prev) {
+                is MusicOverlayEntry.Album -> {
+                    activeAlbumSeedTrack = prev.seedTrack
+                    it.copy(artistProfileState = null, albumDetailState = prev.state)
+                }
+                is MusicOverlayEntry.Artist -> {
+                    activeArtistSeedTrack = prev.seedTrack
+                    it.copy(artistProfileState = prev.state, albumDetailState = null)
+                }
+                null -> it.copy(artistProfileState = null, albumDetailState = null)
+            }
+        }
+    }
+
+    private fun loadRemoteArtistCatalog(
+        artistName: String,
+        artistBrowseId: String?,
+        requestKey: String,
+        seedTrack: Track?
+    ) {
+        artistLoadJob = scope.launch {
+            val year = Calendar.getInstance().get(Calendar.YEAR).toString()
+            var fetchError = false
+            val (onlineTop, onlineRecent) = try {
+                repository.ytmProvider.loadArtistCatalog(
+                    artistBrowseId = artistBrowseId,
+                    artistName = artistName,
+                    targetYear = year,
+                    limit = 20
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                fetchError = true
+                emptyList<Track>() to emptyList()
+            }
+            val currentState = uiState.value
+            val rebuilt = CatalogPageAggregator.buildArtistSnapshot(
+                artistName = artistName,
+                artistBrowseId = artistBrowseId,
+                allTracks = currentState.allTracks,
+                crates = currentState.crates,
+                logs = listeningLogs?.value.orEmpty(),
+                onlineTracks = onlineTop,
+                recentOnline = onlineRecent
+            )
+            val hasAnyOnline = onlineTop.isNotEmpty() || onlineRecent.isNotEmpty()
+            uiState.update { state ->
+                if (state.artistProfileState?.key != requestKey) {
+                    state
+                } else {
+                    state.copy(
+                        artistProfileState = rebuilt.copy(
+                            key = requestKey,
+                            artworkUri = rebuilt.artworkUri ?: seedTrack?.artworkUri,
+                            localCoverRes = rebuilt.localCoverRes ?: seedTrack?.localCoverRes,
+                            isLoading = false,
+                            errorMessage = if (fetchError && !hasAnyOnline) {
+                                "Could not load online songs. Check your connection and try again."
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun extractArchiveIdentifier(track: Track): String? {
+        track.folderName.takeIf { it.isNotBlank() }?.let { return it }
+        ARCHIVE_IDENTIFIER_REGEX.find(track.mediaUri)?.groupValues?.getOrNull(1)?.let { return it }
+        track.artworkUri?.let { art ->
+            ARCHIVE_IMG_REGEX.find(art)?.groupValues?.getOrNull(1)?.let { return it }
+        }
+        return null
     }
 
     fun refreshFeaturedHiRes() {
@@ -1486,6 +1812,15 @@ internal class ShabekiMusicCoordinator(
     }
 
     companion object {
+        private val ARCHIVE_IDENTIFIER_REGEX = Regex(
+            """archive\.org/(?:download|metadata|details)/([^/?#]+)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ARCHIVE_IMG_REGEX = Regex(
+            """archive\.org/services/img/([^/?#]+)""",
+            RegexOption.IGNORE_CASE
+        )
+
         internal fun reduceShortDiscoverQuery(state: ShabekiUiState): ShabekiUiState {
             val activeTab = state.searchSourceTab
             return state.copy(

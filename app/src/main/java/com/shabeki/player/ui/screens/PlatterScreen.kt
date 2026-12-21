@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -57,7 +58,9 @@ import com.shabeki.player.data.model.PlaybackSnapshot
 import com.shabeki.player.data.model.PlatterDeckMode
 import com.shabeki.player.data.model.SleepTimerOption
 import com.shabeki.player.data.model.SourceType
+import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.AnimatedHeartIcon
+import com.shabeki.player.ui.components.PaperMenu
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
 import com.shabeki.player.ui.components.ThreadSeekbar
@@ -155,7 +158,9 @@ fun PlatterScreen(
     onToggleRomanization: ((Boolean) -> Unit)? = null,
     onRefreshLyrics: () -> Unit = onOpenLyrics,
     surround3DActive: Boolean = false,
-    onToggleSurround3D: (() -> Unit)? = null
+    onToggleSurround3D: (() -> Unit)? = null,
+    onOpenArtist: ((artistName: String, artistBrowseId: String?) -> Unit)? = null,
+    onOpenAlbum: ((Track) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -469,17 +474,74 @@ fun PlatterScreen(
                                             "Shabeki"
                                         }
                                         val fullArtistLine = artistLine + if (playback.isBuffering && renderedTrack?.sourceType != SourceType.LOCAL) ", buffering" else ""
-                                        Text(
-                                            text = stylizeScriptText(fullArtistLine),
-                                            style = typo.body.copy(
-                                                fontSize = 14.sp,
-                                                lineHeight = 18.sp,
-                                                fontWeight = FontWeight.Medium
-                                            ).forScript(fullArtistLine),
-                                            color = colors.onObi,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        val canViewArtist = renderedTrack != null &&
+                                            onOpenArtist != null &&
+                                            renderedTrack.artist.isNotBlank() &&
+                                            renderedTrack.sourceType != SourceType.AUDIOBOOK
+                                        val canViewAlbum = renderedTrack != null &&
+                                            onOpenAlbum != null &&
+                                            renderedTrack.album.isNotBlank() &&
+                                            renderedTrack.album != renderedTrack.artist &&
+                                            renderedTrack.sourceType != SourceType.AUDIOBOOK
+                                        var showTrackJumpMenu by remember(renderedTrack?.id) { mutableStateOf(false) }
+                                        Box {
+                                            Text(
+                                                text = stylizeScriptText(fullArtistLine),
+                                                style = typo.body.copy(
+                                                    fontSize = 14.sp,
+                                                    lineHeight = 18.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ).forScript(fullArtistLine),
+                                                color = colors.onObi,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = if (canViewArtist || canViewAlbum) {
+                                                    Modifier.clickable(
+                                                        interactionSource = null,
+                                                        indication = null,
+                                                        role = Role.Button,
+                                                        onClickLabel = "Artist and album options"
+                                                    ) { showTrackJumpMenu = true }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            PaperMenu(
+                                                expanded = showTrackJumpMenu && (canViewArtist || canViewAlbum),
+                                                onDismissRequest = { showTrackJumpMenu = false }
+                                            ) {
+                                                if (canViewArtist && renderedTrack != null) {
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "View artist",
+                                                                style = typo.body,
+                                                                color = colors.onSurface
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showTrackJumpMenu = false
+                                                            onOpenArtist?.invoke(renderedTrack.artist, renderedTrack.artistBrowseId)
+                                                        }
+                                                    )
+                                                }
+                                                if (canViewAlbum && renderedTrack != null) {
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = "View album",
+                                                                style = typo.body,
+                                                                color = colors.onSurface
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showTrackJumpMenu = false
+                                                            onOpenAlbum?.invoke(renderedTrack)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                                 if (track != null) {

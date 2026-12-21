@@ -4,7 +4,10 @@ import androidx.compose.ui.graphics.Color
 import com.shabeki.player.data.lyrics.AutoSyncStatus
 import com.shabeki.player.data.model.AlbumBackdropPalette
 import com.shabeki.player.data.model.AlbumCrate
+import com.shabeki.player.data.model.AlbumDetailState
+import com.shabeki.player.data.model.ArtistProfileState
 import com.shabeki.player.data.model.AudioGearProfile
+import com.shabeki.player.data.model.AuthorProfileState
 import com.shabeki.player.data.model.BookChapter
 import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookLanguageFilter
@@ -179,5 +182,12 @@ data class ShabekiUiState(
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
     val listenerProfile: ListenerProfile = ListenerProfile(),
     val audioGearProfiles: List<AudioGearProfile> = emptyList(),
-    val isVoiceClarityAutoActive: Boolean = false
+    val isVoiceClarityAutoActive: Boolean = false,
+    // Notes notebook, author profile, book shelves, album & artist pages
+    val isNotesNotebookOpen: Boolean = false,
+    val authorProfileState: AuthorProfileState? = null,
+    val albumDetailState: AlbumDetailState? = null,
+    val artistProfileState: ArtistProfileState? = null,
+    val selectedBookShelfId: String? = null,
+    val bookShelfPickerBook: BookItem? = null
 )

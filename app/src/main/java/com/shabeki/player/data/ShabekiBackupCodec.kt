@@ -431,9 +431,11 @@ object ShabekiBackupCodec {
                 updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
             )
             val itemsArr = obj.optJSONArray("items") ?: JSONArray()
+            var nextPos = 0
             for (j in 0 until itemsArr.length()) {
                 val item = itemsArr.optJSONObject(j) ?: continue
                 val bookId = item.optString("bookId").takeIf { it.isNotBlank() } ?: continue
+                val pos = item.optInt("positionIndex", nextPos++)
                 bookShelfItems += BookShelfItemEntity(
                     shelfId = shelfId,
                     bookId = bookId,
@@ -446,7 +448,7 @@ object ShabekiBackupCodec {
                     sourceFormat = item.optString("sourceFormat", ""),
                     archiveId = item.optNullableString("archiveId"),
                     downloadUrl = item.optNullableString("downloadUrl"),
-                    positionIndex = item.optInt("positionIndex", j),
+                    positionIndex = pos,
                     addedAtMs = item.optLong("addedAtMs", System.currentTimeMillis())
                 )
             }

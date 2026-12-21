@@ -65,6 +65,7 @@ object LibraryOrganization {
             }
             ShelfFilter.EBOOK -> savedBooks.filter { it.mediaType == BookMediaType.EBOOK }
             ShelfFilter.AUDIOBOOK -> savedBooks.filter { it.mediaType == BookMediaType.AUDIOBOOK }
+            ShelfFilter.SHELVES -> emptyList()
         }
         return when (sort) {
             BookShelfSort.RECENT -> filtered.sortedWith(

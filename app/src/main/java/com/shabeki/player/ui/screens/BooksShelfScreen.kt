@@ -68,6 +68,7 @@ import coil.request.ImageRequest
 import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookMediaType
 import com.shabeki.player.data.model.BookProgress
+import com.shabeki.player.data.model.BookShelf
 import com.shabeki.player.data.model.BookShelfSort
 import com.shabeki.player.data.model.LibraryOrganization
 import com.shabeki.player.data.model.ShelfFilter
@@ -75,8 +76,11 @@ import com.shabeki.player.ui.components.BrassRail
 import com.shabeki.player.ui.components.DividerTab
 import com.shabeki.player.ui.components.KeyDefaults
 import com.shabeki.player.ui.components.KeyFinish
+import com.shabeki.player.ui.components.LedgerTextField
 import com.shabeki.player.ui.components.ObiBand
+import com.shabeki.player.ui.components.PaperDialog
 import com.shabeki.player.ui.components.PaperMenu
+import com.shabeki.player.ui.components.PrintedButton
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiKey
 import com.shabeki.player.ui.components.currentPartColors
@@ -113,7 +117,12 @@ internal fun DostoyShelfScreen(
     onToggleOfflineBook: (BookItem) -> Unit,
     modifier: Modifier = Modifier,
     measuredWpm: Int = 220,
-    onResumeBook: ((BookItem) -> Unit)? = null
+    onResumeBook: ((BookItem) -> Unit)? = null,
+    shelves: List<BookShelf> = emptyList(),
+    notesCount: Int = 0,
+    onOpenNotesNotebook: () -> Unit = {},
+    onOpenBookShelf: (String) -> Unit = {},
+    onCreateBookShelf: (name: String, note: String) -> Unit = { _, _ -> }
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -121,6 +130,7 @@ internal fun DostoyShelfScreen(
     var filter by remember { mutableStateOf(ShelfFilter.ALL) }
     var sort by remember { mutableStateOf(BookShelfSort.RECENT) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showCreateShelfDialog by remember { mutableStateOf(false) }
     var pulledId by remember { mutableStateOf<String?>(null) }
     var sheetBook by remember { mutableStateOf<BookItem?>(null) }
 
@@ -213,20 +223,41 @@ internal fun DostoyShelfScreen(
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
-                ShabekiKey(
-                    onClick = onImportLocalBook,
+                Row(
                     modifier = Modifier.padding(top = 4.dp),
-                    finish = KeyFinish.Ivory,
-                    contentPadding = KeyDefaults.CompactPadding,
-                    onClickLabel = "Import EPUB or TXT books"
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(ShabekiIcons.Add, contentDescription = null, tint = parts.keyInk, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Import",
-                        style = typo.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = parts.keyInk
-                    )
+                    ShabekiKey(
+                        onClick = onOpenNotesNotebook,
+                        finish = KeyFinish.Cap,
+                        contentPadding = KeyDefaults.CompactPadding,
+                        onClickLabel = if (notesCount > 0) "Open notes, $notesCount saved" else "Open notes"
+                    ) {
+                        Icon(ShabekiIcons.EditNote, contentDescription = null, tint = parts.capInk, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (notesCount > 0) "Notes ($notesCount)" else "Notes",
+                            style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = parts.capInk,
+                            maxLines = 1
+                        )
+                    }
+                    ShabekiKey(
+                        onClick = onImportLocalBook,
+                        finish = KeyFinish.Ivory,
+                        contentPadding = KeyDefaults.CompactPadding,
+                        onClickLabel = "Import EPUB or TXT books"
+                    ) {
+                        Icon(ShabekiIcons.Add, contentDescription = null, tint = parts.keyInk, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Import",
+                            style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = parts.keyInk,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -255,6 +286,35 @@ internal fun DostoyShelfScreen(
                 }
             }
 
+            if (filter == ShelfFilter.SHELVES) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ShabekiKey(
+                        onClick = { showCreateShelfDialog = true },
+                        finish = KeyFinish.Ivory,
+                        contentPadding = KeyDefaults.CompactPadding,
+                        onClickLabel = "New shelf"
+                    ) {
+                        Icon(ShabekiIcons.Add, contentDescription = null, tint = parts.keyInk, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "New shelf",
+                            style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = parts.keyInk
+                        )
+                    }
+                    Text(
+                        text = if (shelves.size == 1) "1 shelf" else "${shelves.size} shelves",
+                        style = typo.body.copy(fontSize = 13.sp),
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -325,6 +385,7 @@ internal fun DostoyShelfScreen(
                     color = colors.onSurfaceVariant
                 )
             }
+            }
 
             // Keyed by tab, so a new tab lays the shelf out and deals it again.
             key(filter) {
@@ -339,6 +400,60 @@ internal fun DostoyShelfScreen(
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 132.dp)
                 ) {
+                    if (filter == ShelfFilter.SHELVES) {
+                        if (shelves.isEmpty()) {
+                            item(key = "shelves_empty") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 20.dp, end = 20.dp, top = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "No shelves yet",
+                                        style = TextStyle(fontFamily = NewsreaderFamily, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 27.sp),
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "Group books into reading lists you want to keep.",
+                                        style = typo.body,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                    ShabekiKey(
+                                        onClick = { showCreateShelfDialog = true },
+                                        finish = KeyFinish.Ivory,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                        onClickLabel = "New shelf"
+                                    ) {
+                                        Text(
+                                            text = "New shelf",
+                                            style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = parts.keyInk
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val pairs = shelves.chunked(2)
+                            itemsIndexed(pairs, key = { idx, pair -> "bshelf_pair_${idx}_${pair.first().id}" }) { _, pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pair.forEach { shelf ->
+                                        BookShelfMosaicCard(
+                                            shelf = shelf,
+                                            onClick = { onOpenBookShelf(shelf.id) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
                     if (filtered.isEmpty()) {
                         item(key = "shelf_empty") {
                             EmptyShelf(onBrowseCatalog = onBrowseCatalog, onImportLocalBook = onImportLocalBook)
@@ -414,8 +529,58 @@ internal fun DostoyShelfScreen(
                             )
                         }
                     }
+                    }
                 }
             }
+        }
+
+        if (showCreateShelfDialog) {
+            var newShelfName by remember { mutableStateOf("") }
+            var newShelfNote by remember { mutableStateOf("") }
+            PaperDialog(
+                onDismissRequest = { showCreateShelfDialog = false },
+                title = {
+                    Text(
+                        text = "New shelf",
+                        style = typo.editorialSubhead,
+                        color = colors.onSurface
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LedgerTextField(
+                            value = newShelfName,
+                            onValueChange = { newShelfName = it },
+                            label = { Text("Shelf name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LedgerTextField(
+                            value = newShelfNote,
+                            onValueChange = { newShelfNote = it },
+                            label = { Text("Note (optional)") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    PrintedButton(
+                        enabled = newShelfName.isNotBlank(),
+                        onClick = {
+                            onCreateBookShelf(newShelfName, newShelfNote)
+                            showCreateShelfDialog = false
+                        }
+                    ) {
+                        Text("Create")
+                    }
+                },
+                dismissButton = {
+                    PrintedButton(onClick = { showCreateShelfDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
 
         // Scrim: tapping anywhere off the band puts the book back.

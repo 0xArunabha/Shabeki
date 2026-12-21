@@ -23,6 +23,8 @@ import coil.request.SuccessResult
 import com.shabeki.player.data.db.BookBookmarkEntity
 import com.shabeki.player.data.db.BookHighlightEntity
 import com.shabeki.player.data.db.BookProgressEntity
+import com.shabeki.player.data.db.BookShelfEntity
+import com.shabeki.player.data.db.BookShelfItemEntity
 import com.shabeki.player.data.db.DailyReadingEntity
 import com.shabeki.player.data.db.FavoriteTrackEntity
 import com.shabeki.player.data.db.ShabekiDatabase
@@ -44,6 +46,7 @@ import com.shabeki.player.data.model.AudiobookChapter
 import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookMediaType
 import com.shabeki.player.data.model.BookProgress
+import com.shabeki.player.data.model.BookShelf
 import com.shabeki.player.data.model.DailyReadingStat
 import com.shabeki.player.data.model.ImportBatchRecord
 import com.shabeki.player.data.model.ShabekiPlaylist
@@ -1315,6 +1318,149 @@ class ShabekiRepository(
     fun observeHighlightsForBook(bookId: String): Flow<List<BookHighlightEntity>> =
         db.bookHighlightDao().observeHighlightsForBook(bookId)
 
+    val allBookmarksFlow: Flow<List<BookBookmarkEntity>> =
+        db.bookProgressDao().observeAllBookmarks()
+
+    val allHighlightsFlow: Flow<List<BookHighlightEntity>> =
+        db.bookHighlightDao().observeAllHighlights()
+
+    val bookShelvesFlow: Flow<List<BookShelf>> =
+        combine(
+            db.bookShelfDao().observeShelves(),
+            db.bookShelfDao().observeAllShelfItems(),
+            savedBooksFlow
+        ) { headers, allItems, savedBooks ->
+            val savedById = savedBooks.associateBy { it.id }
+            val itemsByShelf = allItems.groupBy { it.shelfId }
+            headers.map { hdr ->
+                val books = (itemsByShelf[hdr.id] ?: emptyList())
+                    .sortedWith(compareBy({ it.positionIndex }, { it.addedAtMs }))
+                    .map { item ->
+                        savedById[item.bookId] ?: shelfItemEntityToBook(item)
+                    }
+                BookShelf(
+                    id = hdr.id,
+                    name = hdr.name,
+                    note = hdr.note,
+                    books = books,
+                    createdAtMs = hdr.createdAtMs,
+                    updatedAtMs = hdr.updatedAtMs
+                )
+            }
+        }
+
+    suspend fun createBookShelf(
+        name: String,
+        note: String = "",
+        initialBook: BookItem? = null
+    ): String {
+        val now = System.currentTimeMillis()
+        val id = "bshelf_${UUID.randomUUID().toString().take(8)}"
+        val cleanName = name.trim().ifBlank { "Untitled shelf" }
+        db.withTransaction {
+            db.bookShelfDao().upsertShelf(
+                BookShelfEntity(
+                    id = id,
+                    name = cleanName,
+                    note = note.trim(),
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+            if (initialBook != null) {
+                db.bookShelfDao().upsertItem(toBookShelfItemEntity(id, initialBook, 0, now))
+            }
+        }
+        return id
+    }
+
+    suspend fun renameBookShelf(id: String, name: String, note: String = "") {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        db.bookShelfDao().updateShelfMeta(id, clean, note.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun deleteBookShelf(id: String) {
+        db.bookShelfDao().deleteShelf(id)
+    }
+
+    suspend fun toggleBookInShelf(shelfId: String, book: BookItem): Boolean {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val existing = db.bookShelfDao().getItemsForShelfOnce(shelfId)
+            val alreadyIn = existing.any { it.bookId == book.id }
+            if (alreadyIn) {
+                db.bookShelfDao().deleteItem(shelfId, book.id)
+                db.bookShelfDao().touchShelf(shelfId, now)
+                false
+            } else {
+                val nextIndex = (existing.maxOfOrNull { it.positionIndex } ?: -1) + 1
+                db.bookShelfDao().upsertItem(toBookShelfItemEntity(shelfId, book, nextIndex, now))
+                db.bookShelfDao().touchShelf(shelfId, now)
+                true
+            }
+        }
+    }
+
+    suspend fun removeBookFromShelf(shelfId: String, bookId: String) {
+        db.withTransaction {
+            db.bookShelfDao().deleteItem(shelfId, bookId)
+            db.bookShelfDao().touchShelf(shelfId, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun moveBookInShelf(shelfId: String, fromIndex: Int, toIndex: Int) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val list = db.bookShelfDao().getItemsForShelfOnce(shelfId).toMutableList()
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return@withTransaction
+            val moved = list.removeAt(fromIndex)
+            list.add(toIndex, moved)
+            list.forEachIndexed { idx, row ->
+                db.bookShelfDao().updateItemPosition(shelfId, row.bookId, idx)
+            }
+            db.bookShelfDao().touchShelf(shelfId, now)
+        }
+    }
+
+    private fun toBookShelfItemEntity(
+        shelfId: String,
+        book: BookItem,
+        positionIndex: Int,
+        addedAtMs: Long
+    ): BookShelfItemEntity = BookShelfItemEntity(
+        shelfId = shelfId,
+        bookId = book.id,
+        title = book.title,
+        author = book.author,
+        mediaType = book.mediaType.name,
+        coverUri = book.coverUri,
+        yearLabel = book.yearLabel,
+        language = book.language,
+        sourceFormat = book.sourceFormat,
+        archiveId = book.archiveId,
+        downloadUrl = book.downloadUrl,
+        positionIndex = positionIndex,
+        addedAtMs = addedAtMs
+    )
+
+    private fun shelfItemEntityToBook(item: BookShelfItemEntity): BookItem {
+        val type = BookMediaType.entries.firstOrNull { it.name == item.mediaType } ?: BookMediaType.EBOOK
+        return BookItem(
+            id = item.bookId,
+            archiveId = item.archiveId,
+            title = item.title,
+            author = item.author,
+            mediaType = type,
+            coverUri = item.coverUri,
+            yearLabel = item.yearLabel,
+            language = item.language,
+            sourceFormat = item.sourceFormat,
+            downloadUrl = item.downloadUrl,
+            addedAtMs = item.addedAtMs
+        )
+    }
+
     val dailyReadingStatsFlow: Flow<List<DailyReadingStat>> =
         db.dailyReadingDao().observeDailyStats().map { rows ->
             rows.map { row ->
@@ -1437,6 +1583,10 @@ class ShabekiRepository(
 
     suspend fun deleteHighlight(id: Long) {
         db.bookHighlightDao().deleteHighlight(id)
+    }
+
+    suspend fun deleteBookmark(bookId: String, chapterIndex: Int, scrollOffset: Int) {
+        db.bookProgressDao().deleteBookmark(bookId, chapterIndex, scrollOffset)
     }
 
     suspend fun recordDailyReading(dateIso: String, deltaSeconds: Long, deltaWords: Long = 0L) {
@@ -2185,7 +2335,9 @@ class ShabekiRepository(
             notRecommendedIds = notRecommendedIdsFlow.first(),
             listenerProfile = listenerProfileFlow.first(),
             audioGearProfiles = audioGearProfilesFlow.first(),
-            acousticsSnapshot = acousticsSnapshotFlow.first()
+            acousticsSnapshot = acousticsSnapshotFlow.first(),
+            bookShelves = db.bookShelfDao().getShelvesOnce(),
+            bookShelfItems = db.bookShelfDao().getAllShelfItemsOnce()
         )
         ShabekiBackupCodec.encode(payload)
     }
@@ -2224,6 +2376,12 @@ class ShabekiRepository(
                 db.bookHighlightDao().insertAllHighlights(freshHighlights)
                 newHighlightsInserted = freshHighlights.size
             }
+            if (payload.bookShelves.isNotEmpty()) {
+                db.bookShelfDao().upsertAllShelves(payload.bookShelves)
+            }
+            if (payload.bookShelfItems.isNotEmpty()) {
+                db.bookShelfDao().upsertAllItems(payload.bookShelfItems)
+            }
         }
         if (payload.tastePreferences.isNotEmpty()) {
             setTastePreferences(payload.tastePreferences)
@@ -2256,7 +2414,8 @@ class ShabekiRepository(
             highlightsRestored = newHighlightsInserted,
             gearProfilesRestored = payload.audioGearProfiles.size,
             listenerProfileRestored = listenerRestored,
-            acousticsRestored = acousticsRestored
+            acousticsRestored = acousticsRestored,
+            bookShelvesRestored = payload.bookShelves.size
         )
     }
 

@@ -811,6 +811,7 @@ internal class ShabekiSettingsCoordinator(
                     val extras = buildList {
                         if (summary.gearProfilesRestored > 0) add("${summary.gearProfilesRestored} gear profiles")
                         if (summary.listenerProfileRestored) add("profile card")
+                        if (summary.bookShelvesRestored > 0) add("${summary.bookShelvesRestored} book shelves")
                     }
                     val suffix = if (extras.isNotEmpty()) ", ${extras.joinToString(", ")}" else ""
                     uiState.update {

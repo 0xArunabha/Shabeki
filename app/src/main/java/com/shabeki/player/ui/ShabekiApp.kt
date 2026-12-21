@@ -125,13 +125,19 @@ import com.shabeki.player.ui.components.VintagePlaylistCover
 import com.shabeki.player.ui.components.rememberTopChromeCollapseState
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberReduceMotion
+import com.shabeki.player.ui.screens.AlbumDetailScreen
+import com.shabeki.player.ui.screens.ArtistProfileScreen
 import com.shabeki.player.ui.screens.AudiobookDeckSheet
+import com.shabeki.player.ui.screens.AuthorProfileScreen
 import com.shabeki.player.ui.screens.BookDetailPage
 import com.shabeki.player.ui.screens.BookReaderScreen
+import com.shabeki.player.ui.screens.BookShelfDetailPage
+import com.shabeki.player.ui.screens.BookShelfPickerDialog
 import com.shabeki.player.ui.screens.CrateScreen
 import com.shabeki.player.ui.screens.DostoyRoomShell
 import com.shabeki.player.ui.screens.LoungeScreen
 import com.shabeki.player.ui.screens.LyricsStageScreen
+import com.shabeki.player.ui.screens.NotesNotebookScreen
 import com.shabeki.player.ui.screens.PlatterScreen
 import com.shabeki.player.ui.screens.SettingsScreen
 import com.shabeki.player.ui.screens.UnifiedSearchScreen
@@ -186,6 +192,9 @@ fun ShabekiApp(
     val audiobookSpeed by viewModel.audiobookSpeed.collectAsStateWithLifecycle()
     val activeBookBookmarks by viewModel.activeBookBookmarks.collectAsStateWithLifecycle()
     val activeBookHighlights by viewModel.activeBookHighlights.collectAsStateWithLifecycle()
+    val allBookmarks by viewModel.allBookmarks.collectAsStateWithLifecycle()
+    val allHighlights by viewModel.allHighlights.collectAsStateWithLifecycle()
+    val bookShelves by viewModel.bookShelves.collectAsStateWithLifecycle()
     val measuredWpm by viewModel.measuredWpm.collectAsStateWithLifecycle()
     val dailyReadingStats by viewModel.dailyReadingStats.collectAsStateWithLifecycle()
     val readAloudState by viewModel.readAloudState.collectAsStateWithLifecycle()
@@ -366,6 +375,28 @@ fun ShabekiApp(
         }
     }
 
+    var pendingAllNotesExportText by remember { mutableStateOf<String?>(null) }
+    val exportAllNotesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val text = pendingAllNotesExportText
+        pendingAllNotesExportText = null
+        if (uri == null || text == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to open destination file")
+                }
+            }.onSuccess {
+                viewModel.showStatusMessage("Exported notes")
+            }.onFailure {
+                viewModel.showStatusMessage("Could not export notes")
+            }
+        }
+    }
+
     LaunchedEffect(uiState.statusBanner) {
         val msg = uiState.statusBanner ?: return@LaunchedEffect
         val isPersistentError = msg.contains("403", ignoreCase = true) ||
@@ -482,6 +513,12 @@ fun ShabekiApp(
         val colors = LocalShabekiColors.current
         val view = LocalView.current
         val effectiveDarkChrome = when {
+            uiState.albumDetailState != null ||
+                uiState.artistProfileState != null ||
+                uiState.isNotesNotebookOpen ||
+                uiState.selectedBookShelfId != null ||
+                uiState.authorProfileState != null ||
+                uiState.selectedBookForDetail != null -> colors.isDark
             // The lyric stage plays with the lights down, so it takes light-on-dark chrome at any hour; the
             // cover deck and the lyrics page follow the room.
             uiState.isPlatterExpanded ->
@@ -509,32 +546,19 @@ fun ShabekiApp(
             return@ShabekiTheme
         }
 
-        BackHandler(
-            enabled = uiState.selectedBookForDetail != null &&
-                uiState.activeReadingBook == null &&
-                !uiState.isSettingsOpen &&
-                !uiState.isPlatterExpanded &&
-                !uiState.isAudiobookDeckExpanded &&
-                !uiState.showWelcomeOnboarding
-        ) {
-            viewModel.dismissBookDetail()
-        }
-
-        BackHandler(
-            enabled = uiState.activeReadingBook != null &&
-                !uiState.isSettingsOpen &&
-                !uiState.isPlatterExpanded &&
-                !uiState.isAudiobookDeckExpanded &&
-                !uiState.showWelcomeOnboarding
-        ) {
-            viewModel.closeEbookReader()
-        }
+        val hasOverlayAboveSettings = uiState.albumDetailState != null ||
+            uiState.artistProfileState != null ||
+            uiState.isNotesNotebookOpen ||
+            uiState.selectedBookShelfId != null ||
+            uiState.authorProfileState != null ||
+            uiState.selectedBookForDetail != null ||
+            uiState.activeReadingBook != null ||
+            uiState.isAudiobookDeckExpanded ||
+            uiState.showWelcomeOnboarding
 
         BackHandler(
             enabled = uiState.isSettingsOpen &&
-                !uiState.isPlatterExpanded &&
-                !uiState.isAudiobookDeckExpanded &&
-                !uiState.showWelcomeOnboarding
+                !hasOverlayAboveSettings
         ) {
             if (uiState.settingsSection != SettingsSection.OVERVIEW) {
                 viewModel.setSettingsSection(SettingsSection.OVERVIEW)
@@ -546,8 +570,8 @@ fun ShabekiApp(
         BackHandler(
             enabled = uiState.isPlatterExpanded &&
                 !uiState.isLyricsStageOpen &&
-                !uiState.isAudiobookDeckExpanded &&
-                !uiState.showWelcomeOnboarding
+                !uiState.isSettingsOpen &&
+                !hasOverlayAboveSettings
         ) {
             viewModel.closePlatter()
         }
@@ -555,28 +579,17 @@ fun ShabekiApp(
         BackHandler(
             enabled = uiState.isPlatterExpanded &&
                 uiState.isLyricsStageOpen &&
-                !uiState.isAudiobookDeckExpanded &&
-                !uiState.showWelcomeOnboarding
+                !uiState.isSettingsOpen &&
+                !hasOverlayAboveSettings
         ) {
             viewModel.closeLyricsStage()
-        }
-
-        BackHandler(
-            enabled = uiState.isAudiobookDeckExpanded &&
-                uiState.activeAudiobook != null &&
-                !uiState.showWelcomeOnboarding
-        ) {
-            viewModel.closeAudiobookDeck()
         }
 
         // Every full-screen layer except Now Playing, which drives the room's depth itself
         // from its own drag progress so the two always move together.
         val hasOtherFullScreenOverlay = uiState.isSettingsOpen ||
             uiState.isLyricsStageOpen ||
-            uiState.activeReadingBook != null ||
-            uiState.isAudiobookDeckExpanded ||
-            uiState.selectedBookForDetail != null ||
-            uiState.showWelcomeOnboarding
+            hasOverlayAboveSettings
         // A playlist sheet stands in this window, over the room: the room is kept as one picture under it, its loops
         // stop, and a screen reader is not sent into it.
         val playlistSheetOpen = uiState.selectedTopChartPlaylistId != null
@@ -920,7 +933,12 @@ fun ShabekiApp(
                                     onEditInterests = { viewModel.setTasteEditorVisible(true) },
                                     onSelectSearchScope = viewModel::setSearchScope,
                                     onPlayHotTrack = { t, q -> viewModel.playHotTrack(t, q, openPlatterAfter = false) },
-                                    onOpenHotSeeAll = viewModel::openHotSeeAll
+                                    onOpenHotSeeAll = viewModel::openHotSeeAll,
+                                    shelves = bookShelves,
+                                    notesCount = allHighlights.size + allBookmarks.size,
+                                    onOpenNotesNotebook = viewModel::openNotesNotebook,
+                                    onOpenBookShelf = viewModel::openBookShelf,
+                                    onCreateBookShelf = { name, note -> viewModel.createBookShelf(name, note) }
                                 )
                     }
                     ShellScreen.HOME -> LoungeScreen(
@@ -1034,7 +1052,11 @@ fun ShabekiApp(
                             onResyncPlaylist = viewModel::resyncImportedPlaylist,
                             onExportPlaylistCsv = { pl -> viewModel.exportPlaylistCsv(context, pl) },
                             onConsumeRequestedPlaylistId = { requestedPlaylistId = null },
-                            collapseState = topChromeCollapseState
+                            collapseState = topChromeCollapseState,
+                            onOpenAlbumDetail = { crate -> viewModel.openAlbumDetail(crate) },
+                            onOpenArtistProfile = { name, browseId, seed ->
+                                viewModel.openArtistProfile(name, browseId, seed)
+                            }
                         )
                     }
                     }
@@ -1088,148 +1110,6 @@ fun ShabekiApp(
                         selectedDostoyTab = uiState.dostoyTab,
                         onSelectDostoyTab = viewModel::selectDostoyTab
                     )
-                }
-            }
-
-            uiState.selectedBookForDetail?.let { detailBook ->
-                BookDetailPage(
-                    book = detailBook,
-                    progress = bookProgressMap[detailBook.id],
-                    isSaved = savedBooks.any { it.id == detailBook.id },
-                    isOffline = detailBook.id in offlineBookIds,
-                    isDownloading = detailBook.id in downloadingBookIds,
-                    isLoadingBook = uiState.isLoadingBookForDetail,
-                    measuredWpm = measuredWpm,
-                    onSelectEdition = { edition ->
-                        viewModel.selectBookEdition(detailBook, edition)
-                    },
-                    onReadEbook = { book ->
-                        viewModel.openEbookInReader(book)
-                    },
-                    onListenAudiobook = { book, chIdx, posMs ->
-                        viewModel.listenToAudiobook(book, chIdx, posMs, openDeckAfter = true)
-                    },
-                    onOpenExternalSample = { book ->
-                        val url = book.externalUrl
-                        if (url.isNullOrBlank()) {
-                            viewModel.showStatusMessage("No preview link for '${book.title}'")
-                        } else {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }.onFailure {
-                                viewModel.showStatusMessage("Could not open browser for preview")
-                            }
-                        }
-                    },
-                    onAttachLocalEbook = { book ->
-                        pendingAttachBook = book
-                        attachBookEbookLauncher.launch(
-                            arrayOf(
-                                "application/epub+zip",
-                                "text/plain",
-                                "application/octet-stream"
-                            )
-                        )
-                    },
-                    onAttachLocalAudio = { book ->
-                        pendingAttachBook = book
-                        attachBookAudioLauncher.launch(arrayOf("audio/*"))
-                    },
-                    playlists = uiState.playlists,
-                    pairedPlaylistId = uiState.bookMusicPairings[detailBook.id],
-                    onToggleSave = viewModel::toggleSaveBook,
-                    onToggleOffline = viewModel::toggleOfflineBook,
-                    onToggleFinished = viewModel::setBookFinished,
-                    onPairPlaylist = { plId -> viewModel.setBookPlaylistPairing(detailBook.id, plId) },
-                    onShareBookCard = {
-                        viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
-                    },
-                    onBack = viewModel::dismissBookDetail
-                )
-            }
-
-            // Full-screen Editorial E-Book Reader (Shabeki music stays playing undisturbed!)
-            AnimatedVisibility(
-                visibleState = readerVisibility,
-                enter = EnterTransition.None,
-                exit = ExitTransition.None
-            ) {
-                Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
-                val readingBook = uiState.activeReadingBook
-                if (readingBook != null) {
-                    val ambientTrack = playback.currentTrack?.takeIf { it.sourceType != SourceType.AUDIOBOOK }
-                    BookReaderScreen(
-                        book = readingBook,
-                        chapters = uiState.activeReaderChapters,
-                        position = ReadingPosition(
-                            uiState.activeReaderChapterIndex,
-                            uiState.activeReaderScrollOffset,
-                            uiState.activeReaderCharOffset
-                        ),
-                        isLoadingContent = uiState.isLoadingBookContent,
-                        errorMessage = uiState.readerError,
-                        readerTheme = readerTheme,
-                        fontSizeSp = readerFontSizeSp,
-                        bookmarks = activeBookBookmarks,
-                        highlights = activeBookHighlights,
-                        measuredWpm = measuredWpm,
-                        isBookFinished = bookProgressMap[readingBook.id]?.isFinished == true,
-                        dictionaryWord = uiState.dictionaryWord,
-                        dictionaryResult = uiState.dictionaryResult,
-                        isLoadingDictionary = uiState.isLoadingDictionary,
-                        readAloudState = readAloudState,
-                        sleepTimerOption = sleepTimerOption,
-                        sleepRemainingSec = sleepRemainingSec,
-                        ambientMusicTrack = ambientTrack,
-                        isAmbientMusicPlaying = playback.isPlaying && ambientTrack != null,
-                        showCoverTitlePage = uiState.showCoverTitlePage,
-                        onDismissCoverTitlePage = viewModel::dismissCoverTitlePage,
-                        onToggleBookFinished = { finished -> viewModel.setBookFinished(readingBook, finished) },
-                        onRecordReadingSeconds = viewModel::recordActiveReadingSeconds,
-                        prefs = readerPrefs,
-                        onChangePosition = viewModel::saveReaderProgress,
-                        onChangePrefs = viewModel::setReaderPrefs,
-                        onToggleBookmark = { chIdx, offset, chTitle, excerpt, exists ->
-                            viewModel.toggleBookBookmark(
-                                bookId = readingBook.id,
-                                chapterIndex = chIdx,
-                                scrollOffset = offset,
-                                chapterTitle = chTitle,
-                                excerpt = excerpt,
-                                exists = exists
-                            )
-                        },
-                        onSaveHighlight = viewModel::saveHighlight,
-                        onUpdateHighlight = viewModel::updateHighlight,
-                        onDeleteHighlight = viewModel::deleteHighlight,
-                        onExportNotes = {
-                            val slug = readingBook.title
-                                .replace(Regex("[^a-zA-Z0-9_-]+"), "_")
-                                .trim('_')
-                                .ifBlank { "book" }
-                            exportNotesLauncher.launch("${slug}-notes.txt")
-                        },
-                        onLookupWord = viewModel::lookupDictionaryWord,
-                        onDismissDictionary = viewModel::dismissDictionaryLookup,
-                        onStartReadAloud = viewModel::startReadAloudFromPage,
-                        onToggleReadAloud = viewModel::toggleReadAloudPlayPause,
-                        onPrevSentence = viewModel::previousReadAloudSentence,
-                        onNextSentence = viewModel::nextReadAloudSentence,
-                        onChangeReadAloudSpeed = viewModel::setReadAloudSpeed,
-                        onStopReadAloud = viewModel::stopReadAloud,
-                        onSelectSleepTimer = viewModel::setSleepTimer,
-                        onRecordReadingPace = viewModel::recordReadingPaceSample,
-                        onResetReadingPace = viewModel::resetMeasuredReadingPace,
-                        onCopyMessage = viewModel::showStatusMessage,
-                        onSelectReaderTheme = viewModel::setReaderTheme,
-                        onChangeFontSize = viewModel::changeReaderFontSize,
-                        onRetryLoad = { viewModel.openEbookInReader(readingBook) },
-                        onToggleAmbientMusic = viewModel::togglePlayPause,
-                        onSkipNextAmbientMusic = viewModel::skipNext,
-                        onOpenMusicPlatter = viewModel::openPlatter,
-                        onCloseReader = viewModel::closeEbookReader
-                    )
-                }
                 }
             }
 
@@ -1470,7 +1350,13 @@ fun ShabekiApp(
                     onToggleRomanization = viewModel::setLyricsRomanizationEnabled,
                     onRefreshLyrics = viewModel::refreshActiveLyrics,
                     surround3DActive = acoustics.surround3D.isActive && !acoustics.usbBitPerfectActive,
-                    onToggleSurround3D = viewModel::toggleSurround3D
+                    onToggleSurround3D = viewModel::toggleSurround3D,
+                    onOpenArtist = { artistName, artistBrowseId ->
+                        viewModel.openArtistProfile(artistName, artistBrowseId, activeTrack)
+                    },
+                    onOpenAlbum = { seedTrack ->
+                        viewModel.openAlbumDetail(seedTrack)
+                    }
                 )
             }
 
@@ -1539,6 +1425,351 @@ fun ShabekiApp(
                 )
             }
 
+            // Album Detail & Artist Profile (above Now Playing & Settings so tapping from Platter opens on top)
+            var lastAlbumDetailState by remember { mutableStateOf(uiState.albumDetailState) }
+            if (uiState.albumDetailState != null) lastAlbumDetailState = uiState.albumDetailState
+            AnimatedVisibility(
+                visible = uiState.albumDetailState != null,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                val albumState = uiState.albumDetailState ?: lastAlbumDetailState
+                if (albumState != null) {
+                    BackHandler(enabled = uiState.albumDetailState != null) { viewModel.dismissAlbumDetail() }
+                    Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                        AlbumDetailScreen(
+                            state = albumState,
+                            activeTrackId = playback.currentTrack?.id,
+                            isPlaying = playback.isPlaying,
+                            favoriteIds = uiState.favoriteIds,
+                            cachedVideoIds = uiState.cachedVideoIds,
+                            downloadingVideoIds = uiState.downloadingVideoIds,
+                            resolveCoverResId = viewModel::resolveCoverResId,
+                            onBack = viewModel::dismissAlbumDetail,
+                            onPlayAll = { tracks ->
+                                tracks.firstOrNull()?.let { viewModel.playTrack(it, tracks, openPlatterAfter = false) }
+                            },
+                            onShuffleAll = { tracks ->
+                                val shuffled = tracks.shuffled()
+                                shuffled.firstOrNull()?.let { viewModel.playTrack(it, shuffled, openPlatterAfter = false) }
+                            },
+                            onPlayTrack = { track, queue ->
+                                viewModel.playTrack(track, queue, openPlatterAfter = false)
+                            },
+                            onOpenArtist = { artistName, artistBrowseId ->
+                                viewModel.openArtistProfile(artistName, artistBrowseId, albumState.tracks.firstOrNull())
+                            },
+                            onRetry = viewModel::retryAlbumDetail,
+                            onPlayInHalves = { tracks -> viewModel.playWithVinylSides(tracks) },
+                            onSaveAlbumOffline = { tracks ->
+                                viewModel.toggleOfflineCollection("album_${albumState.key}", tracks, albumState.title)
+                            },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddTrackToPlaylist = viewModel::requestAddToPlaylist,
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onToggleTrackOffline = viewModel::toggleOfflineYtmTrack,
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
+                            onStartRadio = { t -> viewModel.startRadio(t, openPlatterAfter = false) }
+                        )
+                    }
+                }
+            }
+
+            var lastArtistProfileState by remember { mutableStateOf(uiState.artistProfileState) }
+            if (uiState.artistProfileState != null) lastArtistProfileState = uiState.artistProfileState
+            AnimatedVisibility(
+                visible = uiState.artistProfileState != null,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                val artistState = uiState.artistProfileState ?: lastArtistProfileState
+                if (artistState != null) {
+                    BackHandler(enabled = uiState.artistProfileState != null) { viewModel.dismissArtistProfile() }
+                    Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                        ArtistProfileScreen(
+                            state = artistState,
+                            activeTrackId = playback.currentTrack?.id,
+                            isPlaying = playback.isPlaying,
+                            favoriteIds = uiState.favoriteIds,
+                            cachedVideoIds = uiState.cachedVideoIds,
+                            downloadingVideoIds = uiState.downloadingVideoIds,
+                            resolveCoverResId = viewModel::resolveCoverResId,
+                            onBack = viewModel::dismissArtistProfile,
+                            onPlayAll = { tracks ->
+                                tracks.firstOrNull()?.let { viewModel.playTrack(it, tracks, openPlatterAfter = false) }
+                            },
+                            onShuffleAll = { tracks ->
+                                val shuffled = tracks.shuffled()
+                                shuffled.firstOrNull()?.let { viewModel.playTrack(it, shuffled, openPlatterAfter = false) }
+                            },
+                            onPlayTrack = { track, queue ->
+                                viewModel.playTrack(track, queue, openPlatterAfter = false)
+                            },
+                            onOpenAlbum = { summary -> viewModel.openAlbumDetail(summary.seedTrack) },
+                            onRetry = viewModel::retryArtistProfile,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onAddTrackToPlaylist = viewModel::requestAddToPlaylist,
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onToggleTrackOffline = viewModel::toggleOfflineYtmTrack,
+                            onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
+                            onStartRadio = { t -> viewModel.startRadio(t, openPlatterAfter = false) }
+                        )
+                    }
+                }
+            }
+
+            // Cross-book Notes & Highlights Notebook
+            AnimatedVisibility(
+                visible = uiState.isNotesNotebookOpen,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                val notebookBooksById = remember(
+                    savedBooks,
+                    uiState.featuredEbooks,
+                    uiState.featuredAudiobooks,
+                    uiState.modernEssentialBooks,
+                    uiState.bookSearchResults,
+                    uiState.modernSearchResults,
+                    bookShelves
+                ) {
+                    buildMap {
+                        bookShelves.flatMap { it.books }.forEach { put(it.id, it) }
+                        uiState.modernSearchResults.forEach { put(it.id, it) }
+                        uiState.bookSearchResults.forEach { put(it.id, it) }
+                        uiState.modernEssentialBooks.forEach { put(it.id, it) }
+                        uiState.featuredAudiobooks.forEach { put(it.id, it) }
+                        uiState.featuredEbooks.forEach { put(it.id, it) }
+                        savedBooks.forEach { put(it.id, it) }
+                    }
+                }
+                BackHandler(enabled = uiState.isNotesNotebookOpen) { viewModel.dismissNotesNotebook() }
+                Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                    NotesNotebookScreen(
+                        highlights = allHighlights,
+                        bookmarks = allBookmarks,
+                        booksById = notebookBooksById,
+                        onOpenHighlight = viewModel::openNotebookHighlight,
+                        onOpenBookmark = viewModel::openNotebookBookmark,
+                        onUpdateHighlightNote = viewModel::updateHighlightNote,
+                        onUpdateHighlightColor = viewModel::updateHighlightColor,
+                        onDeleteHighlight = { viewModel.deleteHighlight(it.id) },
+                        onDeleteBookmark = viewModel::deleteBookmark,
+                        onExportText = { text ->
+                            pendingAllNotesExportText = text
+                            exportAllNotesLauncher.launch("shabeki-notes.txt")
+                        },
+                        onBack = viewModel::dismissNotesNotebook
+                    )
+                }
+            }
+
+            // Custom Book Shelf Detail Page (already registers internal BackHandler)
+            val activeBookShelf = uiState.selectedBookShelfId?.let { shelfId ->
+                bookShelves.firstOrNull { it.id == shelfId }
+            }
+            AnimatedVisibility(
+                visible = activeBookShelf != null,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                if (activeBookShelf != null) {
+                    Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                        BookShelfDetailPage(
+                            shelf = activeBookShelf,
+                            onBack = viewModel::dismissBookShelf,
+                            onOpenBook = viewModel::openBookDetail,
+                            onRenameShelf = { name, note -> viewModel.renameBookShelf(activeBookShelf.id, name, note) },
+                            onDeleteShelf = { viewModel.deleteBookShelf(activeBookShelf.id) },
+                            onRemoveBook = { bookId -> viewModel.removeBookFromShelf(activeBookShelf.id, bookId) },
+                            onMoveBook = { from, to -> viewModel.moveBookInShelf(activeBookShelf.id, from, to) }
+                        )
+                    }
+                }
+            }
+
+            // Author Profile Overlay
+            var lastAuthorProfileState by remember { mutableStateOf(uiState.authorProfileState) }
+            if (uiState.authorProfileState != null) lastAuthorProfileState = uiState.authorProfileState
+            AnimatedVisibility(
+                visible = uiState.authorProfileState != null,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                val authorState = uiState.authorProfileState ?: lastAuthorProfileState
+                if (authorState != null) {
+                    BackHandler(enabled = uiState.authorProfileState != null) { viewModel.dismissAuthorProfile() }
+                    Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                        AuthorProfileScreen(
+                            state = authorState,
+                            onOpenBook = viewModel::openBookDetail,
+                            onRetry = viewModel::retryAuthorProfile,
+                            onBack = viewModel::dismissAuthorProfile
+                        )
+                    }
+                }
+            }
+
+            // Book Detail Page (above AuthorProfile, BookShelfDetail, NotesNotebook)
+            var lastBookForDetail by remember { mutableStateOf(uiState.selectedBookForDetail) }
+            if (uiState.selectedBookForDetail != null) lastBookForDetail = uiState.selectedBookForDetail
+            AnimatedVisibility(
+                visible = uiState.selectedBookForDetail != null,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                val detailBook = uiState.selectedBookForDetail ?: lastBookForDetail
+                if (detailBook != null) {
+                    BackHandler(enabled = uiState.selectedBookForDetail != null) { viewModel.dismissBookDetail() }
+                    Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                    BookDetailPage(
+                        book = detailBook,
+                        progress = bookProgressMap[detailBook.id],
+                        isSaved = savedBooks.any { it.id == detailBook.id },
+                        isOffline = detailBook.id in offlineBookIds,
+                        isDownloading = detailBook.id in downloadingBookIds,
+                        isLoadingBook = uiState.isLoadingBookForDetail,
+                        measuredWpm = measuredWpm,
+                        onSelectEdition = { edition ->
+                            viewModel.selectBookEdition(detailBook, edition)
+                        },
+                        onReadEbook = { book ->
+                            viewModel.openEbookInReader(book)
+                        },
+                        onListenAudiobook = { book, chIdx, posMs ->
+                            viewModel.listenToAudiobook(book, chIdx, posMs, openDeckAfter = true)
+                        },
+                        onOpenExternalSample = { book ->
+                            val url = book.externalUrl
+                            if (url.isNullOrBlank()) {
+                                viewModel.showStatusMessage("No preview link for '${book.title}'")
+                            } else {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    viewModel.showStatusMessage("Could not open browser for preview")
+                                }
+                            }
+                        },
+                        onAttachLocalEbook = { book ->
+                            pendingAttachBook = book
+                            attachBookEbookLauncher.launch(
+                                arrayOf(
+                                    "application/epub+zip",
+                                    "text/plain",
+                                    "application/octet-stream"
+                                )
+                            )
+                        },
+                        onAttachLocalAudio = { book ->
+                            pendingAttachBook = book
+                            attachBookAudioLauncher.launch(arrayOf("audio/*"))
+                        },
+                        playlists = uiState.playlists,
+                        pairedPlaylistId = uiState.bookMusicPairings[detailBook.id],
+                        onToggleSave = viewModel::toggleSaveBook,
+                        onToggleOffline = viewModel::toggleOfflineBook,
+                        onToggleFinished = viewModel::setBookFinished,
+                        onPairPlaylist = { plId -> viewModel.setBookPlaylistPairing(detailBook.id, plId) },
+                        onShareBookCard = {
+                            viewModel.shareBookCard(context, detailBook, bookProgressMap[detailBook.id])
+                        },
+                        onOpenAuthor = { author -> viewModel.openAuthorProfile(author, detailBook) },
+                        onOpenShelfPicker = viewModel::openBookShelfPicker,
+                        onBack = viewModel::dismissBookDetail
+                    )
+                }
+                }
+            }
+
+            // Full-screen Editorial E-Book Reader (Shabeki music stays playing undisturbed!)
+            AnimatedVisibility(
+                visibleState = readerVisibility,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None
+            ) {
+                Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                val readingBook = uiState.activeReadingBook
+                if (readingBook != null) {
+                    BackHandler(enabled = true) { viewModel.closeEbookReader() }
+                    val ambientTrack = playback.currentTrack?.takeIf { it.sourceType != SourceType.AUDIOBOOK }
+                    BookReaderScreen(
+                        book = readingBook,
+                        chapters = uiState.activeReaderChapters,
+                        position = ReadingPosition(
+                            uiState.activeReaderChapterIndex,
+                            uiState.activeReaderScrollOffset,
+                            uiState.activeReaderCharOffset
+                        ),
+                        isLoadingContent = uiState.isLoadingBookContent,
+                        errorMessage = uiState.readerError,
+                        readerTheme = readerTheme,
+                        fontSizeSp = readerFontSizeSp,
+                        bookmarks = activeBookBookmarks,
+                        highlights = activeBookHighlights,
+                        measuredWpm = measuredWpm,
+                        isBookFinished = bookProgressMap[readingBook.id]?.isFinished == true,
+                        dictionaryWord = uiState.dictionaryWord,
+                        dictionaryResult = uiState.dictionaryResult,
+                        isLoadingDictionary = uiState.isLoadingDictionary,
+                        readAloudState = readAloudState,
+                        sleepTimerOption = sleepTimerOption,
+                        sleepRemainingSec = sleepRemainingSec,
+                        ambientMusicTrack = ambientTrack,
+                        isAmbientMusicPlaying = playback.isPlaying && ambientTrack != null,
+                        showCoverTitlePage = uiState.showCoverTitlePage,
+                        onDismissCoverTitlePage = viewModel::dismissCoverTitlePage,
+                        onToggleBookFinished = { finished -> viewModel.setBookFinished(readingBook, finished) },
+                        onRecordReadingSeconds = viewModel::recordActiveReadingSeconds,
+                        prefs = readerPrefs,
+                        onChangePosition = viewModel::saveReaderProgress,
+                        onChangePrefs = viewModel::setReaderPrefs,
+                        onToggleBookmark = { chIdx, offset, chTitle, excerpt, exists ->
+                            viewModel.toggleBookBookmark(
+                                bookId = readingBook.id,
+                                chapterIndex = chIdx,
+                                scrollOffset = offset,
+                                chapterTitle = chTitle,
+                                excerpt = excerpt,
+                                exists = exists
+                            )
+                        },
+                        onSaveHighlight = viewModel::saveHighlight,
+                        onUpdateHighlight = viewModel::updateHighlight,
+                        onDeleteHighlight = viewModel::deleteHighlight,
+                        onExportNotes = {
+                            val slug = readingBook.title
+                                .replace(Regex("[^a-zA-Z0-9_-]+"), "_")
+                                .trim('_')
+                                .ifBlank { "book" }
+                            exportNotesLauncher.launch("${slug}-notes.txt")
+                        },
+                        onLookupWord = viewModel::lookupDictionaryWord,
+                        onDismissDictionary = viewModel::dismissDictionaryLookup,
+                        onStartReadAloud = viewModel::startReadAloudFromPage,
+                        onToggleReadAloud = viewModel::toggleReadAloudPlayPause,
+                        onPrevSentence = viewModel::previousReadAloudSentence,
+                        onNextSentence = viewModel::nextReadAloudSentence,
+                        onChangeReadAloudSpeed = viewModel::setReadAloudSpeed,
+                        onStopReadAloud = viewModel::stopReadAloud,
+                        onSelectSleepTimer = viewModel::setSleepTimer,
+                        onRecordReadingPace = viewModel::recordReadingPaceSample,
+                        onResetReadingPace = viewModel::resetMeasuredReadingPace,
+                        onCopyMessage = viewModel::showStatusMessage,
+                        onSelectReaderTheme = viewModel::setReaderTheme,
+                        onChangeFontSize = viewModel::changeReaderFontSize,
+                        onRetryLoad = { viewModel.openEbookInReader(readingBook) },
+                        onToggleAmbientMusic = viewModel::togglePlayPause,
+                        onSkipNextAmbientMusic = viewModel::skipNext,
+                        onOpenMusicPlatter = viewModel::openPlatter,
+                        onCloseReader = viewModel::closeEbookReader
+                    )
+                }
+                }
+            }
+
             // Full-screen Audiobook Chapter Player Deck
             AnimatedVisibility(
                 visible = uiState.isAudiobookDeckExpanded && uiState.activeAudiobook != null,
@@ -1551,6 +1782,7 @@ fun ShabekiApp(
             ) {
                 val activeBook = uiState.activeAudiobook
                 if (activeBook != null) {
+                    BackHandler(enabled = true) { viewModel.closeAudiobookDeck() }
                     val sleepTimerOpt by viewModel.sleepTimerOption.collectAsStateWithLifecycle()
                     val sleepRemSec by viewModel.sleepRemainingSec.collectAsStateWithLifecycle()
                     AudiobookDeckSheet(
@@ -1659,6 +1891,16 @@ fun ShabekiApp(
                     onSelectPlaylist = { plId -> viewModel.addTrackToPlaylist(plId, pickerTrack) },
                     onCreateAndAdd = { name -> viewModel.createPlaylist(name, "", pickerTrack) },
                     onDismiss = viewModel::dismissPlaylistPicker
+                )
+            }
+
+            uiState.bookShelfPickerBook?.let { pickerBook ->
+                BookShelfPickerDialog(
+                    book = pickerBook,
+                    shelves = bookShelves,
+                    onToggleShelf = { shelfId -> viewModel.toggleBookInShelf(shelfId, pickerBook) },
+                    onCreateAndAdd = { name -> viewModel.createShelfAndAddBook(name, pickerBook) },
+                    onDismiss = viewModel::dismissBookShelfPicker
                 )
             }
 
@@ -1875,7 +2117,8 @@ fun ShabekiApp(
 
             val banner = uiState.statusBanner
             androidx.compose.animation.AnimatedVisibility(
-                visible = !banner.isNullOrBlank() && !uiState.isPlatterExpanded,
+                visible = !banner.isNullOrBlank() &&
+                    (!uiState.isPlatterExpanded || uiState.albumDetailState != null || uiState.artistProfileState != null),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

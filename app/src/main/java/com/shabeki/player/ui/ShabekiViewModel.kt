@@ -19,6 +19,7 @@ import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookLanguageFilter
 import com.shabeki.player.data.model.BookMediaType
 import com.shabeki.player.data.model.BookProgress
+import com.shabeki.player.data.model.BookShelf
 import com.shabeki.player.data.model.CrateFilter
 import com.shabeki.player.data.model.CrateSort
 import com.shabeki.player.data.model.CrateViewMode
@@ -140,6 +141,21 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         SharingStarted.WhileSubscribed(5000),
         emptyMap()
     )
+    val allBookmarks: StateFlow<List<BookBookmarkEntity>> = repository.allBookmarksFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+    val allHighlights: StateFlow<List<BookHighlightEntity>> = repository.allHighlightsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+    val bookShelves: StateFlow<List<BookShelf>> = repository.bookShelvesFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
     private val _offlineBookIds = MutableStateFlow<Set<String>>(emptySet())
     val offlineBookIds: StateFlow<Set<String>> = _offlineBookIds.asStateFlow()
     val downloadingBookIds: StateFlow<Set<String>> = bookCacheManager.downloadingBookIds
@@ -217,7 +233,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         scrobbleClient = scrobbleClient,
         playback = playback,
         rescanTrigger = rescanTrigger,
-        lyricsAutoSyncEngine = container.lyricsAutoSyncEngine
+        lyricsAutoSyncEngine = container.lyricsAutoSyncEngine,
+        listeningLogs = listeningLogs
     )
 
     private val booksCoordinator = ShabekiBooksCoordinator(
@@ -1493,7 +1510,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         booksCoordinator.attachLocalEbookToBook(book, uri, displayName)
     fun attachLocalAudioToBook(book: BookItem, files: List<Pair<Uri, String?>>) =
         booksCoordinator.attachLocalAudioToBook(book, files)
-    fun openEbookInReader(book: BookItem) = booksCoordinator.openEbookInReader(book)
+    fun openEbookInReader(book: BookItem, targetPosition: ReadingPosition? = null) =
+        booksCoordinator.openEbookInReader(book, targetPosition)
     fun dismissCoverTitlePage() = booksCoordinator.dismissCoverTitlePage()
     fun closeEbookReader() = booksCoordinator.closeEbookReader()
     fun saveReaderProgress(position: ReadingPosition) = booksCoordinator.saveReaderProgress(position)
@@ -1512,7 +1530,52 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         booksCoordinator.saveHighlight(selection, colorId, note, chapterTitle)
     fun updateHighlight(highlightId: Long, note: String, colorId: String) =
         booksCoordinator.updateHighlight(highlightId, note, colorId)
+    fun updateHighlightNote(highlightId: Long, note: String) =
+        booksCoordinator.updateHighlightNote(highlightId, note)
+    fun updateHighlightColor(highlightId: Long, colorId: String) =
+        booksCoordinator.updateHighlightColor(highlightId, colorId)
     fun deleteHighlight(highlightId: Long) = booksCoordinator.deleteHighlight(highlightId)
+    fun deleteBookmark(entity: BookBookmarkEntity) = booksCoordinator.deleteBookmark(entity)
+
+    // ── Notes Notebook, Author Profile, Book Shelves, Album & Artist Pages ──
+
+    fun openNotesNotebook() = booksCoordinator.openNotesNotebook()
+    fun dismissNotesNotebook() = booksCoordinator.dismissNotesNotebook()
+    fun openNotebookHighlight(entity: BookHighlightEntity) = booksCoordinator.openNotebookHighlight(entity)
+    fun openNotebookBookmark(entity: BookBookmarkEntity) = booksCoordinator.openNotebookBookmark(entity)
+
+    fun openAuthorProfile(authorName: String, seedBook: BookItem? = null) =
+        booksCoordinator.openAuthorProfile(authorName, seedBook)
+    fun retryAuthorProfile() = booksCoordinator.retryAuthorProfile()
+    fun dismissAuthorProfile() = booksCoordinator.dismissAuthorProfile()
+
+    fun openBookShelf(shelfId: String) = booksCoordinator.openBookShelf(shelfId)
+    fun dismissBookShelf() = booksCoordinator.dismissBookShelf()
+    fun openBookShelfPicker(book: BookItem) = booksCoordinator.openBookShelfPicker(book)
+    fun dismissBookShelfPicker() = booksCoordinator.dismissBookShelfPicker()
+    fun createBookShelf(name: String, note: String = "", initialBook: BookItem? = null) =
+        booksCoordinator.createBookShelf(name, note, initialBook)
+    fun createShelfAndAddBook(name: String, book: BookItem) =
+        booksCoordinator.createShelfAndAddBook(name, book)
+    fun renameBookShelf(id: String, name: String, note: String = "") =
+        booksCoordinator.renameBookShelf(id, name, note)
+    fun deleteBookShelf(id: String) = booksCoordinator.deleteBookShelf(id)
+    fun toggleBookInShelf(shelfId: String, book: BookItem) =
+        booksCoordinator.toggleBookInShelf(shelfId, book)
+    fun removeBookFromShelf(shelfId: String, bookId: String) =
+        booksCoordinator.removeBookFromShelf(shelfId, bookId)
+    fun moveBookInShelf(shelfId: String, fromIndex: Int, toIndex: Int) =
+        booksCoordinator.moveBookInShelf(shelfId, fromIndex, toIndex)
+
+    fun openAlbumDetail(seedTrack: Track) = musicCoordinator.openAlbumDetail(seedTrack)
+    fun openAlbumDetail(crate: AlbumCrate) = musicCoordinator.openAlbumDetail(crate)
+    fun retryAlbumDetail() = musicCoordinator.retryAlbumDetail()
+    fun dismissAlbumDetail() = musicCoordinator.dismissAlbumDetail()
+
+    fun openArtistProfile(artistName: String, artistBrowseId: String? = null, seedTrack: Track? = null) =
+        musicCoordinator.openArtistProfile(artistName, artistBrowseId, seedTrack)
+    fun retryArtistProfile() = musicCoordinator.retryArtistProfile()
+    fun dismissArtistProfile() = musicCoordinator.dismissArtistProfile()
     fun lookupDictionaryWord(rawSelection: String) = booksCoordinator.lookupDictionaryWord(rawSelection)
     fun dismissDictionaryLookup() = booksCoordinator.dismissDictionaryLookup()
 

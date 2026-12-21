@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookLanguageFilter
 import com.shabeki.player.data.model.BookProgress
+import com.shabeki.player.data.model.BookShelf
 import com.shabeki.player.data.model.DostoyCatalogFilter
 import com.shabeki.player.data.model.DostoyDestination
 import com.shabeki.player.data.model.HotCatalogState
@@ -116,7 +117,12 @@ fun DostoyRoomShell(
     onEditInterests: () -> Unit = {},
     onSelectSearchScope: (SearchScope) -> Unit = {},
     onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
-    onOpenHotSeeAll: (String) -> Unit = {}
+    onOpenHotSeeAll: (String) -> Unit = {},
+    shelves: List<BookShelf> = emptyList(),
+    notesCount: Int = 0,
+    onOpenNotesNotebook: () -> Unit = {},
+    onOpenBookShelf: (String) -> Unit = {},
+    onCreateBookShelf: (name: String, note: String) -> Unit = { _, _ -> }
 ) {
     val savedById = remember(savedBooks) { savedBooks.associateBy { it.id } }
     val deskIntroGate = remember { booleanArrayOf(true) }
@@ -213,6 +219,11 @@ fun DostoyRoomShell(
                 onToggleSaveBook = onToggleSaveBook,
                 onToggleOfflineBook = onToggleOfflineBook,
                 onResumeBook = onResumeBook,
+                shelves = shelves,
+                notesCount = notesCount,
+                onOpenNotesNotebook = onOpenNotesNotebook,
+                onOpenBookShelf = onOpenBookShelf,
+                onCreateBookShelf = onCreateBookShelf,
                 modifier = modifier
             )
         }

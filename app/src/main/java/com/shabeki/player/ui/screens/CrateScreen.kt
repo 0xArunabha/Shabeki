@@ -163,7 +163,9 @@ fun CrateScreen(
     onExportPlaylistCsv: (ShabekiPlaylist) -> Unit = {},
     onConsumeRequestedPlaylistId: () -> Unit = {},
     collapseState: TopChromeCollapseState = rememberTopChromeCollapseState(),
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    onOpenAlbumDetail: ((AlbumCrate) -> Unit)? = null,
+    onOpenArtistProfile: ((artistName: String, artistBrowseId: String?, seedTrack: Track?) -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -1181,8 +1183,12 @@ fun CrateScreen(
                     queryTrimmed = queryTrimmed,
                     resolveCoverResId = resolveCoverResId,
                     onOpenCrate = { crate ->
-                        onSelectCrate(crate.id)
-                        onSelectViewMode(CrateViewMode.DECK)
+                        if (onOpenAlbumDetail != null) {
+                            onOpenAlbumDetail(crate)
+                        } else {
+                            onSelectCrate(crate.id)
+                            onSelectViewMode(CrateViewMode.DECK)
+                        }
                     },
                     onPlayCrate = onLoadCrateOnPlatter,
                     onClearFilter = { onUpdateLibraryQuery("") },
@@ -1195,32 +1201,63 @@ fun CrateScreen(
             CrateViewMode.ARTISTS -> {
                 val activeArtist = artistGroups.firstOrNull { it.name == selectedArtistDrill }
                 if (activeArtist != null) {
-                    SongsLibraryList(
-                        tracks = activeArtist.tracks,
-                        crateFilter = crateFilter,
-                        crateSort = crateSort,
-                        queryTrimmed = "",
-                        hasAudioPermission = hasAudioPermission,
-                        activeTrackId = activeTrackId,
-                        favoriteIds = favoriteIds,
-                        cachedVideoIds = cachedVideoIds,
-                        downloadingVideoIds = downloadingVideoIds,
-                        resolveCoverResId = resolveCoverResId,
-                        onPlayTrack = { t -> onPlayTrack(t, activeArtist.tracks) },
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onRequestAddToPlaylist,
-                        onToggleOffline = onToggleOfflineYtm,
-                        onRemoveYtm = onRemoveSavedYtmTrack,
-                        onRemoveHiRes = onRemoveSavedHiResTrack,
-                        onClearFilter = { selectedArtistDrill = null },
-                        onRescanLocal = onRescanLocal,
-                        onOpenSearch = onOpenSearch,
-                        onPlayNext = onPlayNext,
-                        onAddToQueue = onAddToQueue,
-                        onShareCard = onShareTrackCard,
-                        onScrollableChanged = { collapseState.canContentScroll = it },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (onOpenArtistProfile != null) {
+                            val seed = activeArtist.tracks.firstOrNull()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceContainerLow)
+                                    .border(0.75.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button, onClickLabel = "View artist page") {
+                                        onOpenArtistProfile(activeArtist.name, seed?.artistBrowseId, seed)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "View artist page",
+                                    style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                    color = colors.primary
+                                )
+                                Icon(
+                                    imageVector = ShabekiIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        SongsLibraryList(
+                            tracks = activeArtist.tracks,
+                            crateFilter = crateFilter,
+                            crateSort = crateSort,
+                            queryTrimmed = "",
+                            hasAudioPermission = hasAudioPermission,
+                            activeTrackId = activeTrackId,
+                            favoriteIds = favoriteIds,
+                            cachedVideoIds = cachedVideoIds,
+                            downloadingVideoIds = downloadingVideoIds,
+                            resolveCoverResId = resolveCoverResId,
+                            onPlayTrack = { t -> onPlayTrack(t, activeArtist.tracks) },
+                            onToggleFavorite = onToggleFavorite,
+                            onAddToPlaylist = onRequestAddToPlaylist,
+                            onToggleOffline = onToggleOfflineYtm,
+                            onRemoveYtm = onRemoveSavedYtmTrack,
+                            onRemoveHiRes = onRemoveSavedHiResTrack,
+                            onClearFilter = { selectedArtistDrill = null },
+                            onRescanLocal = onRescanLocal,
+                            onOpenSearch = onOpenSearch,
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onShareCard = onShareTrackCard,
+                            onScrollableChanged = { collapseState.canContentScroll = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 } else {
                     ArtistsLibraryList(
                         groups = artistGroups,

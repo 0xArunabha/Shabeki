@@ -5,7 +5,10 @@ import android.net.Uri
 import com.shabeki.player.audio.ShabekiController
 import com.shabeki.player.audio.ReadAloudEngine
 import com.shabeki.player.data.ShabekiRepository
+import com.shabeki.player.data.db.BookBookmarkEntity
+import com.shabeki.player.data.db.BookHighlightEntity
 import com.shabeki.player.widget.ShabekiWidgetProvider
+import com.shabeki.player.data.model.AuthorProfileState
 import com.shabeki.player.data.model.BookEdition
 import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookLanguageFilter
@@ -18,6 +21,8 @@ import com.shabeki.player.data.model.ReadingPosition
 import com.shabeki.player.data.model.ShabekiRoom
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
+import com.shabeki.player.data.model.matchesAuthor
+import com.shabeki.player.data.model.partitionAuthorBooks
 import com.shabeki.player.data.source.ArchiveBooksProvider
 import com.shabeki.player.data.source.BookCacheManager
 import com.shabeki.player.data.source.BookDetailsResult
@@ -84,6 +89,9 @@ internal class ShabekiBooksCoordinator(
     private var openReaderJob: Job? = null
     private var audiobookLoadJob: Job? = null
     private var dictionaryJob: Job? = null
+    private var authorSearchJob: Job? = null
+    private var previousBookDetailForAuthor: BookItem? = null
+    private var authorSeedBook: BookItem? = null
     private var lastSavedAudioProgressMs: Long = 0L
     private var lastSavedAudioChapterIdx: Int = -1
 
@@ -772,7 +780,7 @@ internal class ShabekiBooksCoordinator(
         }
     }
 
-    fun openEbookInReader(book: BookItem) {
+    fun openEbookInReader(book: BookItem, targetPosition: ReadingPosition? = null) {
         val hydrated = hydrateWithSavedBook(book)
         if (hydrated.mediaType != BookMediaType.EBOOK) return
         if (!hydrated.hasInAppContent) {
@@ -781,9 +789,10 @@ internal class ShabekiBooksCoordinator(
         }
         openReaderJob?.cancel()
         val savedProg = bookProgressMap.value[hydrated.id]
-        val isFirstOpen = savedProg == null
-        val initialChapter = savedProg?.chapterIndex?.coerceAtLeast(0) ?: 0
-        val initialScroll = savedProg?.scrollOffset?.coerceAtLeast(0) ?: 0
+        val isFirstOpen = targetPosition == null && savedProg == null
+        val initialChapter = (targetPosition?.chapter ?: savedProg?.chapterIndex ?: 0).coerceAtLeast(0)
+        val initialScroll = (targetPosition?.item ?: savedProg?.scrollOffset ?: 0).coerceAtLeast(0)
+        val initialChar = (targetPosition?.charOffset ?: 0).coerceAtLeast(0)
 
         uiState.update {
             it.copy(
@@ -793,7 +802,7 @@ internal class ShabekiBooksCoordinator(
                 activeReaderChapters = emptyList(),
                 activeReaderChapterIndex = initialChapter,
                 activeReaderScrollOffset = initialScroll,
-                activeReaderCharOffset = 0,
+                activeReaderCharOffset = initialChar,
                 showCoverTitlePage = false,
                 isLoadingBookContent = true,
                 readerError = null
@@ -832,11 +841,15 @@ internal class ShabekiBooksCoordinator(
                 } else {
                     val safeChIdx = initialChapter.coerceIn(0, chapters.lastIndex)
                     val item = if (safeChIdx == initialChapter) initialScroll else 0
-                    val exact = repository.exactReaderPosition(updatedBook.id)
-                    val char = if (exact != null && exact.chapter == safeChIdx && exact.item == item) {
-                        exact.charOffset
+                    val char = if (targetPosition != null) {
+                        if (safeChIdx == initialChapter) initialChar else 0
                     } else {
-                        0
+                        val exact = repository.exactReaderPosition(updatedBook.id)
+                        if (exact != null && exact.chapter == safeChIdx && exact.item == item) {
+                            exact.charOffset
+                        } else {
+                            0
+                        }
                     }
                     uiState.update {
                         it.copy(
@@ -1056,10 +1069,341 @@ internal class ShabekiBooksCoordinator(
         }
     }
 
+    fun updateHighlightNote(highlightId: Long, note: String) {
+        scope.launch {
+            repository.updateHighlightNote(highlightId, note)
+            uiState.update { it.copy(statusBanner = "Updated note") }
+        }
+    }
+
+    fun updateHighlightColor(highlightId: Long, colorId: String) {
+        scope.launch {
+            repository.updateHighlightColor(highlightId, colorId)
+        }
+    }
+
     fun deleteHighlight(highlightId: Long) {
         scope.launch {
             repository.deleteHighlight(highlightId)
             uiState.update { it.copy(statusBanner = "Removed highlight") }
+        }
+    }
+
+    fun deleteBookmark(entity: BookBookmarkEntity) {
+        scope.launch {
+            repository.deleteBookmark(entity.bookId, entity.chapterIndex, entity.scrollOffset)
+            uiState.update { it.copy(statusBanner = "Removed bookmark") }
+        }
+    }
+
+    // ── Notes Notebook ──────────────────────────────────────────
+
+    fun openNotesNotebook() {
+        uiState.update { it.copy(isNotesNotebookOpen = true) }
+    }
+
+    fun dismissNotesNotebook() {
+        uiState.update { it.copy(isNotesNotebookOpen = false) }
+    }
+
+    private fun resolveKnownBook(bookId: String): BookItem? {
+        val state = uiState.value
+        val candidates = savedBooks.value +
+            state.featuredEbooks +
+            state.featuredAudiobooks +
+            state.modernEssentialBooks +
+            state.bookSearchResults +
+            state.modernSearchResults
+        return candidates.firstOrNull { it.id == bookId }?.let(::hydrateWithSavedBook)
+    }
+
+    fun openNotebookHighlight(entity: BookHighlightEntity) {
+        val book = resolveKnownBook(entity.bookId)
+        if (book == null || !book.hasInAppContent) {
+            uiState.update { it.copy(statusBanner = "Open or save that book first to jump to this note.") }
+            return
+        }
+        if (book.mediaType == BookMediaType.AUDIOBOOK) {
+            listenToAudiobook(
+                book = book,
+                chapterIndex = entity.chapterIndex,
+                positionMs = 0L,
+                openDeckAfter = true
+            )
+        } else {
+            openEbookInReader(
+                book = book,
+                targetPosition = ReadingPosition(
+                    chapter = entity.chapterIndex,
+                    item = entity.itemIndex,
+                    charOffset = entity.startChar
+                )
+            )
+        }
+    }
+
+    fun openNotebookBookmark(entity: BookBookmarkEntity) {
+        val book = resolveKnownBook(entity.bookId)
+        if (book == null || !book.hasInAppContent) {
+            uiState.update { it.copy(statusBanner = "Open or save that book first to jump to this bookmark.") }
+            return
+        }
+        if (book.mediaType == BookMediaType.AUDIOBOOK) {
+            listenToAudiobook(
+                book = book,
+                chapterIndex = entity.chapterIndex,
+                positionMs = entity.scrollOffset.coerceAtLeast(0) * 1000L,
+                openDeckAfter = true
+            )
+        } else {
+            openEbookInReader(
+                book = book,
+                targetPosition = ReadingPosition(
+                    chapter = entity.chapterIndex,
+                    item = entity.scrollOffset,
+                    charOffset = 0
+                )
+            )
+        }
+    }
+
+    // ── Author Profile ──────────────────────────────────────────
+
+    fun openAuthorProfile(authorName: String, seedBook: BookItem? = null) {
+        val trimmed = authorName.trim()
+        if (trimmed.isEmpty()) return
+        authorSearchJob?.cancel()
+        if (uiState.value.authorProfileState == null && uiState.value.selectedBookForDetail != null) {
+            previousBookDetailForAuthor = uiState.value.selectedBookForDetail
+        }
+        authorSeedBook = seedBook
+        val savedIds = savedBooks.value.mapTo(HashSet()) { it.id }
+        val localPool = collectKnownAuthorBooks(trimmed, seedBook)
+        val (inLibrary, ebooks, audiobooks) = partitionAuthorBooks(localPool, savedIds)
+        uiState.update {
+            it.copy(
+                selectedBookForDetail = null,
+                isLoadingBookForDetail = false,
+                authorProfileState = AuthorProfileState(
+                    authorName = trimmed,
+                    localBooks = inLibrary,
+                    ebooks = ebooks,
+                    audiobooks = audiobooks,
+                    isLoading = true,
+                    errorMessage = null
+                )
+            )
+        }
+        loadAuthorCatalog(trimmed, localPool)
+    }
+
+    fun retryAuthorProfile() {
+        val current = uiState.value.authorProfileState ?: return
+        val authorName = current.authorName
+        val localPool = collectKnownAuthorBooks(authorName, authorSeedBook)
+        authorSearchJob?.cancel()
+        uiState.update { state ->
+            state.copy(
+                authorProfileState = state.authorProfileState?.copy(
+                    isLoading = true,
+                    errorMessage = null
+                )
+            )
+        }
+        loadAuthorCatalog(authorName, localPool)
+    }
+
+    fun dismissAuthorProfile() {
+        authorSearchJob?.cancel()
+        val returnBook = previousBookDetailForAuthor
+        previousBookDetailForAuthor = null
+        authorSeedBook = null
+        uiState.update {
+            it.copy(
+                authorProfileState = null,
+                selectedBookForDetail = it.selectedBookForDetail ?: returnBook
+            )
+        }
+    }
+
+    private fun collectKnownAuthorBooks(authorName: String, seedBook: BookItem?): List<BookItem> {
+        val state = uiState.value
+        val candidates = listOfNotNull(seedBook) +
+            savedBooks.value +
+            state.featuredEbooks +
+            state.featuredAudiobooks +
+            state.modernEssentialBooks +
+            state.bookSearchResults
+        return candidates
+            .filter { matchesAuthor(it.author, authorName) }
+            .map(::hydrateWithSavedBook)
+            .distinctBy { it.id }
+    }
+
+    private fun loadAuthorCatalog(authorName: String, seedPool: List<BookItem>) {
+        authorSearchJob = scope.launch {
+            val request = BookSearchRequest(
+                query = authorName,
+                filter = DostoyCatalogFilter.ALL,
+                language = BookLanguageFilter.ALL,
+                page = 1,
+                pageSize = 24
+            )
+            val providers = listOf(
+                gutendexProvider,
+                archiveBooksProvider,
+                librivoxProvider,
+                modernBooksProvider,
+                opdsProvider
+            )
+            val pages = coroutineScope {
+                providers.map { provider ->
+                    async {
+                        try {
+                            provider.search(request)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (err: Throwable) {
+                            BookSearchPage(
+                                sourceId = provider.sourceId,
+                                sourceName = provider.sourceName,
+                                errorMessage = err.message ?: "Request failed"
+                            )
+                        }
+                    }
+                }.map { it.await() }
+            }
+            val onlineMatches = pages
+                .flatMap { it.items }
+                .filter { matchesAuthor(it.author, authorName) }
+                .map(::hydrateWithSavedBook)
+            val hadError = pages.any { !it.errorMessage.isNullOrBlank() }
+            val merged = BookMergeEngine.mergeAndFilter(
+                items = (seedPool + onlineMatches).distinctBy { it.id },
+                filter = DostoyCatalogFilter.ALL,
+                languageFilter = BookLanguageFilter.ALL
+            ).map(::hydrateWithSavedBook)
+            val savedIds = savedBooks.value.mapTo(HashSet()) { it.id }
+            val (inLibrary, ebooks, audiobooks) = partitionAuthorBooks(merged, savedIds)
+            val hasOnlineResults = ebooks.isNotEmpty() || audiobooks.isNotEmpty()
+            uiState.update { state ->
+                if (state.authorProfileState?.authorName != authorName) {
+                    state
+                } else {
+                    state.copy(
+                        authorProfileState = AuthorProfileState(
+                            authorName = authorName,
+                            localBooks = inLibrary,
+                            ebooks = ebooks,
+                            audiobooks = audiobooks,
+                            isLoading = false,
+                            errorMessage = if (hadError && !hasOnlineResults) {
+                                "Could not reach online catalogs. Check your connection and try again."
+                            } else {
+                                null
+                            }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    // ── Custom Book Shelves ─────────────────────────────────────
+
+    fun openBookShelf(shelfId: String) {
+        uiState.update { it.copy(selectedBookShelfId = shelfId) }
+    }
+
+    fun dismissBookShelf() {
+        uiState.update { it.copy(selectedBookShelfId = null) }
+    }
+
+    fun openBookShelfPicker(book: BookItem) {
+        uiState.update { it.copy(bookShelfPickerBook = hydrateWithSavedBook(book)) }
+    }
+
+    fun dismissBookShelfPicker() {
+        uiState.update { it.copy(bookShelfPickerBook = null) }
+    }
+
+    fun createBookShelf(name: String, note: String = "", initialBook: BookItem? = null) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            repository.createBookShelf(clean, note, initialBook)
+            uiState.update {
+                it.copy(
+                    statusBanner = if (initialBook != null) {
+                        "Added '${initialBook.title}' to $clean"
+                    } else {
+                        "Created shelf '$clean'"
+                    }
+                )
+            }
+        }
+    }
+
+    fun createShelfAndAddBook(name: String, book: BookItem) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            repository.createBookShelf(clean, "", book)
+            uiState.update {
+                it.copy(
+                    bookShelfPickerBook = null,
+                    statusBanner = "Added '${book.title}' to $clean"
+                )
+            }
+        }
+    }
+
+    fun renameBookShelf(id: String, name: String, note: String = "") {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            repository.renameBookShelf(id, clean, note)
+            uiState.update { it.copy(statusBanner = "Updated shelf '$clean'") }
+        }
+    }
+
+    fun deleteBookShelf(id: String) {
+        scope.launch {
+            repository.deleteBookShelf(id)
+            uiState.update { state ->
+                state.copy(
+                    selectedBookShelfId = if (state.selectedBookShelfId == id) null else state.selectedBookShelfId,
+                    statusBanner = "Deleted shelf"
+                )
+            }
+        }
+    }
+
+    fun toggleBookInShelf(shelfId: String, book: BookItem) {
+        scope.launch {
+            val added = repository.toggleBookInShelf(shelfId, book)
+            uiState.update {
+                it.copy(
+                    statusBanner = if (added) {
+                        "Added '${book.title}' to shelf"
+                    } else {
+                        "Removed '${book.title}' from shelf"
+                    }
+                )
+            }
+        }
+    }
+
+    fun removeBookFromShelf(shelfId: String, bookId: String) {
+        scope.launch {
+            repository.removeBookFromShelf(shelfId, bookId)
+            uiState.update { it.copy(statusBanner = "Removed book from shelf") }
+        }
+    }
+
+    fun moveBookInShelf(shelfId: String, fromIndex: Int, toIndex: Int) {
+        scope.launch {
+            repository.moveBookInShelf(shelfId, fromIndex, toIndex)
         }
     }
 
