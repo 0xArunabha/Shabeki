@@ -185,6 +185,35 @@ data class BookHighlightEntity(
     val updatedAtMs: Long
 )
 
+@Entity(tableName = "book_shelves")
+data class BookShelfEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val note: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "book_shelf_items",
+    primaryKeys = ["shelfId", "bookId"]
+)
+data class BookShelfItemEntity(
+    val shelfId: String,
+    val bookId: String,
+    val title: String,
+    val author: String,
+    val mediaType: String,
+    val coverUri: String?,
+    val yearLabel: String,
+    val language: String,
+    val sourceFormat: String,
+    val archiveId: String?,
+    val downloadUrl: String?,
+    val positionIndex: Int,
+    val addedAtMs: Long
+)
+
 @Entity(tableName = "daily_reading_stats")
 data class DailyReadingEntity(
     @PrimaryKey val dateIso: String,
@@ -481,6 +510,9 @@ interface BookProgressDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProgress(progress: BookProgressEntity)
 
+    @Query("SELECT * FROM book_bookmarks ORDER BY createdAtMs DESC")
+    fun observeAllBookmarks(): Flow<List<BookBookmarkEntity>>
+
     @Query("SELECT * FROM book_bookmarks WHERE bookId = :bookId ORDER BY createdAtMs DESC")
     fun observeBookmarksForBook(bookId: String): Flow<List<BookBookmarkEntity>>
 
@@ -499,6 +531,9 @@ interface BookHighlightDao {
     @Query("SELECT * FROM book_highlights WHERE bookId = :bookId ORDER BY chapterIndex ASC, itemIndex ASC, startChar ASC")
     suspend fun getHighlightsForBookOnce(bookId: String): List<BookHighlightEntity>
 
+    @Query("SELECT * FROM book_highlights ORDER BY updatedAtMs DESC, createdAtMs DESC")
+    fun observeAllHighlights(): Flow<List<BookHighlightEntity>>
+
     @Query("SELECT * FROM book_highlights ORDER BY createdAtMs ASC")
     suspend fun getAllHighlightsOnce(): List<BookHighlightEntity>
 
@@ -516,6 +551,60 @@ interface BookHighlightDao {
 
     @Query("DELETE FROM book_highlights WHERE id = :id")
     suspend fun deleteHighlight(id: Long)
+}
+
+@Dao
+interface BookShelfDao {
+    @Query("SELECT * FROM book_shelves ORDER BY updatedAtMs DESC")
+    fun observeShelves(): Flow<List<BookShelfEntity>>
+
+    @Query("SELECT * FROM book_shelves ORDER BY updatedAtMs DESC")
+    suspend fun getShelvesOnce(): List<BookShelfEntity>
+
+    @Query("SELECT * FROM book_shelf_items ORDER BY positionIndex ASC, addedAtMs ASC")
+    fun observeAllShelfItems(): Flow<List<BookShelfItemEntity>>
+
+    @Query("SELECT * FROM book_shelf_items ORDER BY positionIndex ASC, addedAtMs ASC")
+    suspend fun getAllShelfItemsOnce(): List<BookShelfItemEntity>
+
+    @Query("SELECT * FROM book_shelf_items WHERE shelfId = :shelfId ORDER BY positionIndex ASC, addedAtMs ASC")
+    suspend fun getItemsForShelfOnce(shelfId: String): List<BookShelfItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertShelf(shelf: BookShelfEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllShelves(shelves: List<BookShelfEntity>)
+
+    @Query("UPDATE book_shelves SET name = :name, note = :note, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updateShelfMeta(id: String, name: String, note: String, updatedAtMs: Long)
+
+    @Query("UPDATE book_shelves SET updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun touchShelf(id: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM book_shelves WHERE id = :id")
+    suspend fun deleteShelfById(id: String)
+
+    @Query("DELETE FROM book_shelf_items WHERE shelfId = :shelfId")
+    suspend fun deleteItemsForShelf(shelfId: String)
+
+    @Transaction
+    suspend fun deleteShelf(id: String) {
+        deleteItemsForShelf(id)
+        deleteShelfById(id)
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertItem(item: BookShelfItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllItems(items: List<BookShelfItemEntity>)
+
+    @Query("DELETE FROM book_shelf_items WHERE shelfId = :shelfId AND bookId = :bookId")
+    suspend fun deleteItem(shelfId: String, bookId: String)
+
+    @Query("UPDATE book_shelf_items SET positionIndex = :positionIndex WHERE shelfId = :shelfId AND bookId = :bookId")
+    suspend fun updateItemPosition(shelfId: String, bookId: String, positionIndex: Int)
 }
 
 @Dao
@@ -781,6 +870,42 @@ private val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+private val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS book_shelves (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                note TEXT NOT NULL,
+                createdAtMs INTEGER NOT NULL,
+                updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS book_shelf_items (
+                shelfId TEXT NOT NULL,
+                bookId TEXT NOT NULL,
+                title TEXT NOT NULL,
+                author TEXT NOT NULL,
+                mediaType TEXT NOT NULL,
+                coverUri TEXT,
+                yearLabel TEXT NOT NULL,
+                language TEXT NOT NULL,
+                sourceFormat TEXT NOT NULL,
+                archiveId TEXT,
+                downloadUrl TEXT,
+                positionIndex INTEGER NOT NULL,
+                addedAtMs INTEGER NOT NULL,
+                PRIMARY KEY(shelfId, bookId)
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         ListeningLogEntity::class,
@@ -794,11 +919,13 @@ private val MIGRATION_8_9 = object : Migration(8, 9) {
         BookProgressEntity::class,
         BookBookmarkEntity::class,
         BookHighlightEntity::class,
+        BookShelfEntity::class,
+        BookShelfItemEntity::class,
         DailyReadingEntity::class,
         RelatedSongEntity::class,
         TrackLyricsEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class ShabekiDatabase : RoomDatabase() {
@@ -811,6 +938,7 @@ abstract class ShabekiDatabase : RoomDatabase() {
     abstract fun savedBookDao(): SavedBookDao
     abstract fun bookProgressDao(): BookProgressDao
     abstract fun bookHighlightDao(): BookHighlightDao
+    abstract fun bookShelfDao(): BookShelfDao
     abstract fun dailyReadingDao(): DailyReadingDao
     abstract fun relatedSongDao(): RelatedSongDao
     abstract fun trackLyricsDao(): TrackLyricsDao
@@ -824,7 +952,8 @@ abstract class ShabekiDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         @Volatile
