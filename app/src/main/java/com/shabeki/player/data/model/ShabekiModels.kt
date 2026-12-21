@@ -826,7 +826,8 @@ enum class ShelfFilter(val label: String) {
     ALL("All"),
     READING("Reading"),
     EBOOK("Books"),
-    AUDIOBOOK("Audio")
+    AUDIOBOOK("Audio"),
+    SHELVES("Shelves")
 }
 
 enum class BookShelfSort(val label: String) {
@@ -1036,6 +1037,16 @@ data class BookProgress(
     val progressFraction: Float = 0f,
     val isFinished: Boolean = false,
     val totalWords: Int = 0,
+    val updatedAtMs: Long = 0L
+)
+
+@Immutable
+data class BookShelf(
+    val id: String,
+    val name: String,
+    val note: String = "",
+    val books: List<BookItem> = emptyList(),
+    val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L
 )
 

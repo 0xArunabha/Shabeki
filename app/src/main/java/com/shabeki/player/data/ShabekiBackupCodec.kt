@@ -1,6 +1,8 @@
 package com.shabeki.player.data
 
 import com.shabeki.player.data.db.BookHighlightEntity
+import com.shabeki.player.data.db.BookShelfEntity
+import com.shabeki.player.data.db.BookShelfItemEntity
 import com.shabeki.player.data.db.FavoriteTrackEntity
 import com.shabeki.player.data.db.ListeningLogEntity
 import com.shabeki.player.data.db.PlaylistEntity
@@ -46,7 +48,9 @@ data class ShabekiBackupPayload(
     val notRecommendedIds: Set<String> = emptySet(),
     val listenerProfile: ListenerProfile? = null,
     val audioGearProfiles: List<AudioGearProfile> = emptyList(),
-    val acousticsSnapshot: AcousticsBackupSnapshot? = null
+    val acousticsSnapshot: AcousticsBackupSnapshot? = null,
+    val bookShelves: List<BookShelfEntity> = emptyList(),
+    val bookShelfItems: List<BookShelfItemEntity> = emptyList()
 )
 
 data class BackupRestoreSummary(
@@ -58,17 +62,18 @@ data class BackupRestoreSummary(
     val highlightsRestored: Int = 0,
     val gearProfilesRestored: Int = 0,
     val listenerProfileRestored: Boolean = false,
-    val acousticsRestored: Boolean = false
+    val acousticsRestored: Boolean = false,
+    val bookShelvesRestored: Int = 0
 )
 
 /**
  * Versioned JSON encoder/decoder for exporting and restoring Shabeki playlists, favorites,
- * saved YT Music crate entries, studio listening logs, book highlights/notes,
- * listener pass profile, audio gear profiles, and acoustics snapshots across installs.
+ * saved YT Music crate entries, studio listening logs, book highlights/notes, custom book
+ * shelves, listener pass profile, audio gear profiles, and acoustics snapshots across installs.
  */
 object ShabekiBackupCodec {
 
-    const val FORMAT_VERSION = 3
+    const val FORMAT_VERSION = 4
 
     fun encode(payload: ShabekiBackupPayload, nowMs: Long = System.currentTimeMillis()): String {
         val tracksByPlaylist = payload.playlistTracks.groupBy { it.playlistId }
@@ -196,6 +201,39 @@ object ShabekiBackupCodec {
             }
         }
 
+        val itemsByShelf = payload.bookShelfItems.groupBy { it.shelfId }
+        val bookShelvesArr = JSONArray().apply {
+            payload.bookShelves.forEach { shelf ->
+                put(JSONObject().apply {
+                    put("id", shelf.id)
+                    put("name", shelf.name)
+                    put("note", shelf.note)
+                    put("createdAtMs", shelf.createdAtMs)
+                    put("updatedAtMs", shelf.updatedAtMs)
+                    put("items", JSONArray().apply {
+                        (itemsByShelf[shelf.id] ?: emptyList())
+                            .sortedWith(compareBy({ it.positionIndex }, { it.addedAtMs }))
+                            .forEach { item ->
+                                put(JSONObject().apply {
+                                    put("bookId", item.bookId)
+                                    put("title", item.title)
+                                    put("author", item.author)
+                                    put("mediaType", item.mediaType)
+                                    putOpt("coverUri", item.coverUri)
+                                    put("yearLabel", item.yearLabel)
+                                    put("language", item.language)
+                                    put("sourceFormat", item.sourceFormat)
+                                    putOpt("archiveId", item.archiveId)
+                                    putOpt("downloadUrl", item.downloadUrl)
+                                    put("positionIndex", item.positionIndex)
+                                    put("addedAtMs", item.addedAtMs)
+                                })
+                            }
+                    })
+                })
+            }
+        }
+
         val tastesArr = JSONArray().apply {
             payload.tastePreferences.forEach { put(it) }
         }
@@ -213,6 +251,7 @@ object ShabekiBackupCodec {
             put("savedHiResTracks", savedHiResArr)
             put("listeningLogs", logsArr)
             put("bookHighlights", highlightsArr)
+            put("bookShelves", bookShelvesArr)
             if (tastesArr.length() > 0) {
                 put("tastePreferences", tastesArr)
             }
@@ -378,6 +417,41 @@ object ShabekiBackupCodec {
             )
         }
 
+        val bookShelves = mutableListOf<BookShelfEntity>()
+        val bookShelfItems = mutableListOf<BookShelfItemEntity>()
+        val shelvesArray = root.optJSONArray("bookShelves") ?: JSONArray()
+        for (i in 0 until shelvesArray.length()) {
+            val obj = shelvesArray.optJSONObject(i) ?: continue
+            val shelfId = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+            bookShelves += BookShelfEntity(
+                id = shelfId,
+                name = obj.optString("name", "Untitled").ifBlank { "Untitled" },
+                note = obj.optString("note", ""),
+                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
+            )
+            val itemsArr = obj.optJSONArray("items") ?: JSONArray()
+            for (j in 0 until itemsArr.length()) {
+                val item = itemsArr.optJSONObject(j) ?: continue
+                val bookId = item.optString("bookId").takeIf { it.isNotBlank() } ?: continue
+                bookShelfItems += BookShelfItemEntity(
+                    shelfId = shelfId,
+                    bookId = bookId,
+                    title = item.optString("title", "Untitled"),
+                    author = item.optString("author", "Unknown author"),
+                    mediaType = item.optString("mediaType", "EBOOK"),
+                    coverUri = item.optNullableString("coverUri"),
+                    yearLabel = item.optString("yearLabel", ""),
+                    language = item.optString("language", ""),
+                    sourceFormat = item.optString("sourceFormat", ""),
+                    archiveId = item.optNullableString("archiveId"),
+                    downloadUrl = item.optNullableString("downloadUrl"),
+                    positionIndex = item.optInt("positionIndex", j),
+                    addedAtMs = item.optLong("addedAtMs", System.currentTimeMillis())
+                )
+            }
+        }
+
         val tastePreferences = LinkedHashSet<String>()
         val tastesArray = root.optJSONArray("tastePreferences")
         if (tastesArray != null) {
@@ -412,7 +486,9 @@ object ShabekiBackupCodec {
             notRecommendedIds = notRecommendedIds,
             listenerProfile = listenerProfile,
             audioGearProfiles = audioGearProfiles,
-            acousticsSnapshot = acousticsSnapshot
+            acousticsSnapshot = acousticsSnapshot,
+            bookShelves = bookShelves,
+            bookShelfItems = bookShelfItems
         )
     }
 
