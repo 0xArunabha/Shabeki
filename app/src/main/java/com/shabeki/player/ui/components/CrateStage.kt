@@ -381,7 +381,7 @@ fun CrateStage(
                         .graphicsLayer()
                         .drawBehind {
                             val count = glow.size
-                            val p = position
+                            val p = if (count == 2) position.coerceIn(0f, 1f) else position
                             val whole = kotlin.math.floor(p)
                             val a = Math.floorMod(whole.toInt(), count)
                             val frac = p - whole

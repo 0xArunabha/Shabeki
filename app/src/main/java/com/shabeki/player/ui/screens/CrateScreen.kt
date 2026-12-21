@@ -162,7 +162,8 @@ fun CrateScreen(
     onResyncPlaylist: (ShabekiPlaylist) -> Unit = {},
     onExportPlaylistCsv: (ShabekiPlaylist) -> Unit = {},
     onConsumeRequestedPlaylistId: () -> Unit = {},
-    collapseState: TopChromeCollapseState = rememberTopChromeCollapseState()
+    collapseState: TopChromeCollapseState = rememberTopChromeCollapseState(),
+    isPlaying: Boolean = false
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -1150,16 +1151,17 @@ fun CrateScreen(
                                 Text(
                                     text = "Recently played",
                                     style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.onSurfaceVariant
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                                 MusicFilmstripRow(
                                     shelfKey = "crate_recent",
                                     tracks = historyTracks.take(10),
                                     activeTrackId = activeTrackId,
-                                    isPlaying = activeTrackId != null,
+                                    isPlaying = isPlaying,
                                     resolveCoverResId = resolveCoverResId,
                                     onPlay = { t -> onPlayTrack(t, historyTracks) },
-                                    horizontalPadding = 0.dp,
+                                    horizontalPadding = 16.dp,
                                     showLedge = true
                                 )
                             }

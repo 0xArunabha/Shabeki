@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -116,8 +117,7 @@ private const val BookAutoFlowMs = 7200L
 private const val BookWarmMs = 1500
 private val FolioPaperInk = Color(0xFFF4EDE0)
 private val FolioPaperMuted = Color(0xFFDAD0BC)
-private val FolioCoverShape = RoundedCornerShape(topStart = 1.dp, bottomStart = 1.dp, topEnd = 3.dp, bottomEnd = 3.dp)
-private val FolioCardShape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 5.dp, bottomEnd = 5.dp)
+private val FolioCardShape = RoundedCornerShape(topStart = 1.dp, bottomStart = 1.dp, topEnd = 3.dp, bottomEnd = 3.dp)
 
 /**
  * The Reading Desk's immersive book swap stack: hardcover folio editions standing on a brass rail,
@@ -177,17 +177,15 @@ internal fun BookCrateStage(
         if (touching) return@LaunchedEffect
         val id = frontId[0] ?: return@LaunchedEffect
         val i = cards.indexOfFirst { it.id == id }
-        val activeFlight = flight[0]?.isActive == true
-        if (activeFlight) {
+        if (i < 0) {
             flight[0]?.cancel()
             settlingTarget = null
-        }
-        if (i >= 0 && Math.floorMod(position.roundToInt(), n) != i) {
-            position = i.toFloat()
-        } else if (i < 0) {
             position = 0f
             frontId[0] = cards.firstOrNull()?.id
-        } else if (activeFlight) {
+            return@LaunchedEffect
+        }
+        if (flight[0]?.isActive == true) return@LaunchedEffect
+        if (Math.floorMod(position.roundToInt(), n) != i) {
             position = i.toFloat()
         }
     }
@@ -246,6 +244,7 @@ internal fun BookCrateStage(
     fun flyTo(target: Float, velocity: Float, soft: Boolean, typeset: Boolean) {
         flight[0]?.cancel()
         val resolvedTarget = if (nNow == 2) target.roundToInt().coerceIn(0, 1).toFloat() else target
+        val targetCardId = cardsNow.getOrNull(Math.floorMod(resolvedTarget.roundToInt(), nNow))?.id
         settlingTarget = resolvedTarget.roundToInt()
         flight[0] = scope.launch {
             try {
@@ -264,7 +263,8 @@ internal fun BookCrateStage(
                         )
                     }
                 }
-                val normalized = Math.floorMod(resolvedTarget.roundToInt(), nNow)
+                val liveIdx = if (targetCardId != null) cardsNow.indexOfFirst { it.id == targetCardId } else -1
+                val normalized = if (liveIdx >= 0) liveIdx else Math.floorMod(resolvedTarget.roundToInt(), nNow)
                 position = normalized.toFloat()
                 frontId[0] = cardsNow.getOrNull(normalized)?.id
                 if (typeset && !reduceMotion) triggerTypeset(normalized, 40)
@@ -320,7 +320,7 @@ internal fun BookCrateStage(
                         .graphicsLayer()
                         .drawBehind {
                             val count = glowColors.size
-                            val p = position
+                            val p = if (count == 2) position.coerceIn(0f, 1f) else position
                             val whole = floor(p)
                             val a = Math.floorMod(whole.toInt(), count)
                             val frac = p - whole
@@ -647,8 +647,8 @@ private fun BookFolioFace(
         inProgress && timeLeft != null -> "$pct%, $timeLeft"
         inProgress -> "$pct% read"
         book.mediaType == BookMediaType.AUDIOBOOK && book.totalDurationMs > 0L -> {
-            val hrs = (book.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
-            if (hrs >= 60) "${hrs / 60}h ${hrs % 60}m audio" else "${hrs}m audio"
+            val totalMin = (book.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
+            if (totalMin >= 60) "${totalMin / 60}h ${totalMin % 60}m audio" else "${totalMin}m audio"
         }
         book.isPreviewOnly -> "Preview edition"
         else -> listOfNotNull(
@@ -660,26 +660,33 @@ private fun BookFolioFace(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(FolioCardShape)
-            .background(boardColor)
+            .background(boardColor, FolioCardShape)
             .drawWithContent {
                 drawContent()
+                val cr = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 // Subtle hardcover linen lighting: gilt top edge, spine seam, soft vertical depth.
-                drawRect(
+                drawRoundRect(
                     Brush.verticalGradient(
                         0f to Color.White.copy(alpha = 0.14f),
                         0.28f to Color.Transparent,
                         1f to Color.Black.copy(alpha = 0.24f)
-                    )
+                    ),
+                    cornerRadius = cr
                 )
-                drawRect(
+                drawRoundRect(
                     Brush.horizontalGradient(
                         0f to Color.Black.copy(alpha = 0.28f),
                         0.03f to Color.White.copy(alpha = 0.10f),
                         0.07f to Color.Transparent
-                    )
+                    ),
+                    cornerRadius = cr
                 )
-                drawRect(Color(0x66E7C888), Offset.Zero, Size(size.width, 1.2.dp.toPx()))
+                val giltInset = 2.dp.toPx()
+                drawRect(
+                    Color(0x66E7C888),
+                    Offset(giltInset, 0f),
+                    Size((size.width - giltInset * 2f).coerceAtLeast(0f), 1.2.dp.toPx())
+                )
             }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -701,9 +708,19 @@ private fun BookFolioFace(
                             rotationZ = -2.2f + k.x * 1.6f
                             translationX = k.x * 3.5.dp.toPx()
                             translationY = -k.y * 2.5.dp.toPx()
-                            shadowElevation = 12.dp.toPx()
-                            shape = FolioCoverShape
-                            clip = true
+                        }
+                        .drawBehind {
+                            val inset = 4.dp.toPx()
+                            val drop = 10.dp.toPx()
+                            drawRect(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.36f), Color.Transparent),
+                                    startY = size.height - 6.dp.toPx(),
+                                    endY = size.height + drop
+                                ),
+                                topLeft = Offset(inset, size.height - 6.dp.toPx()),
+                                size = Size(size.width - inset * 2f, drop + 6.dp.toPx())
+                            )
                         }
                 ) {
                     BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
@@ -748,15 +765,13 @@ private fun BookFolioFace(
                     )
                     Spacer(Modifier.height(6.dp))
                     Box(
-                        modifier = Modifier
-                            .clipToBounds()
-                            .graphicsLayer {
-                                if (typeset) {
-                                    val p = typeProgress()
-                                    translationY = (1f - p) * 14.dp.toPx()
-                                    alpha = p.coerceIn(0f, 1f)
-                                }
+                        modifier = Modifier.graphicsLayer {
+                            if (typeset) {
+                                val p = typeProgress()
+                                translationY = (1f - p) * 14.dp.toPx()
+                                alpha = p.coerceIn(0f, 1f)
                             }
+                        }
                     ) {
                         Text(
                             text = stylizeScriptText(book.title, useSerif = true),

@@ -142,10 +142,14 @@ internal fun DostoyShelfScreen(
             else -> emptyList()
         }
     }
-    val allTabAudiobooks = remember(filtered, rows, filter) {
+    val allTabAudiobooks = remember(filtered, rows, filter, bookProgressMap) {
         if (filter == ShelfFilter.ALL) {
             val inRows = rows.mapTo(HashSet()) { it.id }
-            val candidates = filtered.filter { it.id !in inRows && it.mediaType == BookMediaType.AUDIOBOOK }
+            val candidates = filtered.filter {
+                it.id !in inRows &&
+                    it.mediaType == BookMediaType.AUDIOBOOK &&
+                    bookProgressMap[it.id]?.isFinished != true
+            }
             if (candidates.size >= 2) candidates else emptyList()
         } else {
             emptyList()
@@ -579,6 +583,7 @@ private fun AudiobookShelfRow(
     val fraction = if (progress?.isFinished == true) 1f else (progress?.progressFraction ?: 0f).coerceIn(0f, 1f)
     val voiceLine = book.narrator.takeIf { it.isNotBlank() }?.let { "Read by $it" } ?: book.author
     val meta = listOfNotNull(
+        if (progress?.isFinished == true) "Finished" else null,
         if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else null,
         if (book.chapterCount > 1) "${book.chapterCount} ch" else null,
         if (isOffline) "On this phone" else null

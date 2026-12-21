@@ -172,12 +172,7 @@ internal fun SongsLibraryList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = if (showAzRail) 28.dp else 16.dp,
-                top = 4.dp,
-                bottom = 24.dp
-            ),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if (tracks.isEmpty()) {
@@ -200,23 +195,30 @@ internal fun SongsLibraryList(
                         crateFilter == CrateFilter.LOCAL && !hasAudioPermission -> "Allow audio access to scan device folders."
                         else -> "Rescan folders or save songs from Search."
                     }
-                    CrateEmptyCard(
-                        title = title,
-                        subtitle = subtitle,
-                        primaryLabel = when {
-                            queryTrimmed.isNotBlank() -> "Clear filter"
-                            crateFilter == CrateFilter.YTM || crateFilter == CrateFilter.HI_RES -> "Search"
-                            hasAudioPermission && crateFilter == CrateFilter.LOCAL -> "Rescan"
-                            else -> null
-                        },
-                        onPrimary = {
-                            when {
-                                queryTrimmed.isNotBlank() -> onClearFilter()
-                                crateFilter == CrateFilter.YTM || crateFilter == CrateFilter.HI_RES -> onOpenSearch()
-                                else -> onRescanLocal()
+                    Box(
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            end = if (showAzRail) 28.dp else 16.dp
+                        )
+                    ) {
+                        CrateEmptyCard(
+                            title = title,
+                            subtitle = subtitle,
+                            primaryLabel = when {
+                                queryTrimmed.isNotBlank() -> "Clear filter"
+                                crateFilter == CrateFilter.YTM || crateFilter == CrateFilter.HI_RES -> "Search"
+                                hasAudioPermission && crateFilter == CrateFilter.LOCAL -> "Rescan"
+                                else -> null
+                            },
+                            onPrimary = {
+                                when {
+                                    queryTrimmed.isNotBlank() -> onClearFilter()
+                                    crateFilter == CrateFilter.YTM || crateFilter == CrateFilter.HI_RES -> onOpenSearch()
+                                    else -> onRescanLocal()
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             } else {
                 if (recentHeaderContent != null) {
@@ -255,7 +257,9 @@ internal fun SongsLibraryList(
                             else -> null
                         },
                         onClick = { onPlayTrack(track) },
-                        modifier = Modifier.animateItem()
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(start = 16.dp, end = if (showAzRail) 28.dp else 16.dp)
                     )
                 }
             }

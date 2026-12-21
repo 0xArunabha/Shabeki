@@ -383,7 +383,7 @@ internal fun FoldersLibraryList(
             }
         } else if (groups.size >= 4) {
             val folderPairs = groups.chunked(2)
-            items(folderPairs, key = { pair -> "fld_pair_${pair.joinToString("_") { it.name }}" }) { pair ->
+            itemsIndexed(folderPairs, key = { idx, pair -> "fld_pair_${idx}_${pair.first().name}" }) { _, pair ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

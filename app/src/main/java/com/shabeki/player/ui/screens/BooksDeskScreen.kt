@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -335,27 +336,29 @@ internal fun DostoyDeskScreen(
         }
 
         // 11. Modern books: 2-column editorial display grid anchoring the Desk.
-        item(key = "dostoy_modern_header") {
-            DostoyShelfHeader(
-                title = "Modern books",
-                actionLabel = stringResource(R.string.see_all_action),
-                onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
-            )
-        }
-        if (isLoadingFeatured && modernBooks.isEmpty()) {
-            item(key = "dostoy_modern_loading") {
-                DostoyLoadingStrip("Loading picks…")
-            }
-        } else {
-            val pairs = modernBooks.take(6).chunked(2)
-            items(
-                items = pairs,
-                key = { pair -> "desk_mod_pair_${pair.joinToString("_") { it.id }}" }
-            ) { pair ->
-                DeskModernEditorialPairRow(
-                    pair = pair,
-                    onOpenBook = onOpenBookDetail
+        if (isLoadingFeatured || modernBooks.isNotEmpty()) {
+            item(key = "dostoy_modern_header") {
+                DostoyShelfHeader(
+                    title = "Modern books",
+                    actionLabel = stringResource(R.string.see_all_action),
+                    onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
                 )
+            }
+            if (isLoadingFeatured && modernBooks.isEmpty()) {
+                item(key = "dostoy_modern_loading") {
+                    DostoyLoadingStrip("Loading picks…")
+                }
+            } else {
+                val pairs = modernBooks.take(6).chunked(2)
+                itemsIndexed(
+                    items = pairs,
+                    key = { idx, pair -> "desk_mod_pair_${idx}_${pair.first().id}" }
+                ) { _, pair ->
+                    DeskModernEditorialPairRow(
+                        pair = pair,
+                        onOpenBook = onOpenBookDetail
+                    )
+                }
             }
         }
     }

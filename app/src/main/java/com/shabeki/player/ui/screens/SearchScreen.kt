@@ -155,7 +155,8 @@ fun SearchScreen(
     onSelectSearchScope: (SearchScope) -> Unit = {},
     onPlayHotTrack: (Track, List<Track>) -> Unit = { _, _ -> },
     onOpenHotBook: (BookItem) -> Unit = {},
-    onOpenHotSeeAll: (String) -> Unit = {}
+    onOpenHotSeeAll: (String) -> Unit = {},
+    isPlaying: Boolean = false
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -350,6 +351,7 @@ fun SearchScreen(
             MusicHotBrowsePane(
                 hotCatalog = hotCatalog,
                 activeTrackId = activeTrackId,
+                isPlaying = isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 listState = hotListState,
@@ -492,7 +494,8 @@ internal fun MusicHotBrowsePane(
     onPlayHotTrack: (Track, List<Track>) -> Unit,
     onOpenHotBook: (BookItem) -> Unit,
     onOpenHotSeeAll: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false
 ) {
     LazyColumn(
         state = listState,
@@ -505,7 +508,7 @@ internal fun MusicHotBrowsePane(
                 shelf = hotCatalog.musicMainstream,
                 archetype = MusicShelfArchetype.COMPACT_FILMSTRIP,
                 activeTrackId = activeTrackId,
-                isPlaying = activeTrackId != null,
+                isPlaying = isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -518,7 +521,7 @@ internal fun MusicHotBrowsePane(
                 shelf = hotCatalog.musicQuickPicks,
                 archetype = MusicShelfArchetype.QUICK_PICK_COLUMNS,
                 activeTrackId = activeTrackId,
-                isPlaying = activeTrackId != null,
+                isPlaying = isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -532,7 +535,7 @@ internal fun MusicHotBrowsePane(
                 shelf = hotCatalog.musicHiRes,
                 archetype = MusicShelfArchetype.GATEFOLD_LIVE,
                 activeTrackId = activeTrackId,
-                isPlaying = activeTrackId != null,
+                isPlaying = isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -545,7 +548,7 @@ internal fun MusicHotBrowsePane(
                 shelf = hotCatalog.musicRadio,
                 archetype = MusicShelfArchetype.TUNER_DIAL,
                 activeTrackId = activeTrackId,
-                isPlaying = activeTrackId != null,
+                isPlaying = isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -558,7 +561,7 @@ internal fun MusicHotBrowsePane(
                 shelf = hotCatalog.musicForgotten,
                 archetype = MusicShelfArchetype.VINYL_PEEK,
                 activeTrackId = activeTrackId,
-                isPlaying = activeTrackId != null,
+                isPlaying = isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -600,7 +603,7 @@ internal fun MusicHotBrowsePane(
                         shelf = shelf,
                         archetype = archetype,
                         activeTrackId = activeTrackId,
-                        isPlaying = activeTrackId != null,
+                        isPlaying = isPlaying,
                         resolvingHotTrackId = resolvingHotTrackId,
                         resolveCoverResId = resolveCoverResId,
                         onPlayTrack = onPlayHotTrack,

@@ -167,6 +167,7 @@ fun UnifiedSearchScreen(
     onClearRecentBookSearches: () -> Unit,
     modifier: Modifier = Modifier,
     allowBackHandling: Boolean = true,
+    isPlaying: Boolean = false,
     onStartRadio: ((Track) -> Unit)? = null,
     onNotRecommended: ((Track) -> Unit)? = null
 ) {
@@ -501,6 +502,7 @@ fun UnifiedSearchScreen(
                     MusicHotBrowsePane(
                         hotCatalog = hotCatalog,
                         activeTrackId = activeTrackId,
+                        isPlaying = isPlaying,
                         resolvingHotTrackId = resolvingHotTrackId,
                         resolveCoverResId = resolveCoverResId,
                         listState = musicHotListState,

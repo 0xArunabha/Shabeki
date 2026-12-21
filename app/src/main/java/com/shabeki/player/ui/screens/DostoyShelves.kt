@@ -106,7 +106,7 @@ internal fun DeskReadingProgressShelf(
     ) {
         itemsIndexed(
             items = books,
-            key = { _, b -> "${keyPrefix}_prog_${b.id}" },
+            key = { idx, b -> "${keyPrefix}_prog_${idx}_${b.id}" },
             contentType = { _, _ -> "desk_reading_progress" }
         ) { index, book ->
             val progress = progressMap[book.id]
@@ -228,7 +228,7 @@ internal fun DeskLabeledCoverShelf(
         ) {
             itemsIndexed(
                 items = books,
-                key = { _, b -> "${keyPrefix}_lbl_${b.id}" },
+                key = { idx, b -> "${keyPrefix}_lbl_${idx}_${b.id}" },
                 contentType = { _, _ -> "desk_labeled_cover" }
             ) { index, book ->
                 Column(
@@ -311,7 +311,7 @@ internal fun DeskSpineBookcaseShelf(
         ) {
             itemsIndexed(
                 items = books,
-                key = { _, b -> "${keyPrefix}_sp_${b.id}" },
+                key = { idx, b -> "${keyPrefix}_sp_${idx}_${b.id}" },
                 contentType = { _, _ -> "desk_book_spine" }
             ) { index, book ->
                 val (widthInt, heightInt) = remember(book.id, book.title) {
@@ -326,16 +326,24 @@ internal fun DeskSpineBookcaseShelf(
                         color = SpineParchmentInk
                     ).forScript(book.title, useSerif = true)
                 }
-                val authorLast = remember(book.author) {
-                    book.author.trim().substringAfterLast(' ').ifBlank { book.author.trim() }
+                val isCompactSpine = widthInt < 38
+                val authorLabel = remember(book.author, isCompactSpine) {
+                    val trimmed = book.author.trim()
+                    val last = trimmed.substringAfterLast(' ').ifBlank { trimmed }
+                    if (isCompactSpine && trimmed.isNotBlank() && trimmed.all { it.code < 128 }) {
+                        val parts = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+                        if (parts.size >= 2) "${parts.first().first()}.${parts.last().first()}." else last
+                    } else {
+                        last
+                    }
                 }
-                val authorStyle = remember(authorLast) {
+                val authorStyle = remember(authorLabel, isCompactSpine) {
                     TextStyle(
                         fontFamily = IbmPlexSansFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 9.5.sp,
+                        fontSize = if (isCompactSpine) 8.5.sp else 9.5.sp,
                         color = SpineParchmentInk.copy(alpha = 0.78f)
-                    ).forScript(authorLast)
+                    ).forScript(authorLabel)
                 }
 
                 Box(
@@ -400,14 +408,14 @@ internal fun DeskSpineBookcaseShelf(
                             )
                         }
 
-                        // Compact surname monogram at the foot of the spine
-                        if (authorLast.isNotBlank()) {
+                        // Compact author monogram or surname at the foot of the spine
+                        if (authorLabel.isNotBlank()) {
                             val authorLayout = textMeasurer.measure(
-                                text = stylizeScriptText(authorLast),
+                                text = stylizeScriptText(authorLabel),
                                 style = authorStyle,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
-                                constraints = Constraints(maxWidth = (size.width - 6.dp.toPx()).roundToInt().coerceAtLeast(1))
+                                constraints = Constraints(maxWidth = (size.width - 4.dp.toPx()).roundToInt().coerceAtLeast(1))
                             )
                             drawText(
                                 textLayoutResult = authorLayout,
@@ -548,7 +556,7 @@ internal fun DeskFolioCardsShelf(
     ) {
         itemsIndexed(
             items = books,
-            key = { _, b -> "${keyPrefix}_fol_${b.id}" },
+            key = { idx, b -> "${keyPrefix}_fol_${idx}_${b.id}" },
             contentType = { _, _ -> "desk_folio_card" }
         ) { _, book ->
             Row(
@@ -650,7 +658,7 @@ internal fun DeskAudiobookPlatesShelf(
     ) {
         itemsIndexed(
             items = books,
-            key = { _, b -> "${keyPrefix}_abp_${b.id}" },
+            key = { idx, b -> "${keyPrefix}_abp_${idx}_${b.id}" },
             contentType = { _, _ -> "desk_audiobook_plate" }
         ) { _, book ->
             val durationText = when {
