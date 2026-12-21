@@ -142,11 +142,38 @@ internal fun DostoyShelfScreen(
             else -> emptyList()
         }
     }
-    val gridBooks = remember(filtered, rows, filter) {
-        if (filter == ShelfFilter.READING) emptyList() else {
+    val allTabAudiobooks = remember(filtered, rows, filter) {
+        if (filter == ShelfFilter.ALL) {
             val inRows = rows.mapTo(HashSet()) { it.id }
-            filtered.filterNot { it.id in inRows }
+            val candidates = filtered.filter { it.id !in inRows && it.mediaType == BookMediaType.AUDIOBOOK }
+            if (candidates.size >= 2) candidates else emptyList()
+        } else {
+            emptyList()
         }
+    }
+    val finishedRows = remember(filtered, rows, allTabAudiobooks, filter, bookProgressMap) {
+        when (filter) {
+            ShelfFilter.ALL, ShelfFilter.EBOOK -> {
+                val excluded = rows.mapTo(HashSet()) { it.id }
+                allTabAudiobooks.forEach { excluded += it.id }
+                filtered.filter { it.id !in excluded && bookProgressMap[it.id]?.isFinished == true }
+            }
+            else -> emptyList()
+        }
+    }
+    val gridBooks = remember(filtered, rows, allTabAudiobooks, finishedRows, filter) {
+        when (filter) {
+            ShelfFilter.READING, ShelfFilter.AUDIOBOOK -> emptyList()
+            else -> {
+                val excluded = rows.mapTo(HashSet()) { it.id }
+                allTabAudiobooks.forEach { excluded += it.id }
+                finishedRows.forEach { excluded += it.id }
+                filtered.filterNot { it.id in excluded }
+            }
+        }
+    }
+    val audiobookRows = remember(filtered, filter) {
+        if (filter == ShelfFilter.AUDIOBOOK) filtered else emptyList()
     }
 
     fun pick(book: BookItem) {
@@ -325,10 +352,36 @@ internal fun DostoyShelfScreen(
                             )
                         }
                     }
+                    if (allTabAudiobooks.isNotEmpty()) {
+                        item(key = "h_all_audio") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ShelfHeading("Audiobooks", topPadding = 14.dp)
+                                DeskAudiobookPlatesShelf(
+                                    books = allTabAudiobooks,
+                                    keyPrefix = "shelf_all_ab",
+                                    onOpenBook = onOpenBookDetail,
+                                    horizontalPadding = 20.dp
+                                )
+                            }
+                        }
+                    }
+                    if (audiobookRows.isNotEmpty()) {
+                        item(key = "h_audio_list") { ShelfHeading("Audiobooks", topPadding = 10.dp) }
+                        itemsIndexed(audiobookRows, key = { _, b -> "ab_row_${b.id}" }) { index, book ->
+                            AudiobookShelfRow(
+                                book = book,
+                                progress = bookProgressMap[book.id],
+                                isOffline = book.id in offlineBookIds,
+                                index = index,
+                                animate = !dealt && index < 6,
+                                onClick = { onOpenBookDetail(book) }
+                            )
+                        }
+                    }
                     if (gridBooks.isNotEmpty()) {
                         item(key = "h_grid") {
                             ShelfHeading(
-                                text = if (filter == ShelfFilter.AUDIOBOOK) "Audiobooks" else "Saved",
+                                text = "Saved",
                                 topPadding = 14.dp
                             )
                         }
@@ -344,6 +397,17 @@ internal fun DostoyShelfScreen(
                                     onPick = ::pick
                                 )
                             }
+                        }
+                    }
+                    if (finishedRows.isNotEmpty()) {
+                        item(key = "h_finished_list") { ShelfHeading("Finished", topPadding = 18.dp) }
+                        itemsIndexed(finishedRows, key = { _, b -> "fin_row_${b.id}" }) { index, book ->
+                            FinishedBookIndexRow(
+                                book = book,
+                                index = index,
+                                animate = !dealt && index < 8,
+                                onClick = { onOpenBookDetail(book) }
+                            )
                         }
                     }
                 }
@@ -496,6 +560,155 @@ private fun ReadingRow(
                     color = colors.onSurface
                 )
             }
+        }
+    }
+}
+
+/** Listening row tailored for saved audiobooks: square cover, narrator, duration, and progress ribbon. */
+@Composable
+private fun AudiobookShelfRow(
+    book: BookItem,
+    progress: BookProgress?,
+    isOffline: Boolean,
+    index: Int,
+    animate: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    val fraction = if (progress?.isFinished == true) 1f else (progress?.progressFraction ?: 0f).coerceIn(0f, 1f)
+    val voiceLine = book.narrator.takeIf { it.isNotBlank() }?.let { "Read by $it" } ?: book.author
+    val meta = listOfNotNull(
+        if (book.totalDurationMs > 0L) formatHoursMinutes(book.totalDurationMs) else null,
+        if (book.chapterCount > 1) "${book.chapterCount} ch" else null,
+        if (isOffline) "On this phone" else null
+    ).joinToString(", ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .dostoyDealIn(index = index, enabled = animate, baseDelayMs = 80, fromX = (-20).dp, turn = 0f, staggerMs = 70, durationMs = 520)
+            .clickable(role = Role.Button, onClickLabel = "Open audiobook ${book.title}", onClick = onClick)
+            .drawBehind {
+                val hair = 1.dp.toPx()
+                drawRect(colors.outlineVariant, topLeft = Offset(20.dp.toPx(), size.height - hair), size = Size(size.width - 40.dp.toPx(), hair))
+            }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(66.dp)
+                .clip(RoundedCornerShape(4.dp))
+        ) {
+            BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .drawBehind { drawRect(Color(0xB814100C)) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(ShabekiIcons.Headphones, contentDescription = null, tint = ObiPaperInk, modifier = Modifier.size(12.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = book.title,
+                style = TextStyle(fontFamily = NewsreaderFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 21.sp),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = voiceLine,
+                style = typo.body.copy(fontSize = 12.5.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                    color = colors.outline,
+                    maxLines = 1
+                )
+            }
+            if (fraction > 0.01f) {
+                PageEdgeProgress(
+                    fraction = fraction,
+                    modifier = Modifier.padding(top = 4.dp),
+                    ribbon = if (fraction < 0.1f) RibbonPale else RibbonGold,
+                    height = 5.dp,
+                    ribbonLength = 10.dp
+                )
+            }
+        }
+        Icon(ShabekiIcons.ChevronRight, contentDescription = null, tint = colors.outline, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Quiet archival index row for finished books. */
+@Composable
+private fun FinishedBookIndexRow(
+    book: BookItem,
+    index: Int,
+    animate: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .dostoyDealIn(index = index, enabled = animate, baseDelayMs = 60, fromX = (-14).dp, turn = 0f, staggerMs = 55, durationMs = 460)
+            .clickable(role = Role.Button, onClickLabel = "Open finished book ${book.title}", onClick = onClick)
+            .drawBehind {
+                val hair = 1.dp.toPx()
+                drawRect(colors.outlineVariant, topLeft = Offset(20.dp.toPx(), size.height - hair), size = Size(size.width - 40.dp.toPx(), hair))
+            }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 58.dp)
+                .clip(RoundedCornerShape(topStart = 1.dp, bottomStart = 1.dp, topEnd = 2.dp, bottomEnd = 2.dp))
+        ) {
+            BookCoverArtwork(book = book, modifier = Modifier.fillMaxSize())
+            SpineCrease(Modifier.fillMaxHeight().width(3.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = book.title,
+                style = TextStyle(fontFamily = NewsreaderFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 20.sp),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = book.author,
+                style = typo.body.copy(fontSize = 12.5.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(ShabekiIcons.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
+            Text(
+                text = "Finished",
+                style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                color = colors.primary
+            )
         }
     }
 }

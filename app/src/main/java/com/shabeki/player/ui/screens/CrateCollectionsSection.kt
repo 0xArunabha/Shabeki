@@ -56,6 +56,7 @@ import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 import com.shabeki.player.ui.components.LampDot
+import com.shabeki.player.ui.components.ShelfLedge
 import com.shabeki.player.ui.components.ledgerRow
 
 @Composable
@@ -161,80 +162,97 @@ internal fun AlbumsLibraryGrid(
             }
         } else {
             items(rows, key = { row -> row.joinToString("_") { it.id } }) { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    pair.forEach { crate ->
-                        val isPlaying = activeTrackId != null && crate.tracks.any { it.id == activeTrackId }
-                        val selected = crate.id == selectedCrateId
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .shabekiTactilePress(pressedScale = 0.97f)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { onOpenCrate(crate) }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Box(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        pair.forEach { crate ->
+                            val isPlaying = activeTrackId != null && crate.tracks.any { it.id == activeTrackId }
+                            val selected = crate.id == selectedCrateId
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(colors.surfaceContainer)
+                                    .weight(1f)
+                                    .shabekiTactilePress(pressedScale = 0.97f)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { onOpenCrate(crate) }
+                                    .padding(vertical = 4.dp)
                             ) {
-                                TrackCoverImage(
-                                    track = crate.tracks.firstOrNull(),
-                                    resolveCoverResId = resolveCoverResId,
-                                    contentDescription = crate.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                    targetSizePx = 560
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.surface.copy(alpha = 0.92f))
-                                        .clickable { onPlayCrate(crate) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = ShabekiIcons.PlayArrow,
-                                        contentDescription = "Play ${crate.title}",
-                                        tint = colors.primary,
-                                        modifier = Modifier.size(16.dp)
+                                // Offset backing sleeve gives albums a stacked multi-disc silhouette
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(horizontal = 10.dp)
+                                            .fillMaxWidth()
+                                            .height(12.dp)
+                                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                            .background(colors.surfaceContainerHigh)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 5.dp)
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(colors.surfaceContainer)
+                                    ) {
+                                        TrackCoverImage(
+                                            track = crate.tracks.firstOrNull(),
+                                            resolveCoverResId = resolveCoverResId,
+                                            contentDescription = crate.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                            targetSizePx = 560
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(6.dp)
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.surface.copy(alpha = 0.92f))
+                                                .clickable { onPlayCrate(crate) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = ShabekiIcons.PlayArrow,
+                                                contentDescription = "Play ${crate.title}",
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                // The sleeve that is playing (or picked) has its lamp lit beside the title.
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isPlaying || selected) {
+                                        LampDot(on = true, size = 6.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = stylizeScriptText(crate.title),
+                                        style = typo.ledgerTitle.forScript(crate.title),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            // The sleeve that is playing (or picked) has its lamp lit beside the title.
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isPlaying || selected) {
-                                    LampDot(on = true, size = 6.dp)
-                                    Spacer(Modifier.width(6.dp))
-                                }
+                                val subtitleLine = "${crate.artist}, ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}"
                                 Text(
-                                    text = stylizeScriptText(crate.title),
-                                    style = typo.ledgerTitle.forScript(crate.title),
-                                    color = colors.onSurface,
+                                    text = stylizeScriptText(subtitleLine),
+                                    style = typo.body.copy(fontSize = 12.sp).forScript(subtitleLine),
+                                    color = colors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            val subtitleLine = "${crate.artist}, ${crate.tracks.size} ${if (crate.tracks.size == 1) "song" else "songs"}"
-                            Text(
-                                text = stylizeScriptText(subtitleLine),
-                                style = typo.body.copy(fontSize = 12.sp).forScript(subtitleLine),
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(4.dp))
+                    ShelfLedge(height = 4.dp)
                 }
             }
         }
@@ -296,14 +314,15 @@ internal fun ArtistsLibraryList(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .size(48.dp)
+                            .clip(CircleShape)
                             .background(colors.surfaceContainer)
                     ) {
                         TrackCoverImage(
                             track = group.tracks.firstOrNull(),
                             resolveCoverResId = resolveCoverResId,
                             contentDescription = group.name,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -361,6 +380,65 @@ internal fun FoldersLibraryList(
                     primaryLabel = null,
                     onPrimary = {}
                 )
+            }
+        } else if (groups.size >= 4) {
+            val folderPairs = groups.chunked(2)
+            items(folderPairs, key = { pair -> "fld_pair_${pair.joinToString("_") { it.name }}" }) { pair ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { group ->
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(68.dp)
+                                .shabekiTactilePress(pressedScale = 0.97f)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceContainerLow)
+                                .clickable { onSelectFolder(group.name) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .fillMaxHeight()
+                                    .background(colors.brass)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Icon(
+                                imageVector = ShabekiIcons.FolderOpen,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = stylizeScriptText(group.name),
+                                    style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(group.name),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${group.tracks.size} ${if (group.tracks.size == 1) "song" else "songs"}",
+                                    style = typo.monoMicro.copy(fontSize = 10.5.sp),
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         } else {
             items(groups, key = { "fld_${it.name}" }) { group ->

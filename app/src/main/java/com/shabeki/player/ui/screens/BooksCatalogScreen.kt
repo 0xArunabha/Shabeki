@@ -353,7 +353,11 @@ fun DostoyCatalogScreen(
                 listState = hotListState,
                 onOpenBookDetail = onOpenBookDetail,
                 onPlayHotTrack = onPlayHotTrack,
-                onOpenHotSeeAll = onOpenHotSeeAll
+                onOpenHotSeeAll = onOpenHotSeeAll,
+                onSelectTopic = { q, f ->
+                    onSelectTopic(q, f)
+                    focusManager.clearFocus()
+                }
             )
         },
         typingSuggestionsContent = {
@@ -582,34 +586,84 @@ internal fun BooksHotBrowsePane(
     onOpenBookDetail: (BookItem) -> Unit,
     onPlayHotTrack: (Track, List<Track>) -> Unit,
     onOpenHotSeeAll: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectTopic: (String, DostoyCatalogFilter) -> Unit = { _, _ -> }
 ) {
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        item(key = "cat_hot_ebooks") {
-            HotSearchBooksGroup(
-                shelf = hotCatalog.booksEbooks,
-                onOpenBook = onOpenBookDetail,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) }
-            )
+        if (hotCatalog.booksEbooks.isLoading || hotCatalog.booksEbooks.items.isNotEmpty()) {
+            item(key = "cat_hot_ebooks") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MusicShelfHeader(
+                        title = hotCatalog.booksEbooks.title,
+                        sourceLine = hotCatalog.booksEbooks.sourceLine,
+                        canSeeAll = hotCatalog.booksEbooks.items.isNotEmpty(),
+                        onSeeAll = { onOpenHotSeeAll(hotCatalog.booksEbooks.key) },
+                        horizontalPadding = 18.dp
+                    )
+                    if (hotCatalog.booksEbooks.isLoading && hotCatalog.booksEbooks.items.isEmpty()) {
+                        DostoyLoadingStrip("Loading classics…", horizontalPadding = 18.dp)
+                    } else {
+                        DeskLabeledCoverShelf(
+                            books = hotCatalog.booksEbooks.items.take(10).map { it.item },
+                            keyPrefix = "search_ebooks",
+                            onOpenBook = onOpenBookDetail,
+                            coverWidth = 104.dp,
+                            horizontalPadding = 18.dp
+                        )
+                    }
+                }
+            }
         }
-        item(key = "cat_hot_audiobooks") {
-            HotSearchBooksGroup(
-                shelf = hotCatalog.booksAudiobooks,
-                onOpenBook = onOpenBookDetail,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) }
-            )
+        if (hotCatalog.booksAudiobooks.isLoading || hotCatalog.booksAudiobooks.items.isNotEmpty()) {
+            item(key = "cat_hot_audiobooks") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MusicShelfHeader(
+                        title = hotCatalog.booksAudiobooks.title,
+                        sourceLine = hotCatalog.booksAudiobooks.sourceLine,
+                        canSeeAll = hotCatalog.booksAudiobooks.items.isNotEmpty(),
+                        onSeeAll = { onOpenHotSeeAll(hotCatalog.booksAudiobooks.key) },
+                        horizontalPadding = 18.dp
+                    )
+                    if (hotCatalog.booksAudiobooks.isLoading && hotCatalog.booksAudiobooks.items.isEmpty()) {
+                        DostoyLoadingStrip("Loading audiobooks…", horizontalPadding = 18.dp)
+                    } else {
+                        DeskAudiobookPlatesShelf(
+                            books = hotCatalog.booksAudiobooks.items.take(10).map { it.item },
+                            keyPrefix = "search_ab",
+                            onOpenBook = onOpenBookDetail,
+                            horizontalPadding = 18.dp
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "cat_browse_topics") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MusicShelfHeader(
+                    title = "Browse by shelf",
+                    sourceLine = "Curated reading topics",
+                    horizontalPadding = 18.dp
+                )
+                DeskTopicBentoRow(
+                    topics = DOSTOY_TOPICS,
+                    onSelectTopic = onSelectTopic,
+                    horizontalPadding = 18.dp
+                )
+            }
         }
         item(key = "cat_hot_own_books") {
-            HotSearchBooksGroup(
-                shelf = hotCatalog.booksPersonal,
-                onOpenBook = onOpenBookDetail,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
-            )
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                HotSearchBooksGroup(
+                    shelf = hotCatalog.booksPersonal,
+                    onOpenBook = onOpenBookDetail,
+                    onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
+                )
+            }
         }
     }
 }

@@ -713,9 +713,8 @@ fun HotSearchBooksGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerLowest)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                .ledgerSection(colors)
+                .padding(top = 5.dp)
         ) {
             if (shelf.isLoading && shelf.items.isEmpty()) {
                 repeat(3) { idx ->
@@ -737,7 +736,7 @@ fun HotSearchBooksGroup(
                             .fillMaxWidth()
                             .shabekiTactilePress(pressedScale = 0.985f, enableHaptic = true)
                             .clickable(role = Role.Button) { onOpenBook(book) }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(horizontal = 2.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(

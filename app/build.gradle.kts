@@ -23,8 +23,8 @@ android {
         applicationId = "com.sabeki.player"
         minSdk = 26
         targetSdk = 37
-        versionCode = 21
-        versionName = "1.6.18"
+        versionCode = 22
+        versionName = "1.6.19"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -48,8 +48,10 @@ import com.shabeki.player.data.model.AlbumCrate
 import com.shabeki.player.data.model.CrateFilter
 import com.shabeki.player.data.model.CrateViewMode
 import com.shabeki.player.data.model.HotCatalogState
+import com.shabeki.player.data.model.HotShelf
 import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.PlaybackSnapshot
+import com.shabeki.player.data.model.RankedHotItem
 import com.shabeki.player.data.model.SearchCatalogSource
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.TasteGroup
@@ -59,8 +61,6 @@ import com.shabeki.player.ui.components.CrateStage
 import com.shabeki.player.ui.components.CrateStageBuilder
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.roomSurface
-import com.shabeki.player.ui.components.AnimatedEqualizerBars
-import com.shabeki.player.ui.components.HotMusicShelf
 import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
 import com.shabeki.player.ui.components.TasteFilterStrip
 import com.shabeki.player.ui.components.Top50ChartsShelf
@@ -85,15 +85,6 @@ import com.shabeki.player.ui.components.ShabekiKey
 import com.shabeki.player.ui.components.ShelfLedge
 import com.shabeki.player.ui.components.currentPartColors
 import com.shabeki.player.ui.components.lampPool
-
-private val RADIO_STATION_WASHES = listOf(
-    Color(0xFF47545E),
-    Color(0xFF5D6A5B),
-    Color(0xFF7B4837),
-    Color(0xFF6B5D4A),
-    Color(0xFF4D586B),
-    Color(0xFF664F5E)
-)
 
 @Composable
 fun LoungeScreen(
@@ -172,6 +163,14 @@ fun LoungeScreen(
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val crateSleeves = remember(hotCatalog, tastePreferences, hour) {
         CrateStageBuilder.build(hotCatalog, tastePreferences, hour)
+    }
+    val dynamicArchetypes = remember(hotCatalog.musicRecommendationShelves) {
+        var prev: MusicShelfArchetype? = MusicShelfArchetype.VINYL_PEEK
+        hotCatalog.musicRecommendationShelves.mapIndexed { idx, shelf ->
+            val chosen = selectDynamicMusicShelfArchetype(shelf.key, idx, prev)
+            prev = chosen
+            shelf to chosen
+        }
     }
     val listState = rememberLazyListState()
     val leanRangePx = with(LocalDensity.current) { 360.dp.toPx() }
@@ -259,11 +258,13 @@ fun LoungeScreen(
             )
         }
 
-        // 3. Hot right now (Mainstream / Language-aware picks)
+        // 3. For your taste (Spotlight lead sleeve + tall jacket strip)
         item(key = "lounge_hot_mainstream") {
-            HotMusicShelf(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicMainstream,
+                archetype = MusicShelfArchetype.SPOTLIGHT_TALL,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -314,7 +315,7 @@ fun LoungeScreen(
                                 color = colors.onSurface
                             )
                             Text(
-                                text = "Allow audio access for local FLAC & MP3 folders.",
+                                text = "Allow audio access to play music stored on this phone.",
                                 style = typo.body.copy(fontSize = 12.sp),
                                 color = colors.onSurfaceVariant
                             )
@@ -339,11 +340,13 @@ fun LoungeScreen(
             }
         }
 
-        // 5. Hot on Radio
+        // 5. Lossless radio (Tuner dial plates with pilot lamp)
         item(key = "lounge_hot_radio") {
-            HotMusicShelf(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicRadio,
+                archetype = MusicShelfArchetype.TUNER_DIAL,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -351,11 +354,13 @@ fun LoungeScreen(
             )
         }
 
-        // 6. Hot Hi-Res & Concerts
+        // 6. Hi-res concerts (Wide gatefold live release cards)
         item(key = "lounge_hot_hires") {
-            HotMusicShelf(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicHiRes,
+                archetype = MusicShelfArchetype.GATEFOLD_LIVE,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -363,35 +368,43 @@ fun LoungeScreen(
             )
         }
 
-        // 7. Your own hot (offline personal most-played this month)
+        // 7. Hot for you (Paged 4-row ranked ledger chart)
         item(key = "lounge_hot_personal") {
-            HotMusicShelf(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicPersonal,
+                archetype = MusicShelfArchetype.RANKED_COLUMNS,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) },
+                maxItems = 12
             )
         }
 
-        // 7b. Quick picks (on-device weighted seeds + related discovery mix)
+        // 7b. Made for you (Paged 3-row quick-pick columns)
         item(key = "lounge_rec_quick_picks") {
-            HotMusicShelf(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicQuickPicks,
+                archetype = MusicShelfArchetype.QUICK_PICK_COLUMNS,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicQuickPicks.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicQuickPicks.key) },
+                maxItems = 12
             )
         }
 
-        // 7c. Forgotten favorites (played >30 days ago, quiet recently)
+        // 7c. Forgotten favorites (Vinyl-peek sleeves)
         item(key = "lounge_rec_forgotten") {
-            HotMusicShelf(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicForgotten,
+                archetype = MusicShelfArchetype.VINYL_PEEK,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -399,14 +412,16 @@ fun LoungeScreen(
             )
         }
 
-        // 7d. Dynamic Mochy-style rows (Because you like, More like Artist, New Releases, Genres, Home)
+        // 7d. Dynamic personalized rows routed to prevent adjacent duplicate layouts
         items(
-            items = hotCatalog.musicRecommendationShelves,
-            key = { shelf -> "lounge_rec_row_${shelf.key}" }
-        ) { shelf ->
-            HotMusicShelf(
+            items = dynamicArchetypes,
+            key = { (shelf, _) -> "lounge_rec_row_${shelf.key}" }
+        ) { (shelf, archetype) ->
+            MusicShelfRouter(
                 shelf = shelf,
+                archetype = archetype,
                 activeTrackId = playback.currentTrack?.id,
+                isPlaying = playback.isPlaying,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
@@ -414,7 +429,7 @@ fun LoungeScreen(
             )
         }
 
-        // 8. Shelf: RECENTLY SPUN (Quick Horizontal Track Carousel)
+        // 8. Recently played (Compact high-density filmstrip on shelf ledge)
         if (recentTracks.isNotEmpty()) {
             item(key = "lounge_recent_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -423,26 +438,19 @@ fun LoungeScreen(
                         actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = onOpenLogbook
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(recentTracks.take(15), key = { "rec_${it.id}" }) { track ->
-                            SquareTrackCard(
-                                track = track,
-                                isActive = track.id == playback.currentTrack?.id,
-                                isPlaying = playback.isPlaying,
-                                resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, recentTracks) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
+                    MusicFilmstripRow(
+                        shelfKey = "lounge_recent",
+                        tracks = recentTracks.take(15),
+                        activeTrackId = playback.currentTrack?.id,
+                        isPlaying = playback.isPlaying,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlay = { track -> onPlayTrack(track, recentTracks) }
+                    )
                 }
             }
         }
 
-        // 5. Shelf: LOCAL PRESSINGS (when device has local music)
+        // 9. On this phone (Stacked box-set album cards)
         if (localCrates.isNotEmpty()) {
             item(key = "lounge_local_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -451,24 +459,17 @@ fun LoungeScreen(
                         actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenCrateSection(CrateFilter.LOCAL, CrateViewMode.ALBUMS) }
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(localCrates.take(16), key = { "loc_${it.id}" }) { crate ->
-                            SquareCrateCard(
-                                crate = crate,
-                                resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayCrate(crate) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
+                    BoxSetCratesRow(
+                        crates = localCrates.take(16),
+                        activeTrackId = playback.currentTrack?.id,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlayCrate = onPlayCrate
+                    )
                 }
             }
         }
 
-        // 6. Fallback Shelf: LIVE LOSSLESS FLAC RADIO (when Hot Radio is offline/empty)
+        // 10. Fallback Shelf: Lossless radio tuner dials (when Hot Radio is offline/empty)
         if (!hotCatalog.musicRadio.isLoading && hotCatalog.musicRadio.items.isEmpty() && radioStations.isNotEmpty()) {
             item(key = "lounge_radio_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -478,27 +479,19 @@ fun LoungeScreen(
                         onActionClick = { onOpenMoodSearch("", SearchCatalogSource.RADIO) },
                         sourceLine = "Radio streams"
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(radioStations.size, key = { idx -> "rad_${radioStations[idx].id}" }) { idx ->
-                            val station = radioStations[idx]
-                            RadioStationSleeveCard(
-                                station = station,
-                                tint = RADIO_STATION_WASHES[idx % RADIO_STATION_WASHES.size],
-                                isActive = station.id == playback.currentTrack?.id,
-                                isPlaying = playback.isPlaying,
-                                onClick = { onPlayRadioStation(station) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
+                    TunerDialTrackRow(
+                        shelfKey = "lounge_radio_fallback",
+                        tracks = radioStations,
+                        activeTrackId = playback.currentTrack?.id,
+                        isPlaying = playback.isPlaying,
+                        resolvingTrackId = null,
+                        onPlay = onPlayRadioStation
+                    )
                 }
             }
         }
 
-        // 7. Fallback Shelf: OPEN HI-RES ARCHIVE (when Hot Hi-Res is offline/empty)
+        // 11. Fallback Shelf: Hi-res concerts gatefolds (when Hot Hi-Res is offline/empty)
         if (!hotCatalog.musicHiRes.isLoading && hotCatalog.musicHiRes.items.isEmpty() && featuredHiResReleases.isNotEmpty()) {
             item(key = "lounge_hires_featured_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -508,22 +501,13 @@ fun LoungeScreen(
                         onActionClick = { onOpenMoodSearch("24bit concert", SearchCatalogSource.ARCHIVE_ORG) },
                         sourceLine = "Internet Archive"
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(featuredHiResReleases.take(12), key = { "fhr_${it.first.id}" }) { (leadTrack, releaseTracks) ->
-                            SquareTrackCard(
-                                track = leadTrack.copy(title = leadTrack.album),
-                                badgeOverride = if (releaseTracks.size > 1) "${releaseTracks.size} songs" else leadTrack.codecLabel,
-                                isActive = releaseTracks.any { it.id == playback.currentTrack?.id },
-                                isPlaying = playback.isPlaying,
-                                resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayHiResTrack(leadTrack, releaseTracks) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
+                    GatefoldReleasesRow(
+                        releases = featuredHiResReleases.take(12),
+                        activeTrackId = playback.currentTrack?.id,
+                        isPlaying = playback.isPlaying,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlayRelease = onPlayHiResTrack
+                    )
                 }
             }
         }
@@ -537,21 +521,14 @@ fun LoungeScreen(
                         actionLabel = stringResource(R.string.see_all_action),
                         onActionClick = { onOpenCrateSection(CrateFilter.HI_RES, CrateViewMode.SONGS) }
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(savedHiResTracks.take(15), key = { "shr_${it.id}" }) { track ->
-                            SquareTrackCard(
-                                track = track,
-                                isActive = track.id == playback.currentTrack?.id,
-                                isPlaying = playback.isPlaying,
-                                resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, savedHiResTracks) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
+                    SpinedSleeveTrackRow(
+                        shelfKey = "lounge_hires_saved",
+                        tracks = savedHiResTracks.take(15),
+                        activeTrackId = playback.currentTrack?.id,
+                        isPlaying = playback.isPlaying,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlay = { track -> onPlayTrack(track, savedHiResTracks) }
+                    )
                 }
             }
         }
@@ -559,28 +536,21 @@ fun LoungeScreen(
         if (ytmCrates.isNotEmpty()) {
             val savedYtmTracks = ytmCrates.flatMap { it.tracks }
             item(key = "lounge_ytm_shelf") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LoungeShelfHeader(
+                MusicShelfRouter(
+                    shelf = HotShelf(
+                        key = "lounge_ytm_saved",
                         title = "Saved from YouTube Music",
-                        actionLabel = stringResource(R.string.see_all_action),
-                        onActionClick = { onOpenCrateSection(CrateFilter.YTM, CrateViewMode.SONGS) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(savedYtmTracks.take(15), key = { "lytm_${it.id}" }) { track ->
-                            SquareTrackCard(
-                                track = track,
-                                isActive = track.id == playback.currentTrack?.id,
-                                isPlaying = playback.isPlaying,
-                                resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, savedYtmTracks) },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
-                }
+                        sourceLine = "",
+                        items = savedYtmTracks.take(12).mapIndexed { idx, t -> RankedHotItem(idx + 1, t) }
+                    ),
+                    archetype = MusicShelfArchetype.COMPACT_TWO_ROW_LIST,
+                    activeTrackId = playback.currentTrack?.id,
+                    isPlaying = playback.isPlaying,
+                    resolvingHotTrackId = null,
+                    resolveCoverResId = resolveCoverResId,
+                    onPlayTrack = { track, _ -> onPlayTrack(track, savedYtmTracks) },
+                    onSeeAll = { onOpenCrateSection(CrateFilter.YTM, CrateViewMode.SONGS) }
+                )
             }
         }
 
@@ -751,103 +721,6 @@ private fun EmptySleeve(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RadioStationSleeveCard(
-    station: Track,
-    tint: Color,
-    isActive: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isPlaying: Boolean = false
-) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-    val shortTitle = station.title.substringAfter("·", station.title).trim()
-    val networkLabel = station.title.substringBefore("·", "").trim().ifBlank { "Radio" }
-
-    Column(
-        modifier = modifier
-            .width(144.dp)
-            .shabekiTactilePress(pressedScale = 0.96f)
-            .clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier
-                .size(144.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tint)
-                .border(
-                    width = if (isActive) 2.dp else 1.dp,
-                    color = if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = networkLabel,
-                    style = typo.uiMicro.copy(letterSpacing = 0.25.sp),
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (isActive && isPlaying) {
-                    AnimatedEqualizerBars(
-                        isPlaying = true,
-                        color = colors.primaryContainer,
-                        barCount = 3,
-                        modifier = Modifier.size(width = 12.dp, height = 10.dp)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (isActive) colors.primaryContainer else colors.lagoonBright)
-                    )
-                }
-            }
-            Column {
-                Text(
-                    text = stylizeScriptText(shortTitle, useSerif = true),
-                    style = typo.editorialSubhead.copy(fontSize = 18.sp).forScript(shortTitle, useSerif = true),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                val streamTag = "Live"
-                Text(
-                    text = streamTag,
-                    style = typo.monoMicro,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stylizeScriptText(station.title),
-            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(station.title),
-            color = if (isActive) colors.primary else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = stylizeScriptText(station.artist),
-            style = typo.body.copy(fontSize = 12.sp).forScript(station.artist),
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
 private fun LoungeShelfHeader(
     title: String,
     actionLabel: String,
@@ -909,136 +782,5 @@ private fun LoungeShelfHeader(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun SquareTrackCard(
-    track: Track,
-    isActive: Boolean,
-    resolveCoverResId: (String?) -> Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isPlaying: Boolean = false,
-    badgeOverride: String? = null
-) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-
-    Column(
-        modifier = modifier
-            .width(144.dp)
-            .shabekiTactilePress(pressedScale = 0.96f)
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(144.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surfaceContainerHigh)
-                .border(
-                    width = if (isActive) 1.5.dp else 1.dp,
-                    color = if (isActive) colors.primary else colors.outlineVariant.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(10.dp)
-                )
-        ) {
-            TrackCoverImage(
-                track = track,
-                resolveCoverResId = resolveCoverResId,
-                contentDescription = track.album,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                targetSizePx = 420
-            )
-            if (isActive) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.inverseSurface.copy(alpha = 0.84f))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedEqualizerBars(
-                        isPlaying = isPlaying,
-                        color = colors.primaryContainer,
-                        barCount = 3,
-                        modifier = Modifier.size(width = 13.dp, height = 10.dp)
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stylizeScriptText(track.title),
-            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(track.title),
-            color = if (isActive) colors.primary else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val metaSub = when {
-            badgeOverride != null -> "${track.artist}, $badgeOverride"
-            track.isLiveStream -> "${track.artist}, Live"
-            else -> track.artist
-        }
-        Text(
-            text = stylizeScriptText(metaSub),
-            style = typo.body.copy(fontSize = 12.sp).forScript(metaSub),
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun SquareCrateCard(
-    crate: AlbumCrate,
-    resolveCoverResId: (String?) -> Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalShabekiColors.current
-    val typo = LocalShabekiTypography.current
-
-    Column(
-        modifier = modifier
-            .width(144.dp)
-            .shabekiTactilePress(pressedScale = 0.96f)
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(144.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surfaceContainerHigh)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-        ) {
-            TrackCoverImage(
-                track = crate.tracks.firstOrNull(),
-                resolveCoverResId = resolveCoverResId,
-                contentDescription = crate.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                targetSizePx = 420
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stylizeScriptText(crate.title),
-            style = typo.ledgerTitle.copy(fontSize = 14.sp).forScript(crate.title),
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val crateSub = "${crate.artist} · ${crate.tracks.size} tracks"
-        Text(
-            text = stylizeScriptText(crateSub),
-            style = typo.body.copy(fontSize = 12.sp).forScript(crateSub),
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

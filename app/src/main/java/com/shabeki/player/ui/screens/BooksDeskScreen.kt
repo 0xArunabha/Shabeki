@@ -180,17 +180,24 @@ internal fun DostoyDeskScreen(
             )
         }
 
-        // 2. Most read on this phone, dealt onto the first shelf after the book settles.
+        // 2. Most read on this phone: wide reading-progress cards with live ribbon.
         if (recentBooksToShow.isNotEmpty()) {
             item(key = "dostoy_recent_reads") {
-                DeskShelf(
-                    title = "Most read",
-                    books = recentBooksToShow,
-                    keyPrefix = "desk_rec",
-                    onSeeAll = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) },
-                    onOpenBook = onOpenBookDetail,
-                    dealDelayMs = if (playIntro) 1250 else 150
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DostoyShelfHeader(
+                        title = "Most read",
+                        actionLabel = stringResource(R.string.see_all_action),
+                        onActionClick = { onOpenHotSeeAll(hotCatalog.booksPersonal.key) }
+                    )
+                    DeskReadingProgressShelf(
+                        books = recentBooksToShow,
+                        progressMap = bookProgressMap,
+                        measuredWpm = measuredWpm,
+                        keyPrefix = "desk_rec",
+                        onOpenBook = onOpenBookDetail,
+                        dealDelayMs = if (playIntro) 1250 else 150
+                    )
+                }
             }
         }
 
@@ -205,29 +212,56 @@ internal fun DostoyDeskScreen(
             )
         }
 
-        // 4-7. Curated open-source shelves (Novels, Poetry, Short Stories, Philosophy & Essays).
+        // 4-7. Curated open-source shelves, each with a distinct physical bookcase archetype.
         genreShelves.forEach { (genre, shelfBooks) ->
             item(key = "dostoy_genre_${genre.name}") {
-                DeskShelf(
-                    title = genre.title,
-                    books = shelfBooks,
-                    keyPrefix = "genre_${genre.name}",
-                    onSeeAll = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) },
-                    onOpenBook = onOpenBookDetail
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DostoyShelfHeader(
+                        title = genre.title,
+                        actionLabel = stringResource(R.string.see_all_action),
+                        onActionClick = { onOpenQuickTopic(genre.searchQuery, genre.catalogFilter) }
+                    )
+                    when (genre) {
+                        OpenSourceBookGenre.NOVELS -> DeskLabeledCoverShelf(
+                            books = shelfBooks,
+                            keyPrefix = "genre_${genre.name}",
+                            onOpenBook = onOpenBookDetail
+                        )
+                        OpenSourceBookGenre.POETRY -> DeskSpineBookcaseShelf(
+                            books = shelfBooks,
+                            keyPrefix = "genre_${genre.name}",
+                            onOpenBook = onOpenBookDetail
+                        )
+                        OpenSourceBookGenre.SHORT_STORIES -> DeskAnthologyDigestShelf(
+                            books = shelfBooks,
+                            keyPrefix = "genre_${genre.name}",
+                            onOpenBook = onOpenBookDetail
+                        )
+                        OpenSourceBookGenre.PHILOSOPHY_ESSAYS -> DeskFolioCardsShelf(
+                            books = shelfBooks,
+                            keyPrefix = "genre_${genre.name}",
+                            onOpenBook = onOpenBookDetail
+                        )
+                    }
+                }
             }
         }
 
-        // 8. Spoken word audiobooks.
+        // 8. Spoken word audiobooks: landscape listening plates.
         if (audiobooksToShow.isNotEmpty()) {
             item(key = "dostoy_audiobooks_shelf") {
-                DeskShelf(
-                    title = "Audiobooks",
-                    books = audiobooksToShow,
-                    keyPrefix = "desk_ab",
-                    onSeeAll = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) },
-                    onOpenBook = onOpenBookDetail
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DostoyShelfHeader(
+                        title = "Audiobooks",
+                        actionLabel = stringResource(R.string.see_all_action),
+                        onActionClick = { onOpenCatalog(DostoyCatalogFilter.AUDIOBOOK) }
+                    )
+                    DeskAudiobookPlatesShelf(
+                        books = audiobooksToShow,
+                        keyPrefix = "desk_ab",
+                        onOpenBook = onOpenBookDetail
+                    )
+                }
             }
         }
 
@@ -236,75 +270,38 @@ internal fun DostoyDeskScreen(
             DeskImportRow(onImport = onImportLocalBook)
         }
 
-        // 10. Quick literary shelves.
+        // 10. Quick literary shelves: 2-row linen index cards.
         item(key = "dostoy_quick_topics") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(DOSTOY_TOPICS, key = { it.title }) { topic ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable { onOpenQuickTopic(topic.query, topic.filter) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .height(14.dp)
-                                .background(topic.tint)
-                        )
-                        Text(
-                            text = topic.title,
-                            style = typo.uiMicro,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
+            DeskTopicBentoRow(
+                topics = DOSTOY_TOPICS,
+                onSelectTopic = onOpenQuickTopic
+            )
         }
 
-        // 11. Modern books.
-        item(key = "dostoy_modern_shelf") {
-            Column {
-                DostoyShelfHeader(
-                    title = "Modern books",
-                    actionLabel = stringResource(R.string.see_all_action),
-                    onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
+        // 11. Modern books: 2-column editorial display grid anchoring the Desk.
+        item(key = "dostoy_modern_header") {
+            DostoyShelfHeader(
+                title = "Modern books",
+                actionLabel = stringResource(R.string.see_all_action),
+                onActionClick = { onOpenCatalog(DostoyCatalogFilter.MODERN) }
+            )
+        }
+        if (isLoadingFeatured && modernBooks.isEmpty()) {
+            item(key = "dostoy_modern_loading") {
+                DostoyLoadingStrip("Loading picks…")
+            }
+        } else {
+            val pairs = modernBooks.take(6).chunked(2)
+            items(
+                items = pairs,
+                key = { pair -> "desk_mod_pair_${pair.joinToString("_") { it.id }}" }
+            ) { pair ->
+                DeskModernEditorialPairRow(
+                    pair = pair,
+                    onOpenBook = onOpenBookDetail
                 )
-                if (isLoadingFeatured && modernBooks.isEmpty()) {
-                    DostoyLoadingStrip("Loading picks…", modifier = Modifier.padding(top = 8.dp))
-                } else {
-                    DostoyCoverShelf(books = modernBooks, keyPrefix = "desk_mod", onOpenBook = onOpenBookDetail)
-                }
             }
         }
-    }
-}
-
-/** A titled shelf of covers on a brass rail. */
-@Composable
-private fun DeskShelf(
-    title: String,
-    books: List<BookItem>,
-    keyPrefix: String,
-    onSeeAll: () -> Unit,
-    onOpenBook: (BookItem) -> Unit,
-    dealDelayMs: Int = 0
-) {
-    Column {
-        DostoyShelfHeader(
-            title = title,
-            actionLabel = stringResource(R.string.see_all_action),
-            onActionClick = onSeeAll
-        )
-        DostoyCoverShelf(books = books, keyPrefix = keyPrefix, onOpenBook = onOpenBook, dealDelayMs = dealDelayMs)
     }
 }
 

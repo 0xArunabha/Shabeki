@@ -109,7 +109,8 @@ internal fun SongsLibraryList(
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     onShareCard: ((Track) -> Unit)? = null,
-    onScrollableChanged: ((Boolean) -> Unit)? = null
+    onScrollableChanged: ((Boolean) -> Unit)? = null,
+    recentHeaderContent: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -218,6 +219,11 @@ internal fun SongsLibraryList(
                     )
                 }
             } else {
+                if (recentHeaderContent != null) {
+                    item(key = "lib_songs_recent_strip", contentType = "lib_songs_recent_strip") {
+                        recentHeaderContent()
+                    }
+                }
                 items(
                     items = tracks,
                     key = { "lib_song_${it.id}" },

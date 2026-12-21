@@ -463,7 +463,7 @@ fun CrateScreen(
                         )
                     } else {
                         Text(
-                            text = "${filteredTracks.size} ${if (filteredTracks.size == 1) "song" else "songs"} · ${filteredCrates.size} ${if (filteredCrates.size == 1) "album" else "albums"}",
+                            text = "${filteredTracks.size} ${if (filteredTracks.size == 1) "song" else "songs"}, ${filteredCrates.size} ${if (filteredCrates.size == 1) "album" else "albums"}",
                             style = typo.monoMicro,
                             color = colors.outline,
                             modifier = Modifier.weight(1f)
@@ -746,10 +746,10 @@ fun CrateScreen(
                         Text(
                             text = buildString {
                                 append("${allTracks.size} ${if (allTracks.size == 1) "song" else "songs"}")
-                                append(" · ")
+                                append(", ")
                                 append("${playlists.size} ${if (playlists.size == 1) "playlist" else "playlists"}")
                                 if (totalLibraryDurationMs > 0L) {
-                                    append(" · ")
+                                    append(", ")
                                     append(formatCompactDuration(totalLibraryDurationMs))
                                 }
                             },
@@ -1135,6 +1135,38 @@ fun CrateScreen(
                     onAddToQueue = onAddToQueue,
                     onShareCard = onShareTrackCard,
                     onScrollableChanged = { collapseState.canContentScroll = it },
+                    recentHeaderContent = if (
+                        crateFilter == CrateFilter.ALL &&
+                        queryTrimmed.isBlank() &&
+                        historyTracks.isNotEmpty()
+                    ) {
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Recently played",
+                                    style = typo.uiMicro.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.onSurfaceVariant
+                                )
+                                MusicFilmstripRow(
+                                    shelfKey = "crate_recent",
+                                    tracks = historyTracks.take(10),
+                                    activeTrackId = activeTrackId,
+                                    isPlaying = activeTrackId != null,
+                                    resolveCoverResId = resolveCoverResId,
+                                    onPlay = { t -> onPlayTrack(t, historyTracks) },
+                                    horizontalPadding = 0.dp,
+                                    showLedge = true
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }

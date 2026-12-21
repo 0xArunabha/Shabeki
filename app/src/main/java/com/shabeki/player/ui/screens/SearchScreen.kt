@@ -497,81 +497,118 @@ internal fun MusicHotBrowsePane(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "discover_hot_songs") {
-            HotSearchTracksGroup(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicMainstream,
+                archetype = MusicShelfArchetype.COMPACT_FILMSTRIP,
                 activeTrackId = activeTrackId,
+                isPlaying = activeTrackId != null,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicMainstream.key) },
+                horizontalPadding = 18.dp
             )
         }
         item(key = "discover_rec_quick_picks") {
-            HotSearchTracksGroup(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicQuickPicks,
+                archetype = MusicShelfArchetype.QUICK_PICK_COLUMNS,
                 activeTrackId = activeTrackId,
+                isPlaying = activeTrackId != null,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicQuickPicks.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicQuickPicks.key) },
+                horizontalPadding = 18.dp,
+                maxItems = 9
             )
         }
         item(key = "discover_hot_hires") {
-            HotSearchTracksGroup(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicHiRes,
+                archetype = MusicShelfArchetype.GATEFOLD_LIVE,
                 activeTrackId = activeTrackId,
+                isPlaying = activeTrackId != null,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicHiRes.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicHiRes.key) },
+                horizontalPadding = 18.dp
             )
         }
         item(key = "discover_hot_radio") {
-            HotSearchTracksGroup(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicRadio,
+                archetype = MusicShelfArchetype.TUNER_DIAL,
                 activeTrackId = activeTrackId,
+                isPlaying = activeTrackId != null,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicRadio.key) },
+                horizontalPadding = 18.dp
             )
         }
         item(key = "discover_rec_forgotten") {
-            HotSearchTracksGroup(
+            MusicShelfRouter(
                 shelf = hotCatalog.musicForgotten,
+                archetype = MusicShelfArchetype.VINYL_PEEK,
                 activeTrackId = activeTrackId,
+                isPlaying = activeTrackId != null,
                 resolvingHotTrackId = resolvingHotTrackId,
                 resolveCoverResId = resolveCoverResId,
                 onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicForgotten.key) }
+                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicForgotten.key) },
+                horizontalPadding = 18.dp
             )
         }
         item(key = "discover_hot_own") {
-            HotSearchTracksGroup(
-                shelf = hotCatalog.musicPersonal,
-                activeTrackId = activeTrackId,
-                resolvingHotTrackId = resolvingHotTrackId,
-                resolveCoverResId = resolveCoverResId,
-                onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) }
-            )
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                HotSearchTracksGroup(
+                    shelf = hotCatalog.musicPersonal,
+                    activeTrackId = activeTrackId,
+                    resolvingHotTrackId = resolvingHotTrackId,
+                    resolveCoverResId = resolveCoverResId,
+                    onPlayTrack = onPlayHotTrack,
+                    onSeeAll = { onOpenHotSeeAll(hotCatalog.musicPersonal.key) }
+                )
+            }
         }
-        items(
-            items = hotCatalog.musicRecommendationShelves.take(4),
-            key = { shelf -> "discover_rec_dyn_${shelf.key}" }
-        ) { shelf ->
-            HotSearchTracksGroup(
-                shelf = shelf,
-                activeTrackId = activeTrackId,
-                resolvingHotTrackId = resolvingHotTrackId,
-                resolveCoverResId = resolveCoverResId,
-                onPlayTrack = onPlayHotTrack,
-                onSeeAll = { onOpenHotSeeAll(shelf.key) }
-            )
+        val dynamicRows = hotCatalog.musicRecommendationShelves.take(4)
+        var prevArchetype: MusicShelfArchetype? = MusicShelfArchetype.RANKED_COLUMNS
+        dynamicRows.forEachIndexed { idx, shelf ->
+            val archetype = selectDynamicMusicShelfArchetype(shelf.key, idx, prevArchetype)
+            prevArchetype = archetype
+            item(key = "discover_rec_dyn_${shelf.key}") {
+                if (idx % 2 == 1 && archetype == MusicShelfArchetype.SQUARES) {
+                    Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        HotSearchTracksGroup(
+                            shelf = shelf,
+                            activeTrackId = activeTrackId,
+                            resolvingHotTrackId = resolvingHotTrackId,
+                            resolveCoverResId = resolveCoverResId,
+                            onPlayTrack = onPlayHotTrack,
+                            onSeeAll = { onOpenHotSeeAll(shelf.key) }
+                        )
+                    }
+                } else {
+                    MusicShelfRouter(
+                        shelf = shelf,
+                        archetype = archetype,
+                        activeTrackId = activeTrackId,
+                        isPlaying = activeTrackId != null,
+                        resolvingHotTrackId = resolvingHotTrackId,
+                        resolveCoverResId = resolveCoverResId,
+                        onPlayTrack = onPlayHotTrack,
+                        onSeeAll = { onOpenHotSeeAll(shelf.key) },
+                        horizontalPadding = 18.dp
+                    )
+                }
+            }
         }
     }
 }

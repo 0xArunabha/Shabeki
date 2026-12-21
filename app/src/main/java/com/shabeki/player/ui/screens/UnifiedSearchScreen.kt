@@ -491,7 +491,11 @@ fun UnifiedSearchScreen(
                         listState = booksHotListState,
                         onOpenBookDetail = onOpenBookDetail,
                         onPlayHotTrack = onPlayHotTrack,
-                        onOpenHotSeeAll = onOpenHotSeeAll
+                        onOpenHotSeeAll = onOpenHotSeeAll,
+                        onSelectTopic = { q, f ->
+                            onSelectBookTopic(q, f)
+                            focusManager.clearFocus()
+                        }
                     )
                 } else {
                     MusicHotBrowsePane(
