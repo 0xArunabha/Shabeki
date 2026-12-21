@@ -14,6 +14,7 @@ import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookLanguageFilter
 import com.shabeki.player.data.model.BookMediaType
 import com.shabeki.player.data.model.BookProgress
+import com.shabeki.player.data.model.BookShelf
 import com.shabeki.player.data.model.DostoyCatalogFilter
 import com.shabeki.player.data.model.DostoyDestination
 import com.shabeki.player.data.model.PlaybackSnapshot
@@ -74,7 +75,8 @@ internal class ShabekiBooksCoordinator(
     private val bookProgressMap: StateFlow<Map<String, BookProgress>>,
     private val audiobookSpeed: StateFlow<Float>,
     private val playback: StateFlow<PlaybackSnapshot>,
-    private val playbackPositionMs: StateFlow<Long>
+    private val playbackPositionMs: StateFlow<Long>,
+    private val bookShelves: StateFlow<List<BookShelf>>? = null
 ) {
     private val allProviders: List<BookSourceProvider> = listOf(
         gutendexProvider,
@@ -1113,7 +1115,8 @@ internal class ShabekiBooksCoordinator(
             state.featuredAudiobooks +
             state.modernEssentialBooks +
             state.bookSearchResults +
-            state.modernSearchResults
+            state.modernSearchResults +
+            bookShelves?.value?.flatMap { it.books }.orEmpty()
         return candidates.firstOrNull { it.id == bookId }?.let(::hydrateWithSavedBook)
     }
 

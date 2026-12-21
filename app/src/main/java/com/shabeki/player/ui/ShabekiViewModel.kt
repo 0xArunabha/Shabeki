@@ -256,7 +256,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         bookProgressMap = bookProgressMap,
         audiobookSpeed = audiobookSpeed,
         playback = playback,
-        playbackPositionMs = playbackPositionMs
+        playbackPositionMs = playbackPositionMs,
+        bookShelves = bookShelves
     )
 
     private val settingsCoordinator = ShabekiSettingsCoordinator(

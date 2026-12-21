@@ -510,7 +510,7 @@ fun PlatterScreen(
                                                 expanded = showTrackJumpMenu && (canViewArtist || canViewAlbum),
                                                 onDismissRequest = { showTrackJumpMenu = false }
                                             ) {
-                                                if (canViewArtist && renderedTrack != null) {
+                                                if (canViewArtist) {
                                                     DropdownMenuItem(
                                                         text = {
                                                             Text(
@@ -521,11 +521,11 @@ fun PlatterScreen(
                                                         },
                                                         onClick = {
                                                             showTrackJumpMenu = false
-                                                            onOpenArtist?.invoke(renderedTrack.artist, renderedTrack.artistBrowseId)
+                                                            onOpenArtist?.invoke(renderedTrack!!.artist, renderedTrack.artistBrowseId)
                                                         }
                                                     )
                                                 }
-                                                if (canViewAlbum && renderedTrack != null) {
+                                                if (canViewAlbum) {
                                                     DropdownMenuItem(
                                                         text = {
                                                             Text(
@@ -536,7 +536,7 @@ fun PlatterScreen(
                                                         },
                                                         onClick = {
                                                             showTrackJumpMenu = false
-                                                            onOpenAlbum?.invoke(renderedTrack)
+                                                            onOpenAlbum?.invoke(renderedTrack!!)
                                                         }
                                                     )
                                                 }
