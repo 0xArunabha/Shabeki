@@ -50,6 +50,7 @@ import com.shabeki.player.data.model.LibraryLayoutMode
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.TrackCoverImage
+import com.shabeki.player.ui.components.glidingRow
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
@@ -100,7 +101,7 @@ internal fun AlbumsLibraryGrid(
                 val totalMs = remember(crate.tracks) { crate.tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
                 val durText = formatCompactDuration(totalMs)
                 Row(
-                    modifier = Modifier
+                    modifier = glidingRow()
                         .fillMaxWidth()
                         .shabekiTactilePress(pressedScale = 0.98f)
                         .ledgerRow(colors, lit = isPlaying)
@@ -162,7 +163,7 @@ internal fun AlbumsLibraryGrid(
             }
         } else {
             items(rows, key = { row -> row.joinToString("_") { it.id } }) { pair ->
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = glidingRow().fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -305,7 +306,7 @@ internal fun ArtistsLibraryList(
         } else {
             items(groups, key = { "art_${it.name}" }) { group ->
                 Row(
-                    modifier = Modifier
+                    modifier = glidingRow()
                         .fillMaxWidth()
                         .ledgerRow(colors)
                         .clickable { onSelectArtist(group) }
@@ -383,9 +384,9 @@ internal fun FoldersLibraryList(
             }
         } else if (groups.size >= 4) {
             val folderPairs = groups.chunked(2)
-            itemsIndexed(folderPairs, key = { idx, pair -> "fld_pair_${idx}_${pair.first().name}" }) { _, pair ->
+            items(folderPairs, key = { pair -> "fld_pair_${pair.first().name}" }) { pair ->
                 Row(
-                    modifier = Modifier
+                    modifier = glidingRow()
                         .fillMaxWidth()
                         .padding(vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -443,7 +444,7 @@ internal fun FoldersLibraryList(
         } else {
             items(groups, key = { "fld_${it.name}" }) { group ->
                 Row(
-                    modifier = Modifier
+                    modifier = glidingRow()
                         .fillMaxWidth()
                         .ledgerRow(colors)
                         .clickable { onSelectFolder(group.name) }

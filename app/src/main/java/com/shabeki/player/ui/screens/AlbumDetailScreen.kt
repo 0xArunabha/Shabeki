@@ -53,10 +53,14 @@ import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.ShabekiTrackOverflowMenu
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.formatTimecode
+import com.shabeki.player.ui.components.glidingRow
 import com.shabeki.player.ui.components.ledgerRow
 import com.shabeki.player.ui.components.ledgerSection
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.shabekiTactilePress
+import com.shabeki.player.ui.components.stableRowKeys
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
@@ -163,6 +167,9 @@ fun AlbumDetailScreen(
         (onSaveAlbumOffline != null && downloadableTracks.isNotEmpty()) ||
         (onAddAlbumToPlaylist != null && state.tracks.isNotEmpty())
 
+    val entrance = rememberPageEntrance()
+    val trackKeys = remember(state.tracks) { stableRowKeys("alb_trk_", state.tracks.map { it.id }) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -211,6 +218,7 @@ fun AlbumDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
+                            .pageEntrance(entrance, 0)
                             .size(204.dp)
                             .shadow(10.dp, RoundedCornerShape(4.dp))
                             .clip(RoundedCornerShape(4.dp))
@@ -244,7 +252,8 @@ fun AlbumDetailScreen(
                         color = colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.pageEntrance(entrance, 1)
                     )
 
                     if (state.artist.isNotBlank()) {
@@ -260,6 +269,7 @@ fun AlbumDetailScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
+                                .pageEntrance(entrance, 2)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(
                                     role = Role.Button,
@@ -277,7 +287,8 @@ fun AlbumDetailScreen(
                             text = metaLine,
                             style = typo.body.copy(fontSize = 13.sp),
                             color = colors.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.pageEntrance(entrance, 2)
                         )
                     }
                     if (sourceLine.isNotBlank()) {
@@ -286,14 +297,17 @@ fun AlbumDetailScreen(
                             text = sourceLine,
                             style = typo.monoMicro.copy(fontSize = 12.sp),
                             color = colors.outline,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.pageEntrance(entrance, 2)
                         )
                     }
 
                     Spacer(Modifier.height(18.dp))
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .pageEntrance(entrance, 3)
+                            .fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -331,6 +345,7 @@ fun AlbumDetailScreen(
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
+                                .pageEntrance(entrance, 4)
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -414,7 +429,8 @@ fun AlbumDetailScreen(
             if (state.isLoading && state.tracks.isEmpty()) {
                 item(key = "album_loading") {
                     Column(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 5)
                             .fillMaxWidth()
                             .padding(vertical = 36.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -435,21 +451,24 @@ fun AlbumDetailScreen(
                 item(key = "album_error") {
                     CatalogErrorPanel(
                         message = state.errorMessage,
-                        onRetry = onRetry
+                        onRetry = onRetry,
+                        modifier = glidingRow()
                     )
                 }
             } else if (state.tracks.isEmpty()) {
                 item(key = "album_empty") {
                     CatalogErrorPanel(
                         message = "No songs found for this album.",
-                        onRetry = onRetry
+                        onRetry = onRetry,
+                        modifier = glidingRow()
                     )
                 }
             } else {
                 if (state.isLoading) {
                     item(key = "album_updating") {
                         Row(
-                            modifier = Modifier
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, 5)
                                 .fillMaxWidth()
                                 .padding(bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -472,14 +491,16 @@ fun AlbumDetailScreen(
                     item(key = "album_error_inline") {
                         CatalogInlineRetryBanner(
                             message = state.errorMessage,
-                            onRetry = onRetry
+                            onRetry = onRetry,
+                            modifier = glidingRow()
                         )
                     }
                 }
 
                 item(key = "album_songs_header") {
                     Column(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 5)
                             .fillMaxWidth()
                             .ledgerSection(colors)
                             .padding(top = 10.dp, bottom = 8.dp)
@@ -494,36 +515,41 @@ fun AlbumDetailScreen(
 
                 itemsIndexed(
                     items = state.tracks,
-                    key = { index, track -> "alb_trk_${index}_${track.id}" }
+                    key = { index, _ -> trackKeys[index] }
                 ) { index, track ->
                     val isActive = activeTrackId != null && track.id == activeTrackId
                     val isTrackPlaying = isActive && isPlaying
                     val showSubArtist = track.artist.isNotBlank() &&
                         !track.artist.equals(state.artist, ignoreCase = true)
 
-                    CatalogNumberedSongRow(
-                        index = index,
-                        track = track,
-                        subtitle = if (showSubArtist) track.artist else "",
-                        isActive = isActive,
-                        isTrackPlaying = isTrackPlaying,
-                        isFavorite = track.id in favoriteIds,
-                        offlineActionLabel = trackOfflineActionLabel(
+                    Box(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 6 + index)
+                    ) {
+                        CatalogNumberedSongRow(
+                            index = index,
                             track = track,
-                            cachedVideoIds = cachedVideoIds,
-                            downloadingVideoIds = downloadingVideoIds
-                        ),
-                        showOverflow = hasOverflowActions,
-                        onClick = { onPlayTrack(track, state.tracks) },
-                        onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track.id) } },
-                        onAddToPlaylist = onAddTrackToPlaylist?.let { cb -> { cb(track) } },
-                        onPlayNext = onPlayNext?.let { cb -> { cb(track) } },
-                        onAddToQueue = onAddToQueue?.let { cb -> { cb(track) } },
-                        onToggleOffline = onToggleTrackOffline?.takeIf { track.offlineCacheKey != null }
-                            ?.let { cb -> { cb(track) } },
-                        onShareCard = onShareTrackCard?.let { cb -> { cb(track) } },
-                        onStartRadio = onStartRadio?.let { cb -> { cb(track) } }
-                    )
+                            subtitle = if (showSubArtist) track.artist else "",
+                            isActive = isActive,
+                            isTrackPlaying = isTrackPlaying,
+                            isFavorite = track.id in favoriteIds,
+                            offlineActionLabel = trackOfflineActionLabel(
+                                track = track,
+                                cachedVideoIds = cachedVideoIds,
+                                downloadingVideoIds = downloadingVideoIds
+                            ),
+                            showOverflow = hasOverflowActions,
+                            onClick = { onPlayTrack(track, state.tracks) },
+                            onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track.id) } },
+                            onAddToPlaylist = onAddTrackToPlaylist?.let { cb -> { cb(track) } },
+                            onPlayNext = onPlayNext?.let { cb -> { cb(track) } },
+                            onAddToQueue = onAddToQueue?.let { cb -> { cb(track) } },
+                            onToggleOffline = onToggleTrackOffline?.takeIf { track.offlineCacheKey != null }
+                                ?.let { cb -> { cb(track) } },
+                            onShareCard = onShareTrackCard?.let { cb -> { cb(track) } },
+                            onStartRadio = onStartRadio?.let { cb -> { cb(track) } }
+                        )
+                    }
                 }
             }
         }

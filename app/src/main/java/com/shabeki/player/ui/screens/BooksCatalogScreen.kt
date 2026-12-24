@@ -72,6 +72,7 @@ import com.shabeki.player.ui.components.HotSearchBooksGroup
 import com.shabeki.player.ui.components.SearchMotionShell
 import com.shabeki.player.ui.components.SearchTypingSuggestionRow
 import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.glidingRow
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberSearchScrollDismissConnection
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -832,7 +833,9 @@ internal fun BooksTypingSuggestionsPane(
                 suggestion = suggestion,
                 onRunQuery = { q -> onRunTopic(q, filter) },
                 onPrefillQuery = onPrefillQuery,
-                onRemoveRecent = if (suggestion.isRecent) onRemoveRecent else null
+                onRemoveRecent = if (suggestion.isRecent) onRemoveRecent else null,
+                // While typing, the suggestions change with every letter; only the resting list glides.
+                modifier = if (trimmedQuery.isEmpty()) glidingRow() else Modifier
             )
         }
 
@@ -921,7 +924,8 @@ internal fun BooksSearchResultsPane(
                                         suggestion = suggestion,
                                         onRunQuery = { q -> onSelectTopic(q, filter) },
                                         onPrefillQuery = { q -> onQueryChange(q) },
-                                        onRemoveRecent = if (suggestion.isRecent) onRemoveRecentBookSearch else null
+                                        onRemoveRecent = if (suggestion.isRecent) onRemoveRecentBookSearch else null,
+                                        modifier = glidingRow()
                                     )
                                 }
                             }

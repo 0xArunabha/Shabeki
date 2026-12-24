@@ -77,6 +77,9 @@ import com.shabeki.player.ui.components.PaperSheet
 import com.shabeki.player.ui.components.PrintedButton
 import com.shabeki.player.ui.components.ShabekiBusy
 import com.shabeki.player.ui.components.ShabekiSwitch
+import com.shabeki.player.ui.components.SharedAxisSwap
+import com.shabeki.player.ui.components.glidingRow
+import com.shabeki.player.ui.components.rememberForward
 
 private val LABEL = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 14.sp)
 private val SMALL = TextStyle(fontFamily = IbmPlexSansFamily, fontSize = 12.sp)
@@ -360,7 +363,20 @@ internal fun ReaderContentsSheet(
                 Choice("Notes", tab == 3, palette) { tab = 3 }
                 Choice("Search", tab == 2, palette) { tab = 2 }
             }
-            if (tab == 2) {
+            // In the order the tabs stand in the row, so the content comes from its tab's side.
+            val tabPlace = when (tab) {
+                0 -> 0
+                1 -> 1
+                3 -> 2
+                else -> 3
+            }
+            SharedAxisSwap(
+                targetState = tab,
+                forward = rememberForward(tabPlace),
+                label = "readerSheetTab"
+            ) { shownTab ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (shownTab == 2) {
                 LedgerTextField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -377,7 +393,7 @@ internal fun ReaderContentsSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (tab == 3 && highlights.isNotEmpty()) {
+            if (shownTab == 3 && highlights.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -405,11 +421,9 @@ internal fun ReaderContentsSheet(
             HorizontalDivider(thickness = 1.dp, color = palette.rule)
 
             // The chapter list opens at the chapter being read.
-            val listState = key(tab) {
-                rememberLazyListState(if (tab == 0) (currentChapter - 2).coerceAtLeast(0) else 0)
-            }
+            val listState = rememberLazyListState(if (shownTab == 0) (currentChapter - 2).coerceAtLeast(0) else 0)
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
-                when (tab) {
+                when (shownTab) {
                     0 -> items(chapters) { chapter ->
                         val isCurrent = chapter.index == currentChapter
                         ListRow(
@@ -421,10 +435,17 @@ internal fun ReaderContentsSheet(
                     }
                     1 -> {
                         if (bookmarks.isEmpty()) {
-                            item { Hint("Tap the bookmark icon while reading to save your place.", palette) }
+                            item(key = "no_bookmarks") {
+                                Box(glidingRow()) {
+                                    Hint("Tap the bookmark icon while reading to save your place.", palette)
+                                }
+                            }
                         }
-                        items(bookmarks) { bookmark ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        items(bookmarks, key = { "bm_${it.chapterIndex}_${it.scrollOffset}" }) { bookmark ->
+                            Row(
+                                modifier = glidingRow(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Box(Modifier.weight(1f)) {
                                     ListRow(
                                         overline = "Chapter ${bookmark.chapterIndex + 1}, ${bookmark.chapterTitle}",
@@ -447,12 +468,17 @@ internal fun ReaderContentsSheet(
                     }
                     3 -> {
                         if (highlights.isEmpty()) {
-                            item { Hint("Long-press any passage while reading to highlight text or add a note.", palette) }
+                            item(key = "no_highlights") {
+                                Box(glidingRow()) {
+                                    Hint("Long-press any passage while reading to highlight text or add a note.", palette)
+                                }
+                            }
                         }
                         items(highlights, key = { it.id }) { hl ->
                             val swatch = highlightSwatchColor(HighlightColor.fromId(hl.colorId))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = glidingRow()
+                                    .fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
@@ -544,6 +570,8 @@ internal fun ReaderContentsSheet(
                     }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
+            }
+            }
             }
         }
     }

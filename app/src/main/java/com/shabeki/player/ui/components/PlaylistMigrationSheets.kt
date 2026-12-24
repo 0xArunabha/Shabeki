@@ -175,123 +175,131 @@ fun PlaylistImportSheet(
                         }
                     }
 
-                    when (selectedTab) {
-                        0 -> {
-                            LedgerTextField(
-                                value = linkInput,
-                                onValueChange = { linkInput = it },
-                                label = { Text("Playlist or album URL") },
-                                singleLine = true,
-                                trailingIcon = {
-                                    PrintedButton(onClick = {
-                                        val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
-                                        if (clip.isNotEmpty()) linkInput = clip
-                                    }) {
-                                        Icon(
-                                            imageVector = ShabekiIcons.ContentPaste,
-                                            contentDescription = "Paste",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Paste", style = typo.bodyMedium.copy(fontSize = 12.sp))
+                    SharedAxisSwap(
+                        targetState = selectedTab,
+                        forward = rememberForward(selectedTab),
+                        label = "importTab"
+                    ) { shownTab ->
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            when (shownTab) {
+                                0 -> {
+                                    LedgerTextField(
+                                        value = linkInput,
+                                        onValueChange = { linkInput = it },
+                                        label = { Text("Playlist or album URL") },
+                                        singleLine = true,
+                                        trailingIcon = {
+                                            PrintedButton(onClick = {
+                                                val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+                                                if (clip.isNotEmpty()) linkInput = clip
+                                            }) {
+                                                Icon(
+                                                    imageVector = ShabekiIcons.ContentPaste,
+                                                    contentDescription = "Paste",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Paste", style = typo.bodyMedium.copy(fontSize = 12.sp))
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text(
+                                        text = "Spotify, Apple Music, YouTube Music, Deezer, SoundCloud (public links)",
+                                        style = typo.body.copy(fontSize = 12.sp),
+                                        color = colors.onSurfaceVariant
+                                    )
+                                    ShabekiKey(
+                                        onClick = { onReadLink(linkInput) },
+                                        enabled = linkInput.isNotBlank(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp)
+                                    ) {
+                                        Text("Read link", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                text = "Spotify, Apple Music, YouTube Music, Deezer, SoundCloud (public links)",
-                                style = typo.body.copy(fontSize = 12.sp),
-                                color = colors.onSurfaceVariant
-                            )
-                            ShabekiKey(
-                                onClick = { onReadLink(linkInput) },
-                                enabled = linkInput.isNotBlank(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                            ) {
-                                Text("Read link", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                            }
-                        }
+                                }
 
-                        1 -> {
-                            ShabekiKey(
-                                onClick = onPickFile,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                            ) {
-                                Icon(ShabekiIcons.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Choose file", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                            }
-                            Text(
-                                text = "CSV (TuneMyMusic, Exportify, Shabeki), M3U, M3U8, PLS, Shabeki JSON",
-                                style = typo.body.copy(fontSize = 12.sp),
-                                color = colors.onSurfaceVariant
-                            )
+                                1 -> {
+                                    ShabekiKey(
+                                        onClick = onPickFile,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(ShabekiIcons.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Choose file", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                    }
+                                    Text(
+                                        text = "CSV (TuneMyMusic, Exportify, Shabeki), M3U, M3U8, PLS, Shabeki JSON",
+                                        style = typo.body.copy(fontSize = 12.sp),
+                                        color = colors.onSurfaceVariant
+                                    )
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceContainerLow)
-                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Private playlists & Liked songs",
-                                    style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
-                                    color = colors.onSurface
-                                )
-                                Text(
-                                    text = "1. Open TuneMyMusic, choose your source, and export to CSV.\n2. Return here and tap Choose file.",
-                                    style = typo.body.copy(fontSize = 12.sp),
-                                    color = colors.onSurfaceVariant
-                                )
-                                ShabekiKey(
-                                    finish = KeyFinish.Cap,
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tunemymusic.com/transfer"))
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.surfaceContainerLow)
+                                            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Private playlists & Liked songs",
+                                            style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+                                            color = colors.onSurface
+                                        )
+                                        Text(
+                                            text = "1. Open TuneMyMusic, choose your source, and export to CSV.\n2. Return here and tap Choose file.",
+                                            style = typo.body.copy(fontSize = 12.sp),
+                                            color = colors.onSurfaceVariant
+                                        )
+                                        ShabekiKey(
+                                            finish = KeyFinish.Cap,
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tunemymusic.com/transfer"))
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                }
+                                            }
+                                        ) {
+                                            Text("Open TuneMyMusic", style = typo.bodyMedium.copy(fontSize = 12.sp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Icon(ShabekiIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                         }
                                     }
-                                ) {
-                                    Text("Open TuneMyMusic", style = typo.bodyMedium.copy(fontSize = 12.sp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Icon(ShabekiIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                 }
-                            }
-                        }
 
-                        else -> {
-                            LedgerTextField(
-                                value = textPlaylistTitle,
-                                onValueChange = { textPlaylistTitle = it },
-                                label = { Text("Playlist name") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            LedgerTextField(
-                                value = textListInput,
-                                onValueChange = { textListInput = it },
-                                label = { Text("One song per line (Artist - Title)") },
-                                minLines = 5,
-                                maxLines = 8,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            ShabekiKey(
-                                onClick = { onReadPlainText(textListInput, textPlaylistTitle) },
-                                enabled = textListInput.isNotBlank(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                            ) {
-                                Text("Preview tracks", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                else -> {
+                                    LedgerTextField(
+                                        value = textPlaylistTitle,
+                                        onValueChange = { textPlaylistTitle = it },
+                                        label = { Text("Playlist name") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    LedgerTextField(
+                                        value = textListInput,
+                                        onValueChange = { textListInput = it },
+                                        label = { Text("One song per line (Artist - Title)") },
+                                        minLines = 5,
+                                        maxLines = 8,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    ShabekiKey(
+                                        onClick = { onReadPlainText(textListInput, textPlaylistTitle) },
+                                        enabled = textListInput.isNotBlank(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp)
+                                    ) {
+                                        Text("Preview tracks", style = typo.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                    }
+                                }
                             }
                         }
                     }

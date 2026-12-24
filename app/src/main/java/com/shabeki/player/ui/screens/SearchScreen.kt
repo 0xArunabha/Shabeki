@@ -70,6 +70,7 @@ import com.shabeki.player.ui.components.SearchMotionShell
 import com.shabeki.player.ui.components.SearchTypingSuggestionRow
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.formatTimecode
+import com.shabeki.player.ui.components.glidingRow
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.components.rememberSearchScrollDismissConnection
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -726,7 +727,9 @@ internal fun MusicTypingSuggestionsPane(
                 suggestion = suggestion,
                 onRunQuery = onRunQuery,
                 onPrefillQuery = onPrefillQuery,
-                onRemoveRecent = if (suggestion.isRecent) onRemoveRecent else null
+                onRemoveRecent = if (suggestion.isRecent) onRemoveRecent else null,
+                // While typing, the suggestions change with every letter; only the resting list glides.
+                modifier = if (trimmedQuery.isEmpty()) glidingRow() else Modifier
             )
         }
 
@@ -978,7 +981,8 @@ internal fun MusicSearchResultsPane(
                             suggestion = suggestion,
                             onRunQuery = onSelectQuickQuery,
                             onPrefillQuery = onQueryChange,
-                            onRemoveRecent = if (suggestion.isRecent) onRemoveRecentMusicSearch else null
+                            onRemoveRecent = if (suggestion.isRecent) onRemoveRecentMusicSearch else null,
+                            modifier = glidingRow()
                         )
                     }
                 } else {

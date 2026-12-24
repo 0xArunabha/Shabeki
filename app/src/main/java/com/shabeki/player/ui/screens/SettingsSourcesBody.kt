@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,8 @@ import com.shabeki.player.data.model.OpdsFeedConfig
 import com.shabeki.player.data.model.ScrobbleConfig
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 
@@ -77,6 +80,8 @@ internal fun SettingsSourcesBody(
     var lfmSecret by remember(scrobbleConfig.lastFmSecret) { mutableStateOf(scrobbleConfig.lastFmSecret) }
     var lfmSk by remember(scrobbleConfig.lastFmSessionKey) { mutableStateOf(scrobbleConfig.lastFmSessionKey) }
 
+    val entrance = rememberPageEntrance()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
@@ -86,7 +91,9 @@ internal fun SettingsSourcesBody(
         item {
             Column(
                 modifier = Modifier
+                    .pageEntrance(entrance, 0)
                     .fillMaxWidth()
+                    .animateContentSize()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
                     .padding(14.dp),
@@ -198,6 +205,7 @@ internal fun SettingsSourcesBody(
         item {
             Column(
                 modifier = Modifier
+                    .pageEntrance(entrance, 1)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)
@@ -308,6 +316,7 @@ internal fun SettingsSourcesBody(
         item {
             Column(
                 modifier = Modifier
+                    .pageEntrance(entrance, 2)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceContainerLow)

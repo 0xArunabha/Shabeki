@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +47,9 @@ import java.util.Locale
 import com.shabeki.player.ui.components.LedgerTextField
 import com.shabeki.player.ui.components.PaperDialog
 import com.shabeki.player.ui.components.PrintedButton
+import com.shabeki.player.ui.components.glidingRow
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 
 @Composable
 fun LogbookScreen(
@@ -71,6 +74,7 @@ fun LogbookScreen(
         logs.groupingBy { it.album }.eachCount().maxByOrNull { it.value }?.key ?: "-"
     }
     val dateFmt = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
+    val entrance = rememberPageEntrance()
 
     LazyColumn(
         modifier = modifier
@@ -96,7 +100,10 @@ fun LogbookScreen(
 
         // Studio Session Telemetry Strip
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.pageEntrance(entrance, 0),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -113,6 +120,7 @@ fun LogbookScreen(
             item {
                 Column(
                     modifier = Modifier
+                        .pageEntrance(entrance, 1)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surfaceContainerLow)
@@ -140,9 +148,10 @@ fun LogbookScreen(
                 }
             }
         } else {
-            items(logs, key = { it.id }) { entry ->
+            itemsIndexed(logs, key = { _, entry -> entry.id }) { index, entry ->
                 Column(
-                    modifier = Modifier
+                    modifier = glidingRow()
+                        .pageEntrance(entrance, 1 + index)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { editingEntry = entry }

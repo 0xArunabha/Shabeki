@@ -41,7 +41,11 @@ import com.shabeki.player.ui.components.PrintedButton
 import com.shabeki.player.ui.components.ShabekiBusy
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
+import com.shabeki.player.ui.components.glidingRow
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.components.roomSurface
+import com.shabeki.player.ui.components.stableRowKeys
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.NewsreaderFamily
@@ -66,6 +70,8 @@ fun AuthorProfileScreen(
     val countLine = remember(state.localBooks, state.ebooks, state.audiobooks) {
         buildAuthorCountLine(state.localBooks, state.ebooks, state.audiobooks)
     }
+    val entrance = rememberPageEntrance()
+    val ebookRowKeys = remember(state.ebooks) { stableRowKeys("author_eb_", state.ebooks.map { it.id }) }
 
     Column(
         modifier = modifier
@@ -126,6 +132,7 @@ fun AuthorProfileScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .pageEntrance(entrance, 0)
                 .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -163,27 +170,34 @@ fun AuthorProfileScreen(
                 item(key = "author_hdr_library") {
                     AuthorSectionHeader(
                         title = "In your library",
-                        count = state.localBooks.size
+                        count = state.localBooks.size,
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 1)
                     )
                 }
                 item(key = "author_shelf_library") {
-                    DeskLabeledCoverShelf(
-                        books = state.localBooks,
-                        keyPrefix = "author_lib",
-                        onOpenBook = onOpenBook
-                    )
-                    Spacer(Modifier.height(22.dp))
+                    // The shelf deals its own covers in; the item only glides when the page above changes.
+                    Column(modifier = glidingRow()) {
+                        DeskLabeledCoverShelf(
+                            books = state.localBooks,
+                            keyPrefix = "author_lib",
+                            onOpenBook = onOpenBook
+                        )
+                        Spacer(Modifier.height(22.dp))
+                    }
                 }
             }
 
             if (state.errorMessage != null && !hasOnlineBooks) {
                 item(key = "author_error_banner") {
-                    AuthorErrorBanner(
-                        message = state.errorMessage,
-                        onRetry = onRetry,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                    Spacer(Modifier.height(20.dp))
+                    Column(modifier = glidingRow()) {
+                        AuthorErrorBanner(
+                            message = state.errorMessage,
+                            onRetry = onRetry,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
                 }
             }
 
@@ -191,22 +205,29 @@ fun AuthorProfileScreen(
                 item(key = "author_hdr_ebooks") {
                     AuthorSectionHeader(
                         title = "E-books",
-                        count = state.ebooks.size
+                        count = state.ebooks.size,
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 2)
                     )
                 }
                 itemsIndexed(
                     items = state.ebooks,
-                    key = { idx, book -> "author_eb_${idx}_${book.id}" },
+                    key = { idx, _ -> ebookRowKeys[idx] },
                     contentType = { _, _ -> "author_ebook_row" }
                 ) { idx, book ->
-                    AuthorEbookRow(
-                        book = book,
-                        showDivider = idx < state.ebooks.lastIndex,
-                        onClick = { onOpenBook(book) }
-                    )
+                    Box(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 3 + idx)
+                    ) {
+                        AuthorEbookRow(
+                            book = book,
+                            showDivider = idx < state.ebooks.lastIndex,
+                            onClick = { onOpenBook(book) }
+                        )
+                    }
                 }
                 item(key = "author_gap_after_ebooks") {
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(glidingRow().height(22.dp))
                 }
             }
 
@@ -214,23 +235,28 @@ fun AuthorProfileScreen(
                 item(key = "author_hdr_audiobooks") {
                     AuthorSectionHeader(
                         title = "Audiobooks",
-                        count = state.audiobooks.size
+                        count = state.audiobooks.size,
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 4)
                     )
                 }
                 item(key = "author_shelf_audiobooks") {
-                    DeskAudiobookPlatesShelf(
-                        books = state.audiobooks,
-                        keyPrefix = "author_ab",
-                        onOpenBook = onOpenBook
-                    )
-                    Spacer(Modifier.height(16.dp))
+                    Column(modifier = glidingRow()) {
+                        DeskAudiobookPlatesShelf(
+                            books = state.audiobooks,
+                            keyPrefix = "author_ab",
+                            onOpenBook = onOpenBook
+                        )
+                        Spacer(Modifier.height(16.dp))
+                    }
                 }
             }
 
             if (state.isLoading && !hasAnyBooks) {
                 item(key = "author_loading_empty") {
                     Row(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 1)
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 32.dp),
                         horizontalArrangement = Arrangement.Center,
@@ -255,7 +281,7 @@ fun AuthorProfileScreen(
                 item(key = "author_empty") {
                     AuthorEmptyState(
                         onRetry = onRetry,
-                        modifier = Modifier
+                        modifier = glidingRow()
                             .fillMaxWidth()
                             .padding(horizontal = 28.dp, vertical = 48.dp)
                     )
@@ -268,13 +294,14 @@ fun AuthorProfileScreen(
 @Composable
 private fun AuthorSectionHeader(
     title: String,
-    count: Int
+    count: Int,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

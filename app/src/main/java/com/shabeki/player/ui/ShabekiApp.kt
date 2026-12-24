@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -553,6 +556,8 @@ fun ShabekiApp(
             uiState.isPlatterExpanded ||
             hasOverlayAboveNowPlaying
 
+        var readerBarHeightPx by remember { mutableIntStateOf(0) }
+
         BackHandler(
             enabled = uiState.isSettingsOpen &&
                 !hasOverlayAboveSettings
@@ -984,6 +989,7 @@ fun ShabekiApp(
                             )
 
                     ShellScreen.LIBRARY -> CrateScreen(
+                            allowBackHandling = !hasFullScreenOverlay,
                             crates = uiState.crates,
                             allTracks = uiState.allTracks,
                             localTrackCount = uiState.localTrackCount,
@@ -1378,7 +1384,8 @@ fun ShabekiApp(
                         onToggleAmbientMusic = viewModel::togglePlayPause,
                         onSkipNextAmbientMusic = viewModel::skipNext,
                         onOpenMusicPlatter = viewModel::openPlatter,
-                        onCloseReader = viewModel::closeEbookReader
+                        onCloseReader = viewModel::closeEbookReader,
+                        onBottomBarHeightChanged = { readerBarHeightPx = it }
                     )
                 }
                 }
@@ -2151,6 +2158,15 @@ fun ShabekiApp(
             )
 
             val banner = uiState.statusBanner
+            // Over the reader the message stands on top of its bottom bar, never over its buttons.
+            val density = LocalDensity.current
+            val readerBarAboveNavigation = if (uiState.activeReadingBook != null && !hasOverlayAboveBookLayers) {
+                with(density) {
+                    (readerBarHeightPx - WindowInsets.navigationBars.getBottom(this)).coerceAtLeast(0).toDp()
+                }
+            } else {
+                0.dp
+            }
             androidx.compose.animation.AnimatedVisibility(
                 visible = !banner.isNullOrBlank() &&
                     (!uiState.isPlatterExpanded || uiState.albumDetailState != null || uiState.artistProfileState != null),
@@ -2158,7 +2174,13 @@ fun ShabekiApp(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(bottom = if (hasFullScreenOverlay) 12.dp else 76.dp),
+                    .padding(
+                        bottom = when {
+                            readerBarAboveNavigation > 0.dp -> readerBarAboveNavigation
+                            hasFullScreenOverlay -> 12.dp
+                            else -> 76.dp
+                        }
+                    ),
                 enter = slideInVertically(
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
                 ) { it / 2 } + fadeIn(tween(180)),

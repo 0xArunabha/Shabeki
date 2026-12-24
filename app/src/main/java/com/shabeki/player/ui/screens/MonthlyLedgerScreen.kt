@@ -39,6 +39,10 @@ import com.shabeki.player.data.source.MonthlyLedgerEngine
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.ListenerPassCard
+import com.shabeki.player.ui.components.SharedAxisSwap
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberForward
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.forScript
@@ -72,6 +76,9 @@ fun MonthlyLedgerScreen(
             dailyReadingStats = dailyReadingStats
         )
     }
+    val entrance = rememberPageEntrance()
+    // An earlier month comes in from the left, a later one from the right.
+    val forward = rememberForward(yearMonth)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -80,7 +87,9 @@ fun MonthlyLedgerScreen(
     ) {
         item(key = "ledger_hdr") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .pageEntrance(entrance, 0)
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -102,9 +111,11 @@ fun MonthlyLedgerScreen(
                             tint = colors.onSurface
                         )
                     }
-                    Column {
-                        Text(summary.monthTitle, style = typo.crateDisplay.copy(fontSize = 24.sp), color = colors.onSurface)
-                        Text(summary.yearMonth, style = typo.monoMicro, color = colors.onSurfaceVariant)
+                    MonthSwap(summary, forward) { shown ->
+                        Column {
+                            Text(shown.monthTitle, style = typo.crateDisplay.copy(fontSize = 24.sp), color = colors.onSurface)
+                            Text(shown.yearMonth, style = typo.monoMicro, color = colors.onSurfaceVariant)
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -146,141 +157,149 @@ fun MonthlyLedgerScreen(
                     val hrs = String.format(Locale.US, "%.1f", totalMin / 60f)
                     "$hrs hrs, ${logs.size} plays, ${savedBooks.size} books"
                 }
-                ListenerPassCard(
-                    profile = listenerProfile,
-                    activeGearName = activeGearName,
-                    outputDeviceType = outputDeviceType,
-                    listeningSummary = profileSummary,
-                    onEditPass = onEditProfile,
-                    onToggleGuestMode = onToggleGuestMode
-                )
+                Box(modifier = Modifier.pageEntrance(entrance, 1)) {
+                    ListenerPassCard(
+                        profile = listenerProfile,
+                        activeGearName = activeGearName,
+                        outputDeviceType = outputDeviceType,
+                        listeningSummary = profileSummary,
+                        onEditPass = onEditProfile,
+                        onToggleGuestMode = onToggleGuestMode
+                    )
+                }
             }
         }
 
         item(key = "ledger_metrics") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    LedgerMetricTile(
-                        label = "Listening",
-                        value = formatMinutesCompact(summary.listeningMinutes),
-                        sub = "${summary.listeningSessions} sessions",
-                        modifier = Modifier.weight(1f)
-                    )
-                    LedgerMetricTile(
-                        label = "Reading",
-                        value = formatMinutesCompact(summary.readingMinutes),
-                        sub = "${summary.readingDaysInMonth} active days",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    LedgerMetricTile(
-                        label = "Books finished",
-                        value = "${summary.booksFinishedCount}",
-                        sub = summary.finishedBookTitles.firstOrNull() ?: "None finished yet",
-                        modifier = Modifier.weight(1f)
-                    )
-                    LedgerMetricTile(
-                        label = "Reading streak",
-                        value = "${summary.currentStreakDays}d",
-                        sub = "Best streak: ${summary.bestStreakDays}d",
-                        modifier = Modifier.weight(1f)
-                    )
+            MonthSwap(summary, forward, Modifier.pageEntrance(entrance, 2)) { shown ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LedgerMetricTile(
+                            label = "Listening",
+                            value = formatMinutesCompact(shown.listeningMinutes),
+                            sub = "${shown.listeningSessions} sessions",
+                            modifier = Modifier.weight(1f)
+                        )
+                        LedgerMetricTile(
+                            label = "Reading",
+                            value = formatMinutesCompact(shown.readingMinutes),
+                            sub = "${shown.readingDaysInMonth} active days",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LedgerMetricTile(
+                            label = "Books finished",
+                            value = "${shown.booksFinishedCount}",
+                            sub = shown.finishedBookTitles.firstOrNull() ?: "None finished yet",
+                            modifier = Modifier.weight(1f)
+                        )
+                        LedgerMetricTile(
+                            label = "Reading streak",
+                            value = "${shown.currentStreakDays}d",
+                            sub = "Best streak: ${shown.bestStreakDays}d",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
 
         item(key = "ledger_artists") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(ShabekiIcons.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                    Text("Top artists", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
-                }
-                if (summary.topArtists.isEmpty()) {
-                    Text(
-                        text = "Nothing played in ${summary.monthTitle}.",
-                        style = typo.body,
-                        color = colors.onSurfaceVariant
-                    )
-                } else {
-                    summary.topArtists.forEachIndexed { idx, stat ->
-                        if (idx > 0) ShabekiLedgerDivider()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stylizeScriptText("${idx + 1}. ${stat.artist}"),
-                                style = typo.ledgerTitle.forScript(stat.artist),
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            val mins = (stat.totalMs / 60_000f).toInt().coerceAtLeast(1)
-                            Text(
-                                text = "${mins} min, ${stat.sessionCount} plays",
-                                style = typo.monoMicro,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
+            MonthSwap(summary, forward, Modifier.pageEntrance(entrance, 3)) { shown ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(ShabekiIcons.MusicNote, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                        Text("Top artists", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
                     }
-                    ShabekiLedgerDivider()
-                    Text(
-                        text = "Top album: ${summary.topAlbum}",
-                        style = typo.body.copy(fontSize = 12.sp),
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (shown.topArtists.isEmpty()) {
+                        Text(
+                            text = "Nothing played in ${shown.monthTitle}.",
+                            style = typo.body,
+                            color = colors.onSurfaceVariant
+                        )
+                    } else {
+                        shown.topArtists.forEachIndexed { idx, stat ->
+                            if (idx > 0) ShabekiLedgerDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stylizeScriptText("${idx + 1}. ${stat.artist}"),
+                                    style = typo.ledgerTitle.forScript(stat.artist),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                val mins = (stat.totalMs / 60_000f).toInt().coerceAtLeast(1)
+                                Text(
+                                    text = "${mins} min, ${stat.sessionCount} plays",
+                                    style = typo.monoMicro,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                        ShabekiLedgerDivider()
+                        Text(
+                            text = "Top album: ${shown.topAlbum}",
+                            style = typo.body.copy(fontSize = 12.sp),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
 
         item(key = "ledger_books") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(ShabekiIcons.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                    Text("Finished in ${summary.monthTitle}", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
-                }
-                if (summary.finishedBookTitles.isEmpty()) {
-                    Text(
-                        text = "Books and audiobooks you finish show up here.",
-                        style = typo.body,
-                        color = colors.onSurfaceVariant
-                    )
-                } else {
-                    summary.finishedBookTitles.forEachIndexed { idx, title ->
-                        if (idx > 0) ShabekiLedgerDivider()
+            MonthSwap(summary, forward, Modifier.pageEntrance(entrance, 4)) { shown ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(ShabekiIcons.AutoStories, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                        Text("Finished in ${shown.monthTitle}", style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = colors.primary)
+                    }
+                    if (shown.finishedBookTitles.isEmpty()) {
                         Text(
-                            text = stylizeScriptText(title),
-                            style = typo.ledgerTitle.forScript(title),
-                            color = colors.onSurface
+                            text = "Books and audiobooks you finish show up here.",
+                            style = typo.body,
+                            color = colors.onSurfaceVariant
                         )
+                    } else {
+                        shown.finishedBookTitles.forEachIndexed { idx, title ->
+                            if (idx > 0) ShabekiLedgerDivider()
+                            Text(
+                                text = stylizeScriptText(title),
+                                style = typo.ledgerTitle.forScript(title),
+                                color = colors.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -288,6 +307,24 @@ fun MonthlyLedgerScreen(
 
         item { Spacer(Modifier.height(24.dp)) }
     }
+}
+
+/** One part of the page that belongs to the month, sliding to the next month's when it changes. */
+@Composable
+private fun MonthSwap(
+    summary: MonthlyLedgerSummary,
+    forward: () -> Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable (MonthlyLedgerSummary) -> Unit
+) {
+    SharedAxisSwap(
+        targetState = summary,
+        forward = forward,
+        label = "ledgerMonth",
+        modifier = modifier,
+        contentKey = { it.yearMonth },
+        content = content
+    )
 }
 
 @Composable

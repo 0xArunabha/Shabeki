@@ -49,6 +49,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -194,7 +196,9 @@ fun BookReaderScreen(
     onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
     onRecordReadingPace: (Int) -> Unit = {},
     onResetReadingPace: () -> Unit = {},
-    onCopyMessage: (String) -> Unit = {}
+    onCopyMessage: (String) -> Unit = {},
+    /** The height in px the bottom bar takes from the bottom edge of the screen, 0 while it is hidden. */
+    onBottomBarHeightChanged: (Int) -> Unit = {}
 ) {
     val typo = LocalShabekiTypography.current
     val target = paletteFor(readerTheme)
@@ -220,6 +224,14 @@ fun BookReaderScreen(
 
     val context = LocalContext.current
     var hudVisible by remember { mutableStateOf(true) }
+    var bottomBarHeight by remember { mutableIntStateOf(0) }
+    val reportBottomBarHeight by rememberUpdatedState(onBottomBarHeightChanged)
+    LaunchedEffect(hudVisible, bottomBarHeight) {
+        reportBottomBarHeight(if (hudVisible) bottomBarHeight else 0)
+    }
+    DisposableEffect(Unit) {
+        onDispose { reportBottomBarHeight(0) }
+    }
     var showSettings by remember { mutableStateOf(false) }
     var contentsTab by remember { mutableStateOf<Int?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -595,6 +607,7 @@ fun BookReaderScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { bottomBarHeight = it.height }
                     .background(barBg)
                     .pointerInput(Unit) { detectTapGestures { } }
                     .navigationBarsPadding()

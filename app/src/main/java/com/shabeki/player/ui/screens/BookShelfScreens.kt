@@ -48,6 +48,9 @@ import com.shabeki.player.ui.components.PaperDialog
 import com.shabeki.player.ui.components.PrintedButton
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
+import com.shabeki.player.ui.components.glidingRow
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.shabekiTactilePress
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -123,6 +126,8 @@ fun BookShelfDetailPage(
             }
         )
     }
+
+    val entrance = rememberPageEntrance()
 
     Column(
         modifier = modifier
@@ -212,6 +217,7 @@ fun BookShelfDetailPage(
                 ) {
                     Box(
                         modifier = Modifier
+                            .pageEntrance(entrance, 0)
                             .width(114.dp)
                             .height(152.dp)
                             .shadow(6.dp, RoundedCornerShape(8.dp))
@@ -226,7 +232,9 @@ fun BookShelfDetailPage(
                     }
 
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .pageEntrance(entrance, 1),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -261,7 +269,8 @@ fun BookShelfDetailPage(
             if (shelf.books.isEmpty()) {
                 item(key = "shelf_empty") {
                     Column(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 2)
                             .fillMaxWidth()
                             .padding(vertical = 36.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -290,7 +299,11 @@ fun BookShelfDetailPage(
                     items = shelf.books,
                     key = { _, book -> book.id }
                 ) { index, book ->
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 2 + index),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         BookShelfEntryRow(
                             position = index + 1,
                             book = book,

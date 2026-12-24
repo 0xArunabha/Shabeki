@@ -46,6 +46,9 @@ import com.shabeki.player.data.model.BookProgress
 import com.shabeki.player.data.model.ShabekiPlaylist
 import com.shabeki.player.data.source.BookMergeEngine
 import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.glidingRow
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -97,6 +100,7 @@ fun BookDetailPage(
     val detailTimeLeft = remember(book, progress, measuredWpm) {
         estimateBookTimeLeftLabel(book, progress, measuredWpm)
     }
+    val entrance = rememberPageEntrance()
 
     Column(
         modifier = modifier
@@ -229,6 +233,7 @@ fun BookDetailPage(
                 ) {
                     Box(
                         modifier = Modifier
+                            .pageEntrance(entrance, 0)
                             .width(114.dp)
                             .height(166.dp)
                             .shadow(6.dp, RoundedCornerShape(8.dp))
@@ -240,7 +245,9 @@ fun BookDetailPage(
                     }
 
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .pageEntrance(entrance, 1),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -350,7 +357,11 @@ fun BookDetailPage(
             // Merged Editions & Source Choice
             if (book.editions.size > 1) {
                 item(key = "editions") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 2),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
                             text = "Editions (${book.editions.size})",
                             style = typo.uiMicro,
@@ -401,7 +412,11 @@ fun BookDetailPage(
             // Primary Actions (Read / Listen + Download + Add to Shelf)
             item(key = "actions") {
                 if (book.isPreviewOnly) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 3),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -559,7 +574,11 @@ fun BookDetailPage(
                 } else {
                     val hasProgress = progress != null &&
                         (progress.chapterIndex > 0 || progress.positionMs > 3000L || progress.progressFraction > 0.02f)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 3),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -722,7 +741,8 @@ fun BookDetailPage(
             if (book.mediaType == BookMediaType.EBOOK) {
                 item(key = "pairing") {
                     Row(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 4)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surfaceContainerLow)
@@ -764,7 +784,8 @@ fun BookDetailPage(
             if (book.description.isNotBlank()) {
                 item(key = "synopsis") {
                     Column(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 5)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surfaceContainerLow)
@@ -783,27 +804,37 @@ fun BookDetailPage(
 
             if (book.mediaType == BookMediaType.AUDIOBOOK && book.chapters.isNotEmpty()) {
                 item(key = "chapters_hdr") {
-                    ShabekiLedgerDivider()
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Chapters (${book.chapters.size})",
-                        style = typo.uiMicro,
-                        color = colors.primary
-                    )
+                    Column(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 6)
+                    ) {
+                        ShabekiLedgerDivider()
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Chapters (${book.chapters.size})",
+                            style = typo.uiMicro,
+                            color = colors.primary
+                        )
+                    }
                 }
                 items(book.chapters, key = { "page_ch_${it.index}" }) { chapter ->
                     val isCurrent = progress?.chapterIndex == chapter.index
-                    AudiobookChapterRow(
-                        chapter = chapter,
-                        isCurrent = isCurrent,
-                        onClick = {
-                            onListenAudiobook(
-                                book,
-                                chapter.index,
-                                if (isCurrent) progress?.positionMs ?: 0L else 0L
-                            )
-                        }
-                    )
+                    Box(
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 7)
+                    ) {
+                        AudiobookChapterRow(
+                            chapter = chapter,
+                            isCurrent = isCurrent,
+                            onClick = {
+                                onListenAudiobook(
+                                    book,
+                                    chapter.index,
+                                    if (isCurrent) progress?.positionMs ?: 0L else 0L
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }

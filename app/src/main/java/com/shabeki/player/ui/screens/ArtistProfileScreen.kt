@@ -55,6 +55,7 @@ import com.shabeki.player.data.model.RelatedArtistSummary
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
+import com.shabeki.player.ui.components.ENTRANCE_LAST_ORDER
 import com.shabeki.player.ui.components.KeyDefaults
 import com.shabeki.player.ui.components.KeyFinish
 import com.shabeki.player.ui.components.ShabekiBusy
@@ -66,9 +67,13 @@ import com.shabeki.player.ui.components.ShabekiTrackOverflowMenu
 import com.shabeki.player.ui.components.ShelfLedge
 import com.shabeki.player.ui.components.TrackCoverImage
 import com.shabeki.player.ui.components.formatTimecode
+import com.shabeki.player.ui.components.glidingRow
 import com.shabeki.player.ui.components.ledgerRow
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.shabekiTactilePress
+import com.shabeki.player.ui.components.stableRowKeys
 import com.shabeki.player.ui.theme.LocalShabekiColors
 import com.shabeki.player.ui.theme.LocalShabekiTypography
 import com.shabeki.player.ui.theme.NewsreaderFamily
@@ -225,6 +230,14 @@ fun ArtistProfileScreen(
             state.topSongs.take(COLLAPSED_TOP_SONGS_LIMIT)
         }
     }
+    val entrance = rememberPageEntrance()
+    val topSongRowKeys = remember(visibleTopSongs) { stableRowKeys("art_top_", visibleTopSongs.map { it.id }) }
+    val recentRowKeys = remember(distinctRecentReleases) {
+        stableRowKeys("art_rec_", distinctRecentReleases.map { it.id })
+    }
+    val libraryRowKeys = remember(distinctLibraryTracks) {
+        stableRowKeys("art_lib_", distinctLibraryTracks.map { it.id })
+    }
 
     val hasOverflowActions = onToggleFavorite != null ||
         onAddTrackToPlaylist != null ||
@@ -324,6 +337,7 @@ fun ArtistProfileScreen(
                     // Milled editorial portrait sleeve (no circular crop per Shabeki craft rules)
                     Box(
                         modifier = Modifier
+                            .pageEntrance(entrance, 0)
                             .size(156.dp)
                             .shadow(10.dp, PortraitFrameShape)
                             .clip(PortraitFrameShape)
@@ -367,7 +381,8 @@ fun ArtistProfileScreen(
                             color = colors.outline,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.pageEntrance(entrance, 1)
                         )
                         Spacer(Modifier.height(4.dp))
                     }
@@ -381,7 +396,8 @@ fun ArtistProfileScreen(
                         color = colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.pageEntrance(entrance, 1)
                     )
 
                     val heroSubLine = remember(state.subscriberText, statLine) {
@@ -398,7 +414,8 @@ fun ArtistProfileScreen(
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.pageEntrance(entrance, 2)
                         )
                     }
 
@@ -412,7 +429,9 @@ fun ArtistProfileScreen(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .pageEntrance(entrance, 3)
+                            .fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -474,7 +493,8 @@ fun ArtistProfileScreen(
             if (state.isLoading && !hasAnyContent) {
                 item(key = "artist_loading") {
                     Column(
-                        modifier = Modifier
+                        modifier = glidingRow()
+                            .pageEntrance(entrance, 4)
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp, vertical = 36.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -496,7 +516,7 @@ fun ArtistProfileScreen(
                     CatalogErrorPanel(
                         message = state.errorMessage,
                         onRetry = onRetry,
-                        modifier = Modifier.padding(horizontal = 18.dp)
+                        modifier = glidingRow().padding(horizontal = 18.dp)
                     )
                 }
             } else if (!hasAnyContent) {
@@ -504,14 +524,15 @@ fun ArtistProfileScreen(
                     CatalogErrorPanel(
                         message = "No songs found for this artist yet.",
                         onRetry = onRetry,
-                        modifier = Modifier.padding(horizontal = 18.dp)
+                        modifier = glidingRow().padding(horizontal = 18.dp)
                     )
                 }
             } else {
                 if (state.isLoading) {
                     item(key = "artist_updating") {
                         Row(
-                            modifier = Modifier
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, 4)
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -536,7 +557,7 @@ fun ArtistProfileScreen(
                         CatalogInlineRetryBanner(
                             message = state.errorMessage,
                             onRetry = onRetry,
-                            modifier = Modifier.padding(horizontal = 18.dp)
+                            modifier = glidingRow().padding(horizontal = 18.dp)
                         )
                     }
                 }
@@ -546,12 +567,14 @@ fun ArtistProfileScreen(
                         ArtistSectionHeader(
                             title = "Top songs",
                             count = state.topSongs.size,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, 4)
+                                .padding(top = 2.dp, bottom = 6.dp)
                         )
                     }
                     itemsIndexed(
                         items = visibleTopSongs,
-                        key = { index, track -> "art_top_${index}_${track.id}" }
+                        key = { index, _ -> topSongRowKeys[index] }
                     ) { index, track ->
                         val isActive = activeTrackId != null && track.id == activeTrackId
                         val isTrackPlaying = isActive && isPlaying
@@ -560,7 +583,11 @@ fun ArtistProfileScreen(
                             track.yearLabel.trim()
                         ).filter { it.isNotEmpty() }.distinct().joinToString(", ")
 
-                        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        Box(
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, 5 + index)
+                                .padding(horizontal = 18.dp)
+                        ) {
                             CatalogNumberedSongRow(
                                 index = index,
                                 track = track,
@@ -610,7 +637,8 @@ fun ArtistProfileScreen(
                                 expanded = topSongsExpanded,
                                 totalCount = state.topSongs.size,
                                 onToggle = { topSongsExpanded = !topSongsExpanded },
-                                modifier = Modifier
+                                modifier = glidingRow()
+                                    .pageEntrance(entrance, ENTRANCE_LAST_ORDER)
                                     .fillMaxWidth()
                                     .padding(horizontal = 18.dp, vertical = 6.dp)
                             )
@@ -621,7 +649,8 @@ fun ArtistProfileScreen(
                 if (state.albums.isNotEmpty()) {
                     item(key = "artist_albums_section") {
                         Column(
-                            modifier = Modifier
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, ENTRANCE_LAST_ORDER)
                                 .fillMaxWidth()
                                 .padding(top = 22.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -655,7 +684,8 @@ fun ArtistProfileScreen(
                 if (state.singles.isNotEmpty()) {
                     item(key = "artist_singles_section") {
                         Column(
-                            modifier = Modifier
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, ENTRANCE_LAST_ORDER)
                                 .fillMaxWidth()
                                 .padding(top = 22.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -691,16 +721,16 @@ fun ArtistProfileScreen(
                         ArtistSectionHeader(
                             title = "Recent releases",
                             count = distinctRecentReleases.size,
-                            modifier = Modifier.padding(top = 24.dp, bottom = 6.dp)
+                            modifier = glidingRow().padding(top = 24.dp, bottom = 6.dp)
                         )
                     }
                     itemsIndexed(
                         items = distinctRecentReleases,
-                        key = { index, track -> "art_rec_${index}_${track.id}" }
+                        key = { index, _ -> recentRowKeys[index] }
                     ) { _, track ->
                         val isActive = activeTrackId != null && track.id == activeTrackId
                         val isTrackPlaying = isActive && isPlaying
-                        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        Box(modifier = glidingRow().padding(horizontal = 18.dp)) {
                             ArtistCompactSongRow(
                                 track = track,
                                 isActive = isActive,
@@ -732,16 +762,16 @@ fun ArtistProfileScreen(
                         ArtistSectionHeader(
                             title = "In your library",
                             count = distinctLibraryTracks.size,
-                            modifier = Modifier.padding(top = 24.dp, bottom = 6.dp)
+                            modifier = glidingRow().padding(top = 24.dp, bottom = 6.dp)
                         )
                     }
                     itemsIndexed(
                         items = distinctLibraryTracks,
-                        key = { index, track -> "art_lib_${index}_${track.id}" }
+                        key = { index, _ -> libraryRowKeys[index] }
                     ) { _, track ->
                         val isActive = activeTrackId != null && track.id == activeTrackId
                         val isTrackPlaying = isActive && isPlaying
-                        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                        Box(modifier = glidingRow().padding(horizontal = 18.dp)) {
                             ArtistCompactSongRow(
                                 track = track,
                                 isActive = isActive,
@@ -771,7 +801,8 @@ fun ArtistProfileScreen(
                 if (state.relatedArtists.isNotEmpty() && onOpenArtist != null) {
                     item(key = "artist_related_section") {
                         Column(
-                            modifier = Modifier
+                            modifier = glidingRow()
+                                .pageEntrance(entrance, ENTRANCE_LAST_ORDER)
                                 .fillMaxWidth()
                                 .padding(top = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -808,7 +839,7 @@ fun ArtistProfileScreen(
                         ArtistBioCard(
                             artistKey = state.key,
                             bio = bioText,
-                            modifier = Modifier
+                            modifier = glidingRow()
                                 .fillMaxWidth()
                                 .padding(start = 18.dp, end = 18.dp, top = 26.dp)
                         )

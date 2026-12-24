@@ -74,6 +74,7 @@ import com.shabeki.player.data.model.LibraryOrganization
 import com.shabeki.player.data.model.ShelfFilter
 import com.shabeki.player.ui.components.BrassRail
 import com.shabeki.player.ui.components.DividerTab
+import com.shabeki.player.ui.components.FadeSwap
 import com.shabeki.player.ui.components.KeyDefaults
 import com.shabeki.player.ui.components.KeyFinish
 import com.shabeki.player.ui.components.LedgerTextField
@@ -85,6 +86,7 @@ import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiKey
 import com.shabeki.player.ui.components.currentPartColors
 import com.shabeki.player.ui.components.dividerTabsRule
+import com.shabeki.player.ui.components.glidingRow
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.theme.IbmPlexSansFamily
 import com.shabeki.player.ui.theme.LocalShabekiColors
@@ -286,7 +288,8 @@ internal fun DostoyShelfScreen(
                 }
             }
 
-            if (filter == ShelfFilter.SHELVES) {
+            FadeSwap(targetState = filter == ShelfFilter.SHELVES, label = "shelfControls") { onShelvesTab ->
+            if (onShelvesTab) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -386,6 +389,7 @@ internal fun DostoyShelfScreen(
                 )
             }
             }
+            }
 
             // Keyed by tab, so a new tab lays the shelf out and deals it again.
             key(filter) {
@@ -405,6 +409,7 @@ internal fun DostoyShelfScreen(
                             item(key = "shelves_empty") {
                                 Column(
                                     modifier = Modifier
+                                        .dostoyRise(delayMs = 60, enabled = !dealt, durationMs = 520)
                                         .fillMaxWidth()
                                         .padding(start = 20.dp, end = 20.dp, top = 24.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -435,9 +440,16 @@ internal fun DostoyShelfScreen(
                             }
                         } else {
                             val pairs = shelves.chunked(2)
-                            itemsIndexed(pairs, key = { idx, pair -> "bshelf_pair_${idx}_${pair.first().id}" }) { _, pair ->
+                            itemsIndexed(pairs, key = { _, pair -> "bshelf_pair_${pair.first().id}" }) { pairIndex, pair ->
                                 Row(
-                                    modifier = Modifier
+                                    modifier = glidingRow()
+                                        .dostoyDealIn(
+                                            index = pairIndex,
+                                            enabled = !dealt && pairIndex < 5,
+                                            baseDelayMs = 60,
+                                            fromX = (-20).dp,
+                                            turn = 0f
+                                        )
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -456,19 +468,23 @@ internal fun DostoyShelfScreen(
                     } else {
                     if (filtered.isEmpty()) {
                         item(key = "shelf_empty") {
-                            EmptyShelf(onBrowseCatalog = onBrowseCatalog, onImportLocalBook = onImportLocalBook)
+                            Box(modifier = Modifier.dostoyRise(delayMs = 60, enabled = !dealt, durationMs = 520)) {
+                                EmptyShelf(onBrowseCatalog = onBrowseCatalog, onImportLocalBook = onImportLocalBook)
+                            }
                         }
                     }
                     if (rows.isNotEmpty()) {
                         item(key = "h_rows") { ShelfHeading("Reading now", topPadding = 10.dp) }
                         itemsIndexed(rows, key = { _, b -> "row_${b.id}" }) { index, book ->
-                            ReadingRow(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                index = index,
-                                animate = !dealt && index < 6,
-                                onClick = { onOpenBookDetail(book) }
-                            )
+                            Box(modifier = glidingRow()) {
+                                ReadingRow(
+                                    book = book,
+                                    progress = bookProgressMap[book.id],
+                                    index = index,
+                                    animate = !dealt && index < 6,
+                                    onClick = { onOpenBookDetail(book) }
+                                )
+                            }
                         }
                     }
                     if (allTabAudiobooks.isNotEmpty()) {
@@ -487,14 +503,16 @@ internal fun DostoyShelfScreen(
                     if (audiobookRows.isNotEmpty()) {
                         item(key = "h_audio_list") { ShelfHeading("Audiobooks", topPadding = 10.dp) }
                         itemsIndexed(audiobookRows, key = { _, b -> "ab_row_${b.id}" }) { index, book ->
-                            AudiobookShelfRow(
-                                book = book,
-                                progress = bookProgressMap[book.id],
-                                isOffline = book.id in offlineBookIds,
-                                index = index,
-                                animate = !dealt && index < 6,
-                                onClick = { onOpenBookDetail(book) }
-                            )
+                            Box(modifier = glidingRow()) {
+                                AudiobookShelfRow(
+                                    book = book,
+                                    progress = bookProgressMap[book.id],
+                                    isOffline = book.id in offlineBookIds,
+                                    index = index,
+                                    animate = !dealt && index < 6,
+                                    onClick = { onOpenBookDetail(book) }
+                                )
+                            }
                         }
                     }
                     if (gridBooks.isNotEmpty()) {
@@ -521,12 +539,14 @@ internal fun DostoyShelfScreen(
                     if (finishedRows.isNotEmpty()) {
                         item(key = "h_finished_list") { ShelfHeading("Finished", topPadding = 18.dp) }
                         itemsIndexed(finishedRows, key = { _, b -> "fin_row_${b.id}" }) { index, book ->
-                            FinishedBookIndexRow(
-                                book = book,
-                                index = index,
-                                animate = !dealt && index < 8,
-                                onClick = { onOpenBookDetail(book) }
-                            )
+                            Box(modifier = glidingRow()) {
+                                FinishedBookIndexRow(
+                                    book = book,
+                                    index = index,
+                                    animate = !dealt && index < 8,
+                                    onClick = { onOpenBookDetail(book) }
+                                )
+                            }
                         }
                     }
                     }

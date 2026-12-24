@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +64,8 @@ import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.ShabekiIcons
+import com.shabeki.player.ui.components.SharedAxisSwap
+import com.shabeki.player.ui.components.rememberForward
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.ShabekiHeaderIconButton
 import com.shabeki.player.ui.components.TopChromeCollapseState
@@ -98,6 +101,20 @@ internal data class FolderGroup(
     val tracks: List<Track>
 )
 
+
+/** What the Library's list area shows: a tab, and the artist, folder or playlist [opened] in it. */
+private data class LibraryPane(val mode: CrateViewMode, val opened: String?) {
+    /** Its place from left to right: the tabs as they stand, and something opened just past its tab. */
+    val place: Int
+        get() = when (mode) {
+            CrateViewMode.SONGS -> 0
+            CrateViewMode.ALBUMS -> 2
+            CrateViewMode.DECK -> 3
+            CrateViewMode.ARTISTS -> 4
+            CrateViewMode.PLAYLISTS -> 6
+            CrateViewMode.FOLDERS -> 8
+        } + if (opened != null) 1 else 0
+}
 
 @Composable
 fun CrateScreen(
@@ -165,7 +182,8 @@ fun CrateScreen(
     collapseState: TopChromeCollapseState = rememberTopChromeCollapseState(),
     isPlaying: Boolean = false,
     onOpenAlbumDetail: ((AlbumCrate) -> Unit)? = null,
-    onOpenArtistProfile: ((artistName: String, artistBrowseId: String?, seedTrack: Track?) -> Unit)? = null
+    onOpenArtistProfile: ((artistName: String, artistBrowseId: String?, seedTrack: Track?) -> Unit)? = null,
+    allowBackHandling: Boolean = true
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
@@ -1112,7 +1130,37 @@ fun CrateScreen(
         }
 
         // 5. Active Content Surface
-        when (crateViewMode) {
+        val pane = LibraryPane(
+            mode = crateViewMode,
+            opened = when (crateViewMode) {
+                CrateViewMode.ARTISTS -> selectedArtistDrill
+                CrateViewMode.FOLDERS -> selectedFolderDrill
+                CrateViewMode.PLAYLISTS -> activePlaylistDrill?.id
+                else -> null
+            }
+        )
+        // Back closes the opened artist, folder or playlist first. One that is no longer in the library
+        // shows its tab's full list, so there is nothing to close.
+        val showsOpened = when (pane.mode) {
+            CrateViewMode.ARTISTS -> artistGroups.any { it.name == pane.opened }
+            CrateViewMode.FOLDERS -> folderGroups.any { it.name == pane.opened }
+            else -> pane.opened != null
+        }
+        BackHandler(enabled = allowBackHandling && showsOpened) {
+            selectedArtistDrill = null
+            selectedFolderDrill = null
+            selectedPlaylistDrill = null
+        }
+        SharedAxisSwap(
+            targetState = pane,
+            forward = rememberForward(pane.place),
+            label = "libraryPane",
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) { shown ->
+        Column(modifier = Modifier.fillMaxSize()) {
+        when (shown.mode) {
             CrateViewMode.SONGS -> {
                 SongsLibraryList(
                     tracks = filteredTracks,
@@ -1199,7 +1247,7 @@ fun CrateScreen(
             }
 
             CrateViewMode.ARTISTS -> {
-                val activeArtist = artistGroups.firstOrNull { it.name == selectedArtistDrill }
+                val activeArtist = artistGroups.firstOrNull { it.name == shown.opened }
                 if (activeArtist != null) {
                     Column(modifier = Modifier.weight(1f)) {
                         if (onOpenArtistProfile != null) {
@@ -1270,7 +1318,7 @@ fun CrateScreen(
             }
 
             CrateViewMode.FOLDERS -> {
-                val activeFolder = folderGroups.firstOrNull { it.name == selectedFolderDrill }
+                val activeFolder = folderGroups.firstOrNull { it.name == shown.opened }
                 if (activeFolder != null) {
                     SongsLibraryList(
                         tracks = activeFolder.tracks,
@@ -1311,7 +1359,7 @@ fun CrateScreen(
             CrateViewMode.PLAYLISTS -> {
                 PlaylistsLibrarySection(
                     playlists = playlists,
-                    activePlaylist = activePlaylistDrill,
+                    activePlaylist = playlists.firstOrNull { it.id == shown.opened },
                     queryLower = queryLower,
                     activeTrackId = activeTrackId,
                     favoriteIds = favoriteIds,
@@ -1367,6 +1415,8 @@ fun CrateScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+        }
         }
     }
 

@@ -58,6 +58,7 @@ import com.shabeki.player.data.model.formatNotebookChapterLabel
 import com.shabeki.player.data.model.formatNotebookExportText
 import com.shabeki.player.data.model.notebookColorLabel
 import com.shabeki.player.ui.components.DividerTab
+import com.shabeki.player.ui.components.FadeSwap
 import com.shabeki.player.ui.components.KeyDefaults
 import com.shabeki.player.ui.components.KeyFinish
 import com.shabeki.player.ui.components.LedgerTextField
@@ -68,6 +69,9 @@ import com.shabeki.player.ui.components.ShabekiKey
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
 import com.shabeki.player.ui.components.currentPartColors
 import com.shabeki.player.ui.components.dividerTabsRule
+import com.shabeki.player.ui.components.glidingRow
+import com.shabeki.player.ui.components.pageEntrance
+import com.shabeki.player.ui.components.rememberPageEntrance
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.reader.HighlightColor
 import com.shabeki.player.ui.reader.highlightSwatchColor
@@ -120,6 +124,7 @@ fun NotesNotebookScreen(
     val hasAnySaved = highlights.isNotEmpty() || bookmarks.isNotEmpty()
     val hasActiveQueryOrColor = query.isNotBlank() || colorFilter != null
     val showColorDots = filter != NotebookFilter.BOOKMARKS && (highlights.isNotEmpty() || colorFilter != null)
+    val entrance = rememberPageEntrance()
 
     if (editingHighlight != null) {
         val target = editingHighlight!!
@@ -212,6 +217,7 @@ fun NotesNotebookScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .pageEntrance(entrance, 0)
                 .height(44.dp)
                 .dividerTabsRule(colors.outlineVariant)
                 .horizontalScroll(rememberScrollState())
@@ -233,6 +239,7 @@ fun NotesNotebookScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pageEntrance(entrance, 1)
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -370,68 +377,88 @@ fun NotesNotebookScreen(
             ShabekiLedgerDivider()
         }
 
-        if (groups.isEmpty()) {
-            NotebookEmptyState(
-                hasAnySaved = hasAnySaved,
-                filter = filter,
-                hasActiveQueryOrColor = hasActiveQueryOrColor,
-                onClearFilters = {
-                    query = ""
-                    colorFilter = null
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                groups.forEachIndexed { groupIndex, group ->
-                    item(key = "book_hdr_${group.bookId}_$groupIndex") {
-                        NotebookBookHeader(
-                            group = group,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = if (groupIndex == 0) 2.dp else 18.dp, bottom = 6.dp)
-                        )
-                    }
+        FadeSwap(
+            targetState = groups.isEmpty(),
+            label = "notebookList",
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) { nothingToShow ->
+            if (nothingToShow) {
+                NotebookEmptyState(
+                    hasAnySaved = hasAnySaved,
+                    filter = filter,
+                    hasActiveQueryOrColor = hasActiveQueryOrColor,
+                    onClearFilters = {
+                        query = ""
+                        colorFilter = null
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pageEntrance(entrance, 2)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    var rowsAbove = 0
+                    groups.forEachIndexed { groupIndex, group ->
+                        val groupOrder = 2 + rowsAbove
+                        rowsAbove += 1 + group.entries.size
 
-                    itemsIndexed(
-                        items = group.entries,
-                        key = { idx, entry ->
-                            when (entry) {
-                                is NotebookEntry.HighlightEntry -> "hl_${group.bookId}_${entry.entity.id}_$idx"
-                                is NotebookEntry.BookmarkEntry ->
-                                    "bm_${group.bookId}_${entry.chapterIndex}_${entry.entity.scrollOffset}_$idx"
+                        item(key = "book_hdr_${group.bookId}") {
+                            NotebookBookHeader(
+                                group = group,
+                                modifier = glidingRow()
+                                    .pageEntrance(entrance, groupOrder)
+                                    .fillMaxWidth()
+                                    .padding(top = if (groupIndex == 0) 2.dp else 18.dp, bottom = 6.dp)
+                            )
+                        }
+
+                        itemsIndexed(
+                            items = group.entries,
+                            key = { _, entry -> notebookEntryKey(entry) }
+                        ) { idx, entry ->
+                            Box(
+                                modifier = glidingRow()
+                                    .pageEntrance(entrance, groupOrder + 1 + idx)
+                            ) {
+                                when (entry) {
+                                    is NotebookEntry.HighlightEntry -> NotebookHighlightRow(
+                                        entry = entry,
+                                        onOpen = { onOpenHighlight(entry.entity) },
+                                        onEdit = { editingHighlight = entry.entity },
+                                        onDelete = { onDeleteHighlight(entry.entity) }
+                                    )
+                                    is NotebookEntry.BookmarkEntry -> NotebookBookmarkRow(
+                                        entry = entry,
+                                        onOpen = { onOpenBookmark(entry.entity) },
+                                        onDelete = { onDeleteBookmark(entry.entity) }
+                                    )
+                                }
                             }
                         }
-                    ) { _, entry ->
-                        when (entry) {
-                            is NotebookEntry.HighlightEntry -> NotebookHighlightRow(
-                                entry = entry,
-                                onOpen = { onOpenHighlight(entry.entity) },
-                                onEdit = { editingHighlight = entry.entity },
-                                onDelete = { onDeleteHighlight(entry.entity) }
-                            )
-                            is NotebookEntry.BookmarkEntry -> NotebookBookmarkRow(
-                                entry = entry,
-                                onOpen = { onOpenBookmark(entry.entity) },
-                                onDelete = { onDeleteBookmark(entry.entity) }
-                            )
-                        }
                     }
-                }
 
-                item(key = "notebook_bottom_spacer") {
-                    Spacer(Modifier.height(24.dp))
+                    item(key = "notebook_bottom_spacer") {
+                        Spacer(Modifier.height(24.dp))
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * A row's place-independent list key, built from what identifies the entry in the database. Were the
+ * row's position part of it, deleting one entry would rebuild every row under it.
+ */
+internal fun notebookEntryKey(entry: NotebookEntry): String = when (entry) {
+    is NotebookEntry.HighlightEntry -> "hl_${entry.entity.id}"
+    is NotebookEntry.BookmarkEntry ->
+        "bm_${entry.entity.bookId}_${entry.entity.chapterIndex}_${entry.entity.scrollOffset}"
 }
 
 @Composable
