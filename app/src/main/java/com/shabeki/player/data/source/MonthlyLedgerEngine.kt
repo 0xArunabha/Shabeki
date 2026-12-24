@@ -4,8 +4,10 @@ import com.shabeki.player.data.model.BookItem
 import com.shabeki.player.data.model.BookProgress
 import com.shabeki.player.data.model.DailyReadingStat
 import com.shabeki.player.data.model.ListeningLogEntry
+import com.shabeki.player.data.model.MigrationSource
 import com.shabeki.player.data.model.MonthlyArtistStat
 import com.shabeki.player.data.model.MonthlyLedgerSummary
+import com.shabeki.player.data.model.SourceType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -21,6 +23,33 @@ import kotlin.math.roundToInt
 object MonthlyLedgerEngine {
 
     private val MONTH_FMT = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
+
+    /** What the app writes when a song comes without an artist. */
+    private val NO_ARTIST = setOf("unknown artist", "<unknown>", "archive artist", "youtube music")
+
+    /** What it writes in place of an album: the folder, the service or the kind of list a song came from. */
+    private val NO_ALBUM = setOf(
+        "unknown album", "<unknown>", "device folder", "device audio", "opened externally",
+        "navidrome library", "yt music", "ytm"
+    ) + MigrationSource.entries.map { it.label.lowercase(Locale.ROOT) }
+    private val YEAR_ONLY = Regex("(19|20)\\d{2}")
+
+    /** Who a play is credited to, or null when there is nobody to name. Its time counts all the same. */
+    fun creditedArtist(entry: ListeningLogEntry): String? =
+        entry.artist.trim().takeUnless { it.isEmpty() || it.lowercase(Locale.ROOT) in NO_ARTIST }
+
+    /**
+     * The album a play came from, or null when there is none to name. A streamed song without one carries its
+     * artist, its year or its chart instead, so an album truly called that is passed over along with them.
+     */
+    fun creditedAlbum(entry: ListeningLogEntry): String? {
+        if (entry.sourceType == SourceType.RADIO || entry.sourceType == SourceType.AUDIOBOOK) return null
+        val album = entry.album.trim()
+        val name = album.lowercase(Locale.ROOT)
+        val standsIn = name.isEmpty() || name in NO_ALBUM || name.endsWith(" top chart") ||
+            YEAR_ONLY.matches(name) || name == entry.artist.trim().lowercase(Locale.ROOT)
+        return album.takeUnless { standsIn }
+    }
 
     fun currentYearMonth(
         nowMs: Long = System.currentTimeMillis(),
@@ -55,9 +84,9 @@ object MonthlyLedgerEngine {
         val listeningMinutes = (totalListenMs / 60_000.0).roundToInt()
 
         val byArtist = monthLogs
-            .filter { it.artist.isNotBlank() }
-            .groupBy { it.artist.trim() }
-            .map { (artist, entries) ->
+            .groupBy(::creditedArtist)
+            .mapNotNull { (artist, entries) ->
+                if (artist == null) return@mapNotNull null
                 MonthlyArtistStat(
                     artist = artist,
                     totalMs = entries.sumOf { it.durationPlayedMs.coerceAtLeast(0L) },
@@ -72,8 +101,8 @@ object MonthlyLedgerEngine {
             .take(5)
 
         val topAlbum = monthLogs
-            .filter { it.album.isNotBlank() }
-            .groupBy { it.album.trim() }
+            .groupBy(::creditedAlbum)
+            .filterKeys { it != null }
             .maxByOrNull { (_, entries) -> entries.sumOf { it.durationPlayedMs.coerceAtLeast(1L) } }
             ?.key
             ?: "—"

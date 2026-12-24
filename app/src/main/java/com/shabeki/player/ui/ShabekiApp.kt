@@ -522,7 +522,8 @@ fun ShabekiApp(
             // cover deck and the lyrics page follow the room.
             uiState.isPlatterExpanded ->
                 colors.isDark || (uiState.deckMode == PlatterDeckMode.LYRICS && !uiState.isLyricsStageOpen)
-            uiState.isSettingsOpen -> colors.isDark
+            // So does the monthly summary, over the rest of the settings.
+            uiState.isSettingsOpen -> colors.isDark || uiState.settingsSection == SettingsSection.MONTHLY_LEDGER
             uiState.activeReadingBook != null -> readerTheme == ReaderSurfaceTheme.NIGHT_INK
             else -> colors.isDark
         }
@@ -744,6 +745,13 @@ fun ShabekiApp(
                     // page turns and tilt light, say) stops until the sheet comes down, instead of drawing
                     // frames nobody sees under the sheet.
                     val nowPlayingCoversRoom by remember { derivedStateOf { nowPlayingSheet.coversRoom } }
+                    // The same under any other full-screen page. It stops a moment after the page opened and
+                    // starts again a moment after it left, so neither happens while the page is still moving.
+                    var pageCoversRoom by remember { mutableStateOf(hasOtherFullScreenOverlay) }
+                    LaunchedEffect(hasOtherFullScreenOverlay) {
+                        delay(600L)
+                        pageCoversRoom = hasOtherFullScreenOverlay
+                    }
                     // Every screen stays built after its first visit (Library and Search are built
                     // ahead of time while the app sits idle), so moving between them never rebuilds a
                     // screen mid-move and each keeps its place. Search is shared by both rooms.
@@ -753,7 +761,7 @@ fun ShabekiApp(
                         modifier = Modifier.fillMaxSize(),
                         prewarm = listOf(ShellScreen.LIBRARY, ShellScreen.SEARCH),
                         prewarmAllowed = { !hasFullScreenOverlay && !playlistSheetOpen },
-                        covered = playlistSheetOpen || nowPlayingCoversRoom
+                        covered = playlistSheetOpen || nowPlayingCoversRoom || pageCoversRoom
                     ) { screen ->
                     when (screen) {
                     ShellScreen.SEARCH -> {
@@ -1475,7 +1483,11 @@ fun ShabekiApp(
                     onTestScrobble = viewModel::testScrobbleConnection,
                     onFlushScrobbles = viewModel::flushPendingScrobbles,
                     onShiftLedgerMonth = viewModel::shiftLedgerMonth,
-                    onShareMonthlyLedger = { summary -> viewModel.shareMonthlyLedgerCard(context, summary) },
+                    ledgerMonthLogs = viewModel.ledgerMonthLogs,
+                    ledgerTracks = uiState.allTracks,
+                    resolveCoverResId = viewModel::resolveCoverResId,
+                    coverSeed = viewModel::coverSeedColor,
+                    onShareMonth = { record, reading -> viewModel.shareMonthRecord(context, record, reading) },
                     wifiOnlyDownloads = uiState.wifiOnlyDownloads,
                     crashReportSummary = uiState.crashReportSummary,
                     onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,

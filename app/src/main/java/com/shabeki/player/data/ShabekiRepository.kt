@@ -78,8 +78,11 @@ import com.shabeki.player.data.source.ArchiveBooksProvider
 import com.shabeki.player.data.source.ArchiveOrgProvider
 import com.shabeki.player.data.source.CredentialVault
 import com.shabeki.player.data.source.LocalAudioCoverRequest
+import com.shabeki.player.data.source.LedgerMonthLogs
 import com.shabeki.player.data.source.LocalMediaProvider
 import com.shabeki.player.data.source.LosslessRadioProvider
+import com.shabeki.player.data.source.MonthRecordEngine
+import com.shabeki.player.data.source.MonthlyLedgerEngine
 import com.shabeki.player.data.source.OpdsBooksProvider
 import com.shabeki.player.data.source.ScrobbleClient
 import com.shabeki.player.data.source.SearchHistoryEngine
@@ -87,10 +90,15 @@ import com.shabeki.player.data.source.SecretCredentials
 import com.shabeki.player.data.source.SessionResumeEngine
 import com.shabeki.player.data.source.YouTubeMusicProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1198,23 +1206,40 @@ class ShabekiRepository(
     }
 
     val listeningLogsFlow: Flow<List<ListeningLogEntry>> =
-        db.listeningLogDao().observeRecentLogs().map { rows ->
-            rows.map {
-                ListeningLogEntry(
-                    id = it.id,
-                    trackId = it.trackId,
-                    title = it.title,
-                    artist = it.artist,
-                    album = it.album,
-                    catalogNumber = it.catalogNumber,
-                    sourceType = SourceType.entries.firstOrNull { s -> s.name == it.sourceType } ?: SourceType.LOCAL,
-                    codecLabel = it.codecLabel,
-                    playedAtMs = it.playedAtMs,
-                    durationPlayedMs = it.durationPlayedMs,
-                    note = it.note
-                )
+        db.listeningLogDao().observeRecentLogs().map { rows -> rows.map { it.toEntry() } }
+
+    /**
+     * Every play of [yearMonth]; [listeningLogsFlow] only holds the latest hundred. A song that is
+     * playing saves its progress every few seconds, so after the first answer a new one comes at
+     * most every fifteen.
+     */
+    fun observeLedgerMonth(yearMonth: String): Flow<LedgerMonthLogs> {
+        val (startMs, endMs) = MonthRecordEngine.monthBounds(yearMonth)
+            ?: return flowOf(LedgerMonthLogs(yearMonth, emptyList(), 0L))
+        val previousMs = MonthRecordEngine.monthBounds(MonthlyLedgerEngine.shiftYearMonth(yearMonth, -1L))
+        return db.listeningLogDao().observeLogsBetween(startMs, endMs)
+            .conflate()
+            .transform { rows ->
+                val before = previousMs?.let { (from, to) -> db.listeningLogDao().listeningMsBetween(from, to) } ?: 0L
+                emit(LedgerMonthLogs(yearMonth, rows.map { it.toEntry() }, before))
+                delay(15_000L)
             }
-        }
+            .flowOn(Dispatchers.Default)
+    }
+
+    private fun ListeningLogEntity.toEntry() = ListeningLogEntry(
+        id = id,
+        trackId = trackId,
+        title = title,
+        artist = artist,
+        album = album,
+        catalogNumber = catalogNumber,
+        sourceType = SourceType.entries.firstOrNull { it.name == sourceType } ?: SourceType.LOCAL,
+        codecLabel = codecLabel,
+        playedAtMs = playedAtMs,
+        durationPlayedMs = durationPlayedMs,
+        note = note
+    )
 
     val savedYtmTracksFlow: Flow<List<Track>> =
         db.savedYtmTrackDao().observeSavedTracks().map { rows ->

@@ -349,10 +349,24 @@ fun BookReaderScreen(
         }
     } else null
 
+    // The title page only waits for the reader to begin: picking a chapter or starting to read aloud
+    // begins too, so the page being read is the one on screen.
+    fun leaveTitlePage() {
+        if (showCoverTitlePage) onDismissCoverTitlePage()
+    }
+    fun goTo(target: ReadingPosition) {
+        leaveTitlePage()
+        onChangePosition(target)
+    }
+    fun startReadAloudHere() {
+        leaveTitlePage()
+        onStartReadAloud(safeChapterIndex, viewState.anchorItem, viewState.anchorCharOffset)
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
-        onStartReadAloud(safeChapterIndex, viewState.anchorItem, viewState.anchorCharOffset)
+        startReadAloudHere()
     }
     fun requestAndStartReadAloud() {
         if (isThisBookReadAloud) {
@@ -364,7 +378,7 @@ fun BookReaderScreen(
         ) {
             notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            onStartReadAloud(safeChapterIndex, viewState.anchorItem, viewState.anchorCharOffset)
+            startReadAloudHere()
         }
     }
 
@@ -803,7 +817,7 @@ fun BookReaderScreen(
                                     ShabekiIcons.ChevronLeft,
                                     "Previous chapter",
                                     if (canGoBack) inkPrimary else inkMuted.copy(alpha = 0.35f)
-                                ) { if (canGoBack) onChangePosition(ReadingPosition(safeChapterIndex - 1, 0)) }
+                                ) { if (canGoBack) goTo(ReadingPosition(safeChapterIndex - 1, 0)) }
                                 Text(
                                     text = "Ch. ${safeChapterIndex + 1} of ${chapters.size}",
                                     style = typo.bodyMedium.copy(fontSize = 13.sp),
@@ -819,7 +833,7 @@ fun BookReaderScreen(
                                     ShabekiIcons.ChevronRight,
                                     "Next chapter",
                                     if (canGoOn) inkPrimary else inkMuted.copy(alpha = 0.35f)
-                                ) { if (canGoOn) onChangePosition(ReadingPosition(safeChapterIndex + 1, 0)) }
+                                ) { if (canGoOn) goTo(ReadingPosition(safeChapterIndex + 1, 0)) }
                             }
                             CompositionLocalProvider(LocalPartColors provides partColorsFor(dark = barBg.luminance() < 0.4f)) {
                                 val keyParts = currentPartColors()
@@ -906,7 +920,7 @@ fun BookReaderScreen(
             palette = palette,
             onJump = {
                 contentsTab = null
-                onChangePosition(it)
+                goTo(it)
             },
             onRemoveBookmark = {
                 onToggleBookmark(it.chapterIndex, it.scrollOffset, it.chapterTitle, it.excerpt, true)

@@ -214,6 +214,13 @@ val KissaNightColors = ShabekiColors(
     error = Color(0xFFE07A88)
 )
 
+/** Whether an artwork has a colour of its own: greys, black and white do not. */
+fun hasHue(seed: Color): Boolean {
+    val max = maxOf(seed.red, seed.green, seed.blue)
+    val min = minOf(seed.red, seed.green, seed.blue)
+    return max >= 0.08f && (max - min) / max >= 0.12f
+}
+
 /**
  * The ink an obi band is printed in for a given artwork: the artwork's hue, muted and darkened
  * until paper text on it stays readable. Greys, black and white get plain sumi ink.
@@ -225,8 +232,8 @@ fun obiInkFor(seed: Color): Color {
     val max = maxOf(r, g, b)
     val min = minOf(r, g, b)
     val delta = max - min
-    val saturation = if (max <= 0f) 0f else delta / max
-    if (saturation < 0.12f || max < 0.08f) return SumiObiInk
+    if (!hasHue(seed)) return SumiObiInk
+    val saturation = delta / max
     val hue = when (max) {
         r -> 60f * ((g - b) / delta).mod(6f)
         g -> 60f * ((b - r) / delta + 2f)

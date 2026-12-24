@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -63,7 +64,6 @@ import com.shabeki.player.data.model.Surround3DConfig
 import com.shabeki.player.data.model.ListenerProfile
 import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.MonoBassConfig
-import com.shabeki.player.data.model.MonthlyLedgerSummary
 import com.shabeki.player.data.model.NavidromeConfig
 import com.shabeki.player.data.model.OpdsFeedConfig
 import com.shabeki.player.data.model.ReaderSurfaceTheme
@@ -75,11 +75,14 @@ import com.shabeki.player.data.model.Stage3DPreset
 import com.shabeki.player.data.model.Stage3DWallMaterial
 import com.shabeki.player.data.model.SurfaceMode
 import com.shabeki.player.data.model.TapeWarmthConfig
+import com.shabeki.player.data.model.Track
 import com.shabeki.player.data.model.VoiceClarityConfig
 import com.shabeki.player.data.source.AppUpdatePhase
 import com.shabeki.player.data.source.AppUpdateUiState
 import com.shabeki.player.data.source.CacheLimitPolicy
 import com.shabeki.player.data.source.CrashReportSummary
+import com.shabeki.player.data.source.LedgerMonthLogs
+import com.shabeki.player.data.source.MonthRecord
 import com.shabeki.player.data.source.MonthlyLedgerEngine
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.roomSurface
@@ -103,6 +106,11 @@ import com.shabeki.player.ui.components.currentPartColors
 import com.shabeki.player.ui.components.keyBed
 import com.shabeki.player.ui.components.ledgerSection
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.ui.draw.drawWithContent
+import com.shabeki.player.ui.components.overlayRiseMotion
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.animation.ExitTransition
 import com.shabeki.player.ui.components.sharedAxisMotion
 
@@ -184,6 +192,10 @@ fun SettingsScreen(
     savedBooks: List<BookItem> = emptyList(),
     bookProgressMap: Map<String, BookProgress> = emptyMap(),
     selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth(),
+    ledgerMonthLogs: StateFlow<LedgerMonthLogs?> = NoLedgerLogs,
+    ledgerTracks: List<Track> = emptyList(),
+    resolveCoverResId: (String?) -> Int = { 0 },
+    coverSeed: suspend (Track) -> Color? = { null },
     scrobbleConfig: ScrobbleConfig = ScrobbleConfig(),
     scrobbleStatusMessage: String? = null,
     pendingScrobbleCount: Int = 0,
@@ -192,7 +204,7 @@ fun SettingsScreen(
     onTestScrobble: (ScrobbleConfig) -> Unit = {},
     onFlushScrobbles: () -> Unit = {},
     onShiftLedgerMonth: (Long) -> Unit = {},
-    onShareMonthlyLedger: (MonthlyLedgerSummary) -> Unit = {},
+    onShareMonth: (MonthRecord, Boolean) -> Unit = { _, _ -> },
     wifiOnlyDownloads: Boolean = true,
     crashReportSummary: CrashReportSummary? = null,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit = {},
@@ -242,6 +254,14 @@ fun SettingsScreen(
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
 
+    // The monthly summary fills the screen with a room of its own, laid over the page it was opened from.
+    val ledgerOpen = section == SettingsSection.MONTHLY_LEDGER
+    val under = remember { PageUnderLedger(if (ledgerOpen) SettingsSection.OVERVIEW else section) }
+    if (!ledgerOpen) under.section = section
+    val page = under.section
+    val ledgerVisibility = remember { MutableTransitionState(ledgerOpen) }
+    ledgerVisibility.targetState = ledgerOpen
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -261,6 +281,11 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (ledgerOpen) Modifier.clearAndSetSemantics { } else Modifier)
+                .drawWithContent {
+                    val covered = ledgerVisibility.currentState && ledgerVisibility.isIdle
+                    if (!covered) drawContent()
+                }
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
@@ -277,9 +302,9 @@ fun SettingsScreen(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = if (section == SettingsSection.OVERVIEW) "Close settings" else "Back to settings overview"
+                        onClickLabel = if (page == SettingsSection.OVERVIEW) "Close settings" else "Back to settings overview"
                     ) {
-                        if (section == SettingsSection.OVERVIEW) onClose()
+                        if (page == SettingsSection.OVERVIEW) onClose()
                         else onSelectSection(SettingsSection.OVERVIEW)
                     }
                     .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -293,7 +318,7 @@ fun SettingsScreen(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = section.title,
+                    text = page.title,
                     style = typo.trackHeadline,
                     color = colors.onSurface
                 )
@@ -307,9 +332,9 @@ fun SettingsScreen(
         ShabekiLedgerDivider()
 
         // Into a section moves right, back to the overview moves left.
-        val settingsForward = section != SettingsSection.OVERVIEW
+        val settingsForward = page != SettingsSection.OVERVIEW
         AnimatedContent(
-            targetState = section,
+            targetState = page,
             transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
             label = "settingsSection"
         ) { current ->
@@ -461,30 +486,8 @@ fun SettingsScreen(
                     bottomPadding = 28.dp
                 )
 
-                SettingsSection.MONTHLY_LEDGER -> {
-                    val activeGearName = remember(
-                        audioGearProfiles,
-                        acoustics.activeGearProfileId,
-                        acoustics.outputDeviceName
-                    ) {
-                        audioGearProfiles.firstOrNull { it.id == acoustics.activeGearProfileId }?.name
-                            ?: acoustics.outputDeviceName
-                    }
-                    MonthlyLedgerScreen(
-                        yearMonth = selectedLedgerMonth,
-                        logs = logs,
-                        savedBooks = savedBooks,
-                        bookProgressMap = bookProgressMap,
-                        dailyReadingStats = dailyReadingStats,
-                        onShiftMonth = onShiftLedgerMonth,
-                        onShareLedger = onShareMonthlyLedger,
-                        listenerProfile = listenerProfile,
-                        activeGearName = activeGearName,
-                        outputDeviceType = acoustics.outputDeviceType,
-                        onEditProfile = onOpenListenerPassEditor,
-                        onToggleGuestMode = onToggleGuestMode
-                    )
-                }
+                // Shown over everything here, see below.
+                SettingsSection.MONTHLY_LEDGER -> Unit
 
                 SettingsSection.ABOUT -> SettingsAboutBody(
                     crashReportSummary = crashReportSummary,
@@ -499,8 +502,37 @@ fun SettingsScreen(
         }
             }
         }
+        AnimatedVisibility(
+            visibleState = ledgerVisibility,
+            enter = EnterTransition.None,
+            exit = ExitTransition.None
+        ) {
+            Box(modifier = Modifier.fillMaxSize().then(overlayRiseMotion())) {
+                MonthlyLedgerScreen(
+                    yearMonth = selectedLedgerMonth,
+                    monthLogs = ledgerMonthLogs,
+                    savedBooks = savedBooks,
+                    bookProgressMap = bookProgressMap,
+                    dailyReadingStats = dailyReadingStats,
+                    tracks = ledgerTracks,
+                    resolveCoverResId = resolveCoverResId,
+                    coverSeed = coverSeed,
+                    onBack = { onSelectSection(SettingsSection.OVERVIEW) },
+                    onShiftMonth = onShiftLedgerMonth,
+                    onShare = onShareMonth,
+                    listenerProfile = listenerProfile,
+                    onEditProfile = onOpenListenerPassEditor,
+                    onToggleGuestMode = onToggleGuestMode
+                )
+            }
+        }
     }
 }
+
+/** Remembers which settings page the monthly summary lies over. */
+private class PageUnderLedger(var section: SettingsSection)
+
+private val NoLedgerLogs: StateFlow<LedgerMonthLogs?> = MutableStateFlow(null)
 
 @Composable
 private fun SettingsOverviewBody(
@@ -740,7 +772,7 @@ private fun SettingsOverviewBody(
                 ShabekiLedgerDivider()
                 SettingsHubRow(
                     title = "Monthly summary",
-                    subtitle = "Stats, top artists and profile card",
+                    subtitle = "Your month pressed as a record",
                     icon = ShabekiIcons.LibraryMusic,
                     onClick = { onSelectSection(SettingsSection.MONTHLY_LEDGER) }
                 )

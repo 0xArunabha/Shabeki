@@ -44,6 +44,20 @@ val NewsreaderDisplayBoldFamily = FontFamily(
     )
 )
 
+/** Newsreader at its largest optical size, a little under bold: for a month's name as wide as the screen. */
+@OptIn(ExperimentalTextApi::class)
+val NewsreaderMastheadFamily = FontFamily(
+    Font(
+        R.font.newsreader_variable,
+        weight = FontWeight.SemiBold,
+        style = FontStyle.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(650),
+            FontVariation.Setting("opsz", 72f)
+        )
+    )
+)
+
 val NotoSerifBengaliFamily = FontFamily(
     Font(R.font.noto_serif_bengali_regular, FontWeight.Normal, FontStyle.Normal),
     Font(R.font.noto_serif_bengali_medium, FontWeight.Medium, FontStyle.Normal),

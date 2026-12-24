@@ -37,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -575,6 +576,12 @@ class CoreProfileAndHiResTest {
         private var nextId = 1L
 
         override fun observeRecentLogs(): Flow<List<ListeningLogEntity>> = flow
+
+        override fun observeLogsBetween(startMs: Long, endMs: Long): Flow<List<ListeningLogEntity>> =
+            flow.map { all -> all.filter { it.playedAtMs in startMs until endMs }.sortedBy { it.playedAtMs } }
+
+        override suspend fun listeningMsBetween(startMs: Long, endMs: Long): Long =
+            rows.filter { it.playedAtMs in startMs until endMs }.sumOf { it.durationPlayedMs }
 
         override suspend fun getAllLogsOnce(): List<ListeningLogEntity> = rows.toList()
 

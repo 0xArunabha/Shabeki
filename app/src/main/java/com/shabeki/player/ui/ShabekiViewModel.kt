@@ -1,6 +1,7 @@
 package com.shabeki.player.ui
 
 import android.app.Application
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -40,7 +41,10 @@ import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.LyricsMotionStyle
 import com.shabeki.player.data.model.MainDestination
 import com.shabeki.player.data.model.MonoBassConfig
-import com.shabeki.player.data.model.MonthlyLedgerSummary
+import androidx.compose.ui.graphics.Color
+import com.shabeki.player.data.source.LedgerMonthLogs
+import com.shabeki.player.data.source.MonthRecord
+import com.shabeki.player.ui.components.renderMonthShareCard
 import com.shabeki.player.data.model.NavidromeConfig
 import com.shabeki.player.data.model.PlaybackSnapshot
 import com.shabeki.player.data.model.PlatterDeckMode
@@ -132,6 +136,15 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         SharingStarted.WhileSubscribed(5000),
         emptyList()
     )
+
+    /** The plays of the month open in the monthly summary; only read while that page is on screen. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val ledgerMonthLogs: StateFlow<LedgerMonthLogs?> = _uiState
+        .map { it.selectedLedgerMonth }
+        .distinctUntilChanged()
+        .flatMapLatest { month -> repository.observeLedgerMonth(month) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val savedBooks: StateFlow<List<BookItem>> = repository.savedBooksFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -1130,12 +1143,19 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
     fun testScrobbleConnection(config: ScrobbleConfig) = settingsCoordinator.testScrobbleConnection(config)
     fun flushPendingScrobbles() = settingsCoordinator.flushPendingScrobbles()
     fun shiftLedgerMonth(deltaMonths: Long) = settingsCoordinator.shiftLedgerMonth(deltaMonths)
+
+    /** The main colour of a track's cover, for things printed in it; null when it has no cover. */
+    suspend fun coverSeedColor(track: Track): Color? = repository.extractAlbumSeedColor(track)
+
     fun setBookPlaylistPairing(bookId: String, playlistId: String?) = booksCoordinator.setBookPlaylistPairing(bookId, playlistId)
 
-    fun shareMonthlyLedgerCard(context: Context, summary: MonthlyLedgerSummary) {
+    fun shareMonthRecord(context: Context, record: MonthRecord, reading: Boolean) {
         viewModelScope.launch {
-            ShareCardRenderer.renderMonthlyLedgerCard(context, summary)
-                .onSuccess { uri -> launchImageShare(context, uri, "Shabeki monthly summary, ${summary.monthTitle}") }
+            renderMonthShareCard(context, record, reading)
+                .onSuccess { uri ->
+                    val side = if (reading) "in books" else "in music"
+                    launchImageShare(context, uri, "My ${record.monthName} ${record.yearLabel} $side")
+                }
                 .onFailure { err -> showStatusMessage("Share failed: ${err.message ?: "error"}") }
         }
     }
@@ -1169,6 +1189,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, "$title, shared from Shabeki")
+            // Lets the system's share sheet read the picture too, so it can show it.
+            clipData = ClipData.newRawUri(null, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, "Share card").apply {

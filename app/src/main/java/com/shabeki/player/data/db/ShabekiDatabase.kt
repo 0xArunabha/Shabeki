@@ -266,6 +266,13 @@ interface ListeningLogDao {
     @Query("SELECT * FROM listening_log ORDER BY playedAtMs DESC LIMIT 100")
     fun observeRecentLogs(): Flow<List<ListeningLogEntity>>
 
+    /** Every play that began in [startMs, endMs), oldest first. */
+    @Query("SELECT * FROM listening_log WHERE playedAtMs >= :startMs AND playedAtMs < :endMs ORDER BY playedAtMs ASC")
+    fun observeLogsBetween(startMs: Long, endMs: Long): Flow<List<ListeningLogEntity>>
+
+    @Query("SELECT COALESCE(SUM(durationPlayedMs), 0) FROM listening_log WHERE playedAtMs >= :startMs AND playedAtMs < :endMs")
+    suspend fun listeningMsBetween(startMs: Long, endMs: Long): Long
+
     @Query("SELECT * FROM listening_log ORDER BY playedAtMs DESC")
     suspend fun getAllLogsOnce(): List<ListeningLogEntity>
 
