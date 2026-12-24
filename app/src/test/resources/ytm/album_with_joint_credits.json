@@ -1,0 +1,445 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "secondaryContents": {
+    "sectionListRenderer": {
+     "contents": [
+      {
+       "musicShelfRenderer": {
+        "contents": [
+         {
+          "musicResponsiveListItemRenderer": {
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "Khudharto Mangsashi",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "6qRrE9FsAxE"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {}
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "965K plays"
+                }
+               ]
+              }
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "11:00"
+                }
+               ]
+              },
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "462986BAA96DA024",
+            "videoId": "6qRrE9FsAxE"
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemRenderer": {
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "⁠⁠Long Drive-e Wrong Drive-e",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "rt9iyFytZKM"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {}
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "222K plays"
+                }
+               ]
+              }
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "5:53"
+                }
+               ]
+              },
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "A4A2402A8C4090E4",
+            "videoId": "rt9iyFytZKM"
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemRenderer": {
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "Auporibortito",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "Ri8a4y9rMhY"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {}
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "292K plays"
+                }
+               ]
+              }
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "6:40"
+                }
+               ]
+              },
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "025D37676685A8DA",
+            "videoId": "Ri8a4y9rMhY"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "musicCarouselShelfRenderer": {
+        "header": {
+         "musicCarouselShelfBasicHeaderRenderer": {
+          "title": {
+           "runs": [
+            {
+             "text": "Releases for you"
+            }
+           ]
+          },
+          "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DEFAULT"
+         }
+        },
+        "contents": [
+         {
+          "musicTwoRowItemRenderer": {
+           "thumbnailRenderer": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://yt3.googleusercontent.com/Hf9ZharjcGMokQr_TY1J2oCcobbkLqE_ycACBDAKfkmOjOksh4U9A8AMwtqylIh3Bx5Rl1e7fJg5g6U=w544-h544-l90-rj",
+                "width": 544,
+                "height": 544
+               }
+              ]
+             }
+            }
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "Bhalobasi Jyotsnay",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "MPREb_9JX3IxFEGs4"
+               }
+              }
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "Single"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "Rishi Panda",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UC-xTcHtuXMgccnCjE55I6vw"
+               }
+              }
+             }
+            ]
+           },
+           "navigationEndpoint": {
+            "browseEndpoint": {
+             "browseId": "MPREb_9JX3IxFEGs4"
+            }
+           }
+          }
+         },
+         {
+          "musicTwoRowItemRenderer": {
+           "thumbnailRenderer": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://yt3.googleusercontent.com/xBTj9czFZd06SB3HebS_vlW0gcJlGDFlZk_H4mS9asMHr-veV4UazAlBgIXH-CWaSKCsmtqF1Iq60lww=w544-h544-l90-rj",
+                "width": 544,
+                "height": 544
+               }
+              ]
+             }
+            }
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "Ei Mayabi Chander Raate (From \"Baba Baby O\")",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "MPREb_2F77USpjypR"
+               }
+              }
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "Single"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "Chamok Hasan",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCGKLztZXalvt6N2q5wTdPGQ"
+               }
+              }
+             },
+             {
+              "text": ", "
+             },
+             {
+              "text": "Ikkshita Mukherjee",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UC6gjRIPk7FCwMXFsXaB9S4g"
+               }
+              }
+             },
+             {
+              "text": " & "
+             },
+             {
+              "text": "Hemlata Chakraborty",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCleTUzZzfMd2tai3_JaO40Q"
+               }
+              }
+             }
+            ]
+           },
+           "navigationEndpoint": {
+            "browseEndpoint": {
+             "browseId": "MPREb_2F77USpjypR"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicResponsiveHeaderRenderer": {
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://yt3.googleusercontent.com/8FuUpfliCgqduYpQYckakyPzu5iujaRTCMmpCZ9lVOb2ZQzQ5k3re8aHLzu8cMwWAZ_qCuP_qUYZfTiK=w544-h544-l90-rj",
+                "width": 544,
+                "height": 544
+               }
+              ]
+             }
+            }
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "Fossils 7"
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "Album"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "2026"
+             }
+            ]
+           },
+           "straplineTextOne": {
+            "runs": [
+             {
+              "text": "Fossils",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCUr3yWM0o3UVTb3M3euegdA"
+               }
+              }
+             },
+             {
+              "text": ", "
+             },
+             {
+              "text": "Rupam Islam",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCxWh0Wsxr6lx1IO_T11TYEA"
+               }
+              }
+             },
+             {
+              "text": ", "
+             },
+             {
+              "text": "Allan Ao"
+             },
+             {
+              "text": " & "
+             },
+             {
+              "text": "Tanmoy Das",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCwNJY71XKWRnzcQECJGK_RQ"
+               }
+              }
+             }
+            ]
+           },
+           "secondSubtitle": {
+            "runs": [
+             {
+              "text": "6 songs"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "44 minutes"
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "background": {
+  "musicThumbnailRenderer": {
+   "thumbnail": {
+    "thumbnails": [
+     {
+      "url": "https://yt3.googleusercontent.com/8FuUpfliCgqduYpQYckakyPzu5iujaRTCMmpCZ9lVOb2ZQzQ5k3re8aHLzu8cMwWAZ_qCuP_qUYZfTiK=w544-h544-l90-rj",
+      "width": 544,
+      "height": 544
+     }
+    ]
+   }
+  }
+ }
+}

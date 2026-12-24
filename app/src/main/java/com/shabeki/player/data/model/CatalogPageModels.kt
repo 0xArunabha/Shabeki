@@ -29,7 +29,28 @@ data class ArtistAlbumSummary(
     val artworkUri: String?,
     val localCoverRes: String?,
     val seedTrack: Track,
-    val trackCount: Int
+    val trackCount: Int,
+    val browseId: String? = null,
+    val isSingle: Boolean = false
+) {
+    /**
+     * The album's ID on the service [seedTrack] plays from. An album you own can also carry a
+     * YouTube Music [browseId], which means nothing to a Navidrome server.
+     */
+    val remoteAlbumId: String?
+        get() = when (seedTrack.sourceType) {
+            SourceType.NAVIDROME -> seedTrack.folderName
+            SourceType.YTM -> browseId
+            else -> null
+        }?.takeIf { it.isNotBlank() }
+}
+
+@Immutable
+data class RelatedArtistSummary(
+    val browseId: String,
+    val name: String,
+    val subscriberText: String = "",
+    val artworkUri: String? = null
 )
 
 @Immutable
@@ -39,8 +60,12 @@ data class ArtistProfileState(
     val artistBrowseId: String? = null,
     val artworkUri: String? = null,
     val localCoverRes: String? = null,
+    val description: String? = null,
+    val subscriberText: String? = null,
     val topSongs: List<Track> = emptyList(),
     val albums: List<ArtistAlbumSummary> = emptyList(),
+    val singles: List<ArtistAlbumSummary> = emptyList(),
+    val relatedArtists: List<RelatedArtistSummary> = emptyList(),
     val recentReleases: List<Track> = emptyList(),
     val libraryTracks: List<Track> = emptyList(),
     val historyPlayCount: Int = 0,
@@ -191,7 +216,13 @@ object CatalogPageAggregator {
         crates: List<AlbumCrate>,
         logs: List<ListeningLogEntry>,
         onlineTracks: List<Track> = emptyList(),
-        recentOnline: List<Track> = emptyList()
+        recentOnline: List<Track> = emptyList(),
+        onlineArtworkUri: String? = null,
+        description: String? = null,
+        subscriberText: String? = null,
+        onlineAlbums: List<ArtistAlbumSummary> = emptyList(),
+        onlineSingles: List<ArtistAlbumSummary> = emptyList(),
+        onlineRelatedArtists: List<RelatedArtistSummary> = emptyList()
     ): ArtistProfileState {
         val cleanArtist = artistName.trim()
         val normArtist = normalizeCatalogText(cleanArtist)
@@ -217,8 +248,10 @@ object CatalogPageAggregator {
         val albums = buildAlbumSummaries(
             artistFallback = cleanArtist,
             matchingCrates = matchingCrates,
-            trackSources = listOf(libraryTracks, dedupedOnline, dedupedRecent)
+            trackSources = listOf(libraryTracks, dedupedOnline, dedupedRecent),
+            onlineAlbums = onlineAlbums
         )
+        val singles = deduplicateReleaseSummaries(onlineSingles)
 
         val historyPlayCount = if (normArtist.isBlank()) {
             0
@@ -226,9 +259,10 @@ object CatalogPageAggregator {
             logs.count { matchesArtistName(it.artist, cleanArtist) }
         }
 
-        val artworkUri = firstNonBlank(
+        val artworkUri = onlineArtworkUri?.trim()?.takeIf { it.isNotEmpty() } ?: firstNonBlank(
             dedupedOnline.map { it.artworkUri },
             albums.map { it.artworkUri },
+            singles.map { it.artworkUri },
             libraryTracks.map { it.artworkUri },
             dedupedRecent.map { it.artworkUri }
         )
@@ -240,6 +274,13 @@ object CatalogPageAggregator {
         )
 
         val cleanBrowseId = artistBrowseId?.trim()?.takeIf { it.isNotEmpty() }
+        val relatedArtists = onlineRelatedArtists
+            .filter { rel ->
+                rel.name.isNotBlank() &&
+                    (cleanBrowseId == null || rel.browseId != cleanBrowseId) &&
+                    normalizeCatalogText(rel.name) != normArtist
+            }
+            .distinctBy { it.browseId.ifBlank { normalizeCatalogText(it.name) } }
         val key = cleanBrowseId?.let { "artist_id:$it" } ?: "artist:$normArtist"
 
         return ArtistProfileState(
@@ -248,8 +289,12 @@ object CatalogPageAggregator {
             artistBrowseId = cleanBrowseId,
             artworkUri = artworkUri,
             localCoverRes = localCoverRes,
+            description = description?.trim()?.takeIf { it.isNotEmpty() },
+            subscriberText = subscriberText?.trim()?.takeIf { it.isNotEmpty() },
             topSongs = topSongs,
             albums = albums,
+            singles = singles,
+            relatedArtists = relatedArtists,
             recentReleases = dedupedRecent,
             libraryTracks = libraryTracks,
             historyPlayCount = historyPlayCount
@@ -312,7 +357,17 @@ object CatalogPageAggregator {
         return MULTI_SPACE_REGEX.replace(stripped, " ").trim()
     }
 
-    private fun splitArtistTokens(raw: String): List<String> =
+    /**
+     * Name to show and match the library with after an artist page loads. Takes [pageName] when it
+     * also covers what was asked for ("A & B" to "A"). Otherwise the asked-for name stays, so
+     * opening "Bill Evans" on a page titled "Bill Evans Trio" still finds "Bill Evans" songs.
+     */
+    fun artistNameAfterLoad(requestedName: String, pageName: String?): String =
+        pageName?.trim()
+            ?.takeIf { it.isNotEmpty() && matchesArtistName(requestedName, it) }
+            ?: requestedName
+
+    internal fun splitArtistTokens(raw: String): List<String> =
         ARTIST_SPLIT_REGEX.split(raw)
             .map(::normalizeCatalogText)
             .filter { it.isNotBlank() }
@@ -364,13 +419,16 @@ object CatalogPageAggregator {
         var yearLabel: String,
         var artworkUri: String?,
         var localCoverRes: String?,
+        var browseId: String? = null,
+        var fallbackSeed: Track? = null,
         val tracks: MutableList<Track> = ArrayList()
     )
 
     private fun buildAlbumSummaries(
         artistFallback: String,
         matchingCrates: List<AlbumCrate>,
-        trackSources: List<List<Track>>
+        trackSources: List<List<Track>>,
+        onlineAlbums: List<ArtistAlbumSummary> = emptyList()
     ): List<ArtistAlbumSummary> {
         val groups = LinkedHashMap<String, MutableAlbumGroup>()
 
@@ -391,11 +449,43 @@ object CatalogPageAggregator {
             group.tracks.addAll(crate.tracks)
         }
 
+        for (online in onlineAlbums) {
+            val normTitle = normalizeCatalogText(online.title)
+            if (normTitle.isBlank()) continue
+            val group = groups.getOrPut(normTitle) {
+                MutableAlbumGroup(
+                    key = normTitle,
+                    id = online.id,
+                    title = online.title.trim(),
+                    artist = online.artist.trim().ifBlank { artistFallback },
+                    yearLabel = online.yearLabel.trim(),
+                    artworkUri = online.artworkUri?.takeIf { it.isNotBlank() },
+                    localCoverRes = online.localCoverRes?.takeIf { it.isNotBlank() },
+                    browseId = online.browseId,
+                    fallbackSeed = online.seedTrack
+                )
+            }
+            if (group.browseId.isNullOrBlank() && !online.browseId.isNullOrBlank()) {
+                group.browseId = online.browseId
+            }
+            if (group.yearLabel.isBlank() && online.yearLabel.isNotBlank()) {
+                group.yearLabel = online.yearLabel.trim()
+            }
+            if (group.artworkUri.isNullOrBlank() && !online.artworkUri.isNullOrBlank()) {
+                group.artworkUri = online.artworkUri
+            }
+            if (group.fallbackSeed == null) {
+                group.fallbackSeed = online.seedTrack
+            }
+        }
+
         for (source in trackSources) {
             for (track in source) {
                 val rawAlbum = track.album.trim()
                 val normAlbum = normalizeCatalogText(rawAlbum)
                 if (normAlbum.isBlank()) continue
+                // YouTube Music song results repeat the album title where the year would go.
+                val trackYear = track.yearLabel.trim().takeUnless { it.equals(rawAlbum, ignoreCase = true) }.orEmpty()
 
                 val group = groups.getOrPut(normAlbum) {
                     val normArt = normalizeCatalogText(track.artist.ifBlank { artistFallback })
@@ -406,13 +496,13 @@ object CatalogPageAggregator {
                         id = derivedId,
                         title = rawAlbum,
                         artist = track.artist.trim().ifBlank { artistFallback },
-                        yearLabel = track.yearLabel.trim(),
+                        yearLabel = trackYear,
                         artworkUri = track.artworkUri?.takeIf { it.isNotBlank() },
                         localCoverRes = track.localCoverRes?.takeIf { it.isNotBlank() }
                     )
                 }
-                if (group.yearLabel.isBlank() && track.yearLabel.isNotBlank()) {
-                    group.yearLabel = track.yearLabel.trim()
+                if (group.yearLabel.isBlank()) {
+                    group.yearLabel = trackYear
                 }
                 if (group.artworkUri.isNullOrBlank() && !track.artworkUri.isNullOrBlank()) {
                     group.artworkUri = track.artworkUri
@@ -427,7 +517,7 @@ object CatalogPageAggregator {
         return groups.values
             .mapNotNull { group ->
                 val uniqueTracks = deduplicateTracks(group.tracks)
-                val seed = uniqueTracks.firstOrNull() ?: return@mapNotNull null
+                val seed = uniqueTracks.firstOrNull() ?: group.fallbackSeed ?: return@mapNotNull null
                 ArtistAlbumSummary(
                     id = group.id,
                     title = group.title,
@@ -436,8 +526,23 @@ object CatalogPageAggregator {
                     artworkUri = group.artworkUri ?: seed.artworkUri,
                     localCoverRes = group.localCoverRes ?: seed.localCoverRes,
                     seedTrack = seed,
-                    trackCount = uniqueTracks.size
+                    trackCount = uniqueTracks.size,
+                    browseId = group.browseId
                 )
+            }
+            .sortedWith(
+                compareByDescending<ArtistAlbumSummary> { extractSortYear(it.yearLabel) }
+                    .thenBy { normalizeCatalogText(it.title).lowercase(Locale.ROOT) }
+            )
+    }
+
+    private fun deduplicateReleaseSummaries(releases: List<ArtistAlbumSummary>): List<ArtistAlbumSummary> {
+        if (releases.size <= 1) return releases
+        val seen = HashSet<String>(releases.size)
+        return releases
+            .filter { release ->
+                val key = release.browseId?.takeIf { it.isNotBlank() } ?: normalizeCatalogText(release.title)
+                key.isNotBlank() && seen.add(key)
             }
             .sortedWith(
                 compareByDescending<ArtistAlbumSummary> { extractSortYear(it.yearLabel) }

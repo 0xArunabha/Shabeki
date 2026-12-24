@@ -1,0 +1,350 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "secondaryContents": {
+    "sectionListRenderer": {
+     "contents": [
+      {
+       "musicShelfRenderer": {
+        "contents": [
+         {
+          "musicResponsiveListItemRenderer": {
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "BODY COUNT",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "k_OXVid_xmI"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "kaan",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCw8zvf9eWMuSGBug0nx8oKg"
+                  }
+                 }
+                },
+                {
+                 "text": " & "
+                },
+                {
+                 "text": "D-Ace",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCubMzGM0ViuVhNbQs4YYgcA"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "28K plays"
+                }
+               ]
+              }
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "3:13"
+                }
+               ]
+              },
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "4AD6F6B1EB5C9324",
+            "videoId": "k_OXVid_xmI"
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemRenderer": {
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "BASIC",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "YElCmGNwaP4"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "kaan",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCw8zvf9eWMuSGBug0nx8oKg"
+                  }
+                 }
+                },
+                {
+                 "text": " & "
+                },
+                {
+                 "text": "D-Ace",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCubMzGM0ViuVhNbQs4YYgcA"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "3.2K plays"
+                }
+               ]
+              }
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "2:24"
+                }
+               ]
+              },
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "FD610ABA947CA3AD",
+            "videoId": "YElCmGNwaP4"
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemRenderer": {
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "DAYBREAK",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "t2jobK8Z6O0"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "kaan",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCw8zvf9eWMuSGBug0nx8oKg"
+                  }
+                 }
+                },
+                {
+                 "text": " & "
+                },
+                {
+                 "text": "D-Ace",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCubMzGM0ViuVhNbQs4YYgcA"
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "4.4K plays"
+                }
+               ]
+              }
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "3:13"
+                }
+               ]
+              },
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "D36EEEE35A337C5C",
+            "videoId": "t2jobK8Z6O0"
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicResponsiveHeaderRenderer": {
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://yt3.googleusercontent.com/rqFM8BP8obRrrkqsSQmiZq68IMXyRyhZKabtnfuFwKS6NW_fOM5w4Tk6rtnCBgukg_93fZWfQ7l7bB4KkA=w544-h544-l90-rj",
+                "width": 544,
+                "height": 544
+               }
+              ]
+             }
+            }
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "THE MODERN ODYSSEY"
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "Album"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "2026"
+             }
+            ]
+           },
+           "straplineTextOne": {
+            "runs": [
+             {
+              "text": "kaan",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCw8zvf9eWMuSGBug0nx8oKg"
+               }
+              }
+             },
+             {
+              "text": " & "
+             },
+             {
+              "text": "D-Ace",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCubMzGM0ViuVhNbQs4YYgcA"
+               }
+              }
+             }
+            ]
+           },
+           "secondSubtitle": {
+            "runs": [
+             {
+              "text": "15 songs"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "44 minutes"
+             }
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "background": {
+  "musicThumbnailRenderer": {
+   "thumbnail": {
+    "thumbnails": [
+     {
+      "url": "https://yt3.googleusercontent.com/rqFM8BP8obRrrkqsSQmiZq68IMXyRyhZKabtnfuFwKS6NW_fOM5w4Tk6rtnCBgukg_93fZWfQ7l7bB4KkA=w544-h544-l90-rj",
+      "width": 544,
+      "height": 544
+     }
+    ]
+   }
+  }
+ }
+}

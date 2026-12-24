@@ -1,8 +1,12 @@
 package com.shabeki.player.data.source
 
+import com.shabeki.player.data.model.CatalogPageAggregator
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -38,6 +42,35 @@ data class YtmGenreButton(
 data class YtmHomeShelf(
     val title: String,
     val tracks: List<Track>
+)
+
+data class YtmArtistRelease(
+    val browseId: String,
+    val title: String,
+    val artist: String,
+    val yearLabel: String,
+    val artworkUri: String?,
+    val isSingle: Boolean = false
+)
+
+data class YtmRelatedArtist(
+    val browseId: String,
+    val name: String,
+    val subscriberText: String = "",
+    val artworkUri: String? = null
+)
+
+data class YtmArtistPage(
+    val artistName: String? = null,
+    val artistBrowseId: String? = null,
+    val artworkUri: String? = null,
+    val description: String? = null,
+    val subscriberText: String? = null,
+    val topSongs: List<Track> = emptyList(),
+    val albums: List<YtmArtistRelease> = emptyList(),
+    val singles: List<YtmArtistRelease> = emptyList(),
+    val relatedArtists: List<YtmRelatedArtist> = emptyList(),
+    val recentReleases: List<Track> = emptyList()
 )
 
 /**
@@ -320,34 +353,114 @@ class YouTubeMusicProvider(
         artistName: String,
         targetYear: String,
         limit: Int = 15
-    ): Pair<List<Track>, List<Track>> = withContext(Dispatchers.IO) {
+    ): Pair<List<Track>, List<Track>> {
+        val page = loadArtistPage(
+            artistBrowseId = artistBrowseId,
+            artistName = artistName,
+            targetYear = targetYear,
+            limit = limit
+        )
+        return page.topSongs to loadRecentReleaseTracks(page, targetYear)
+    }
+
+    /**
+     * Loads songs from the releases [page] lists for [targetYear]. Song search cannot do this:
+     * its rows carry no year, and "<artist> <year>" mostly returns older songs.
+     */
+    suspend fun loadRecentReleaseTracks(
+        page: YtmArtistPage,
+        targetYear: String
+    ): List<Track> = coroutineScope {
+        val releases = pickReleasesFromYear(page, targetYear)
+        if (releases.isEmpty()) return@coroutineScope page.recentReleases
+        releases
+            .map { release ->
+                async {
+                    loadBrowseTracks(release.browseId, limit = ALBUM_TRACK_LIMIT)
+                        .take(RECENT_TRACKS_PER_RELEASE)
+                }
+            }
+            .awaitAll()
+            .flatten()
+            .distinctBy { it.id }
+    }
+
+    /** Songs credited to [artistName], leaving out other artists that the search mixes in. */
+    private suspend fun searchArtistSongs(artistName: String): List<Track> =
+        search("$artistName official audio")
+            .filter { CatalogPageAggregator.matchesArtistName(it.artist, artistName) }
+
+    private fun searchArtists(artistName: String): List<YtmRelatedArtist> {
+        val payload = JSONObject().apply {
+            put("context", webRemixContext())
+            put("query", artistName)
+            put("params", "EgWKAQIgAWoKEAMQBBAJEAoQBQ%3D%3D") // Artists filter
+        }
+        return postWebRemix("search", payload)?.let(::parseArtistSearchResults).orEmpty()
+    }
+
+    /**
+     * Fetches a structured artist page from `/youtubei/v1/browse` including portrait artwork,
+     * bio/description, subscriber/listener line, top songs, albums, and singles/EPs.
+     */
+    suspend fun loadArtistPage(
+        artistBrowseId: String?,
+        artistName: String,
+        targetYear: String,
+        limit: Int = 20
+    ): YtmArtistPage = withContext(Dispatchers.IO) {
         val cleanName = artistName.trim()
-        val browseTracks = if (!artistBrowseId.isNullOrBlank()) {
-            loadBrowseTracks(artistBrowseId, limit = limit)
-        } else {
-            emptyList()
+        var resolvedBrowseId = artistBrowseId?.trim()?.takeIf { it.isNotEmpty() }
+        var fallbackTracks: List<Track> = emptyList()
+
+        if (resolvedBrowseId == null && cleanName.isNotEmpty()) {
+            coroutineScope {
+                val songs = async { searchArtistSongs(cleanName) }
+                val artists = async { searchArtists(cleanName) }
+                fallbackTracks = songs.await().take(limit)
+                resolvedBrowseId = pickArtistBrowseId(cleanName, songs.await(), artists.await())
+            }
         }
-        val fallbackTracks = if (browseTracks.isEmpty() && cleanName.isNotEmpty()) {
-            search("$cleanName official audio").take(limit)
+
+        val browseRoot = if (!resolvedBrowseId.isNullOrBlank()) {
+            val payload = JSONObject().apply {
+                put("context", webRemixContext())
+                put("browseId", resolvedBrowseId)
+            }
+            postWebRemix("browse", payload)
         } else {
-            emptyList()
+            null
         }
-        val all = (browseTracks + fallbackTracks).distinctBy { it.id }.take(limit)
-        val recentYear = all.filter { t ->
+
+        val parsedPage = if (browseRoot != null) {
+            parseArtistPage(
+                root = browseRoot,
+                artistNameFallback = cleanName,
+                artistBrowseId = resolvedBrowseId,
+                limit = limit
+            )
+        } else {
+            YtmArtistPage(artistName = cleanName.takeIf { it.isNotEmpty() }, artistBrowseId = resolvedBrowseId)
+        }
+
+        if (parsedPage.topSongs.isEmpty() && fallbackTracks.isEmpty() && cleanName.isNotEmpty()) {
+            fallbackTracks = searchArtistSongs(cleanName).take(limit)
+        }
+
+        val topSongs = (parsedPage.topSongs + clearStandInAlbums(fallbackTracks, parsedPage.albums))
+            .distinctBy { it.id }
+            .take(limit)
+        val recentYear = topSongs.filter { t ->
             t.yearLabel.contains(targetYear) ||
                 t.linerNote.contains(targetYear) ||
                 t.album.contains(targetYear)
-        }.ifEmpty {
-            if (cleanName.isNotEmpty()) {
-                search("$cleanName $targetYear").filter {
-                    it.artist.contains(cleanName, ignoreCase = true) ||
-                        it.title.contains(cleanName, ignoreCase = true)
-                }.take(6)
-            } else {
-                emptyList()
-            }
         }
-        all to recentYear
+
+        parsedPage.copy(
+            artistBrowseId = parsedPage.artistBrowseId ?: resolvedBrowseId,
+            topSongs = topSongs,
+            recentReleases = recentYear
+        )
     }
 
     /**
@@ -900,6 +1013,13 @@ class YouTubeMusicProvider(
         private const val SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
         private const val MAX_SEARCH_CACHE_ENTRIES = 64
         private const val SEARCH_TIMEOUT_SECONDS = 6L
+
+        /** Browse results are cached at the size first asked for, so every album load uses this. */
+        const val ALBUM_TRACK_LIMIT = 50
+        private const val RECENT_RELEASES_PER_ARTIST = 2
+        private const val RECENT_TRACKS_PER_RELEASE = 5
+        private val ALBUM_HEADER_TYPES = setOf("album", "single", "ep")
+        private val RELEASE_YEAR_REGEX = Regex("""^(19|20)\d{2}$""")
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val VISITOR_DATA_REGEX = Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)"""")
         private val CLEN_REGEX = Regex("""[?&]clen=(\d+)""")
@@ -975,7 +1095,7 @@ class YouTubeMusicProvider(
         }
 
         fun parseBrowseTracks(root: JSONObject, limit: Int = 20): List<Track> {
-            val responsive = parseResponsiveItems(root, limit = limit)
+            val responsive = parseResponsiveItems(root, limit = limit, albumHeader = parseAlbumPageHeader(root))
             val twoRow = parseTwoRowTrackItems(root, limit = limit)
             return (responsive + twoRow).distinctBy { it.id }.take(limit)
         }
@@ -1017,7 +1137,289 @@ class YouTubeMusicProvider(
             return out
         }
 
-        private fun parseResponsiveItems(root: JSONObject, limit: Int): List<Track> {
+        /**
+         * Picks the artist page for [artistName], accepting only an artist with that name. Songs
+         * decide first, by how many of them agree, because same-named artists are common. When
+         * nobody has the full name, each credited artist ("A & B") is tried in order.
+         */
+        internal fun pickArtistBrowseId(
+            artistName: String,
+            songs: List<Track>,
+            artists: List<YtmRelatedArtist>
+        ): String? {
+            val fullName = CatalogPageAggregator.normalizeCatalogText(artistName)
+            val names = (listOf(fullName) + CatalogPageAggregator.splitArtistTokens(artistName))
+                .filter { it.isNotBlank() }
+                .distinct()
+            return names.firstNotNullOfOrNull { name ->
+                songs
+                    .filter { CatalogPageAggregator.normalizeCatalogText(it.artist) == name }
+                    .mapNotNull { song -> song.artistBrowseId?.trim()?.takeIf { it.startsWith("UC") } }
+                    .groupingBy { it }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
+                    ?: artists.firstOrNull {
+                        CatalogPageAggregator.normalizeCatalogText(it.name) == name
+                    }?.browseId
+            }
+        }
+
+        /**
+         * Search repeats the artist as the album when a song has none. Clears that, so the artist
+         * page doesn't show an album that doesn't exist, unless [albums] lists a self-titled one.
+         */
+        internal fun clearStandInAlbums(songs: List<Track>, albums: List<YtmArtistRelease>): List<Track> =
+            songs.map { song ->
+                val isStandIn = song.album.equals(song.artist, ignoreCase = true) &&
+                    albums.none { it.title.equals(song.album, ignoreCase = true) }
+                if (isStandIn) song.copy(album = "", yearLabel = "") else song
+            }
+
+        /** The newest single and album from [year], topped up from whichever list has more. */
+        internal fun pickReleasesFromYear(page: YtmArtistPage, year: String): List<YtmArtistRelease> {
+            val singles = page.singles.filter { it.yearLabel == year }
+            val albums = page.albums.filter { it.yearLabel == year }
+            return (singles.take(1) + albums.take(1) + singles.drop(1) + albums.drop(1))
+                .take(RECENT_RELEASES_PER_ARTIST)
+        }
+
+        internal fun parseArtistSearchResults(root: JSONObject): List<YtmRelatedArtist> {
+            val items = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicResponsiveListItemRenderer", items)
+            return items.mapNotNull { item ->
+                val browseId = item.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("browseEndpoint")
+                    ?.optString("browseId")
+                    ?.takeIf { it.startsWith("UC") }
+                    ?: return@mapNotNull null
+                val name = extractRunsText(item.optJSONArray("flexColumns")?.optJSONObject(0))
+                    ?: return@mapNotNull null
+                YtmRelatedArtist(browseId = browseId, name = name)
+            }
+        }
+
+        fun parseArtistPage(
+            root: JSONObject,
+            artistNameFallback: String,
+            artistBrowseId: String?,
+            limit: Int = 20
+        ): YtmArtistPage {
+            val immersiveHeaders = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicImmersiveHeaderRenderer", immersiveHeaders)
+            val visualHeaders = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicVisualHeaderRenderer", visualHeaders)
+            val header = immersiveHeaders.firstOrNull() ?: visualHeaders.firstOrNull()
+
+            val resolvedName = joinRuns(header?.optJSONObject("title")?.optJSONArray("runs"))
+                ?: artistNameFallback.takeIf { it.isNotBlank() }
+
+            val headerThumbs = header?.optJSONObject("foregroundThumbnail")
+                ?.optJSONObject("musicThumbnailRenderer")
+                ?.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails")
+                ?: header?.optJSONObject("thumbnail")
+                    ?.optJSONObject("musicThumbnailRenderer")
+                    ?.optJSONObject("thumbnail")
+                    ?.optJSONArray("thumbnails")
+            val portraitUri = extractLargestThumb(headerThumbs)
+
+            val descShelves = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicDescriptionShelfRenderer", descShelves)
+            val description = joinRuns(header?.optJSONObject("description")?.optJSONArray("runs"))
+                ?: descShelves.firstNotNullOfOrNull { shelf ->
+                    joinRuns(shelf.optJSONObject("description")?.optJSONArray("runs"))
+                }
+
+            val subBtn = header?.optJSONObject("subscriptionButton")
+                ?.optJSONObject("subscribeButtonRenderer")
+            val subscriberText = joinRuns(header?.optJSONObject("monthlyListenerCount")?.optJSONArray("runs"))
+                ?: joinRuns(subBtn?.optJSONObject("longSubscriberCountText")?.optJSONArray("runs"))
+                ?: joinRuns(subBtn?.optJSONObject("subscriberCountText")?.optJSONArray("runs"))
+                ?: descShelves.firstNotNullOfOrNull { shelf ->
+                    joinRuns(shelf.optJSONObject("subheader")?.optJSONArray("runs"))
+                }
+
+            val songShelves = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicShelfRenderer", songShelves)
+            val carouselShelves = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicCarouselShelfRenderer", carouselShelves)
+
+            val topSongs = mutableListOf<Track>()
+            val albums = mutableListOf<YtmArtistRelease>()
+            val singles = mutableListOf<YtmArtistRelease>()
+            val relatedArtists = mutableListOf<YtmRelatedArtist>()
+            val effectiveArtist = resolvedName ?: artistNameFallback
+
+            for (shelf in songShelves) {
+                val title = joinRuns(shelf.optJSONObject("title")?.optJSONArray("runs"))?.lowercase().orEmpty()
+                if (title.isEmpty() || title.contains("song")) {
+                    topSongs += parseResponsiveItems(shelf, limit = limit, blankUnknownAlbum = true)
+                }
+            }
+            if (topSongs.isEmpty()) {
+                topSongs += parseResponsiveItems(root, limit = limit, blankUnknownAlbum = true)
+            }
+
+            for (shelf in carouselShelves) {
+                val title = joinRuns(
+                    shelf.optJSONObject("header")
+                        ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+                        ?.optJSONObject("title")
+                        ?.optJSONArray("runs")
+                )?.lowercase().orEmpty()
+                when {
+                    title.contains("album") -> {
+                        albums += parseArtistReleaseItems(shelf, effectiveArtist, isSingle = false)
+                    }
+                    title.contains("single") || title.contains("ep") -> {
+                        singles += parseArtistReleaseItems(shelf, effectiveArtist, isSingle = true)
+                    }
+                    title.contains("fans might also like") ||
+                        title.contains("similar") ||
+                        title.contains("related") -> {
+                        relatedArtists += parseRelatedArtistItems(shelf)
+                    }
+                }
+            }
+
+            val cleanSelfId = artistBrowseId?.trim().orEmpty()
+            return YtmArtistPage(
+                artistName = resolvedName,
+                artistBrowseId = artistBrowseId,
+                artworkUri = portraitUri,
+                description = description,
+                subscriberText = subscriberText,
+                topSongs = topSongs.distinctBy { it.id }.take(limit),
+                albums = albums.distinctBy { it.browseId },
+                singles = singles.distinctBy { it.browseId },
+                relatedArtists = relatedArtists
+                    .filter { cleanSelfId.isEmpty() || it.browseId != cleanSelfId }
+                    .distinctBy { it.browseId }
+            )
+        }
+
+        private fun parseRelatedArtistItems(shelf: JSONObject): List<YtmRelatedArtist> {
+            val items = mutableListOf<JSONObject>()
+            collectNodesByKey(shelf, "musicTwoRowItemRenderer", items)
+            val out = mutableListOf<YtmRelatedArtist>()
+            for (item in items) {
+                val browseId = item.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("browseEndpoint")
+                    ?.optString("browseId")
+                    ?.takeIf { it.isNotBlank() && !it.startsWith("MPRE") && !it.startsWith("VL") }
+                    ?: continue
+                val name = joinRuns(item.optJSONObject("title")?.optJSONArray("runs"))
+                    ?: continue
+                val subscriberText = joinRuns(item.optJSONObject("subtitle")?.optJSONArray("runs")).orEmpty()
+                val thumbs = item.optJSONObject("thumbnailRenderer")
+                    ?.optJSONObject("musicThumbnailRenderer")
+                    ?.optJSONObject("thumbnail")
+                    ?.optJSONArray("thumbnails")
+                val artUrl = extractLargestThumb(thumbs)
+                out += YtmRelatedArtist(
+                    browseId = browseId,
+                    name = name,
+                    subscriberText = subscriberText,
+                    artworkUri = artUrl
+                )
+            }
+            return out
+        }
+
+        private fun parseArtistReleaseItems(
+            shelf: JSONObject,
+            artistFallback: String,
+            isSingle: Boolean
+        ): List<YtmArtistRelease> {
+            val items = mutableListOf<JSONObject>()
+            collectNodesByKey(shelf, "musicTwoRowItemRenderer", items)
+            val out = mutableListOf<YtmArtistRelease>()
+            for (item in items) {
+                val browseId = item.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("browseEndpoint")
+                    ?.optString("browseId")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: continue
+                val title = joinRuns(item.optJSONObject("title")?.optJSONArray("runs"))
+                    ?: continue
+                val subtitle = joinRuns(item.optJSONObject("subtitle")?.optJSONArray("runs")).orEmpty()
+                val parts = subtitle.split(" • ").map { it.trim() }.filter { it.isNotEmpty() }
+                val year = parts.firstOrNull { it.matches(Regex("""^(19|20)\d{2}$""")) } ?: ""
+                val thumbs = item.optJSONObject("thumbnailRenderer")
+                    ?.optJSONObject("musicThumbnailRenderer")
+                    ?.optJSONObject("thumbnail")
+                    ?.optJSONArray("thumbnails")
+                val artUrl = extractLargestThumb(thumbs)
+                out += YtmArtistRelease(
+                    browseId = browseId,
+                    title = title,
+                    artist = artistFallback,
+                    yearLabel = year,
+                    artworkUri = artUrl,
+                    isSingle = isSingle
+                )
+            }
+            return out
+        }
+
+        /** Details an album page shows once in its header and leaves out of the song rows. */
+        private data class AlbumPageHeader(
+            val title: String,
+            val artist: String?,
+            val artistBrowseId: String?,
+            val year: String,
+            val artworkUri: String?
+        )
+
+        /** Null for playlists and other pages, whose rows carry their own artist and cover. */
+        private fun parseAlbumPageHeader(root: JSONObject): AlbumPageHeader? {
+            val headers = mutableListOf<JSONObject>()
+            collectNodesByKey(root, "musicResponsiveHeaderRenderer", headers)
+            val header = headers.firstOrNull() ?: return null
+            val subtitleParts = joinRuns(header.optJSONObject("subtitle")?.optJSONArray("runs"))
+                .orEmpty()
+                .split("•")
+                .map { it.trim() }
+            if (subtitleParts.first().lowercase() !in ALBUM_HEADER_TYPES) return null
+            val title = joinRuns(header.optJSONObject("title")?.optJSONArray("runs")) ?: return null
+            val artistRuns = header.optJSONObject("straplineTextOne")?.optJSONArray("runs")
+            val artistRun = firstBrowseRun(artistRuns) { !it.startsWith("MPRE") }
+            return AlbumPageHeader(
+                title = title,
+                artist = artistRun?.first ?: joinRuns(artistRuns),
+                artistBrowseId = artistRun?.second,
+                year = subtitleParts.firstOrNull { it.matches(RELEASE_YEAR_REGEX) }.orEmpty(),
+                artworkUri = extractLargestThumb(
+                    header.optJSONObject("thumbnail")
+                        ?.optJSONObject("musicThumbnailRenderer")
+                        ?.optJSONObject("thumbnail")
+                        ?.optJSONArray("thumbnails")
+                )
+            )
+        }
+
+        /** The album a song row links to; artist pages and search put it in different columns. */
+        private fun linkedAlbumName(flexCols: JSONArray): String? =
+            (1 until flexCols.length()).firstNotNullOfOrNull { i ->
+                val runs = flexCols.optJSONObject(i)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+                    ?.optJSONArray("runs")
+                firstBrowseRun(runs) { it.startsWith("MPRE") }?.first
+            }
+
+        /**
+         * @param albumHeader fills in what album pages leave out of their rows.
+         * @param blankUnknownAlbum leaves the album empty when the row names none, instead of
+         * repeating the artist, which would show up as an album named after them.
+         */
+        private fun parseResponsiveItems(
+            root: JSONObject,
+            limit: Int,
+            albumHeader: AlbumPageHeader? = null,
+            blankUnknownAlbum: Boolean = false
+        ): List<Track> {
             val items = mutableListOf<JSONObject>()
             collectNodesByKey(root, "musicResponsiveListItemRenderer", items)
             val result = mutableListOf<Track>()
@@ -1042,7 +1444,8 @@ class YouTubeMusicProvider(
                     ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
                     ?.optJSONObject("text")
                     ?.optJSONArray("runs")
-                val subtitleRaw = joinRuns(subtitleRuns) ?: "YouTube Music"
+                val rowSubtitle = joinRuns(subtitleRuns)
+                val subtitleRaw = rowSubtitle ?: albumHeader?.artist ?: "YouTube Music"
                 val parts = subtitleRaw.split(" • ").map { it.trim() }.filter { it.isNotEmpty() }
 
                 val artistRun = firstBrowseRun(subtitleRuns) { !it.startsWith("MPRE") }
@@ -1050,17 +1453,31 @@ class YouTubeMusicProvider(
                     ?: parts.firstOrNull { !it.equals("Song", true) && !it.contains(":") }
                     ?: "Unknown Artist"
                 val artistBrowseId = artistRun?.second
+                    ?: albumHeader?.artistBrowseId?.takeIf { rowSubtitle == null }
                 val durationStr = parts.lastOrNull { it.contains(":") }
-                val durationMs = parseDurationMs(durationStr) ?: 210_000L
-                val album = parts.firstOrNull {
-                    it != artist && it != durationStr && !it.equals("Song", true) && !it.endsWith("plays")
-                } ?: artist
+                val fixedColumnText = joinRuns(
+                    item.optJSONArray("fixedColumns")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")
+                        ?.optJSONObject("text")
+                        ?.optJSONArray("runs")
+                )
+                val durationMs = parseDurationMs(fixedColumnText) ?: parseDurationMs(durationStr) ?: 210_000L
+                val album = albumHeader?.title
+                    ?: linkedAlbumName(flexCols)
+                    ?: if (blankUnknownAlbum) {
+                        ""
+                    } else {
+                        parts.firstOrNull {
+                            it != artist && it != durationStr && !it.equals("Song", true) && !it.endsWith("plays")
+                        } ?: artist
+                    }
 
                 val thumbs = item.optJSONObject("thumbnail")
                     ?.optJSONObject("musicThumbnailRenderer")
                     ?.optJSONObject("thumbnail")
                     ?.optJSONArray("thumbnails")
-                val artUrl = extractLargestThumb(thumbs)
+                val artUrl = extractLargestThumb(thumbs) ?: albumHeader?.artworkUri
 
                 result += Track(
                     id = "ytm_$videoId",
@@ -1075,7 +1492,11 @@ class YouTubeMusicProvider(
                     artworkUri = artUrl,
                     codecLabel = "YTM AUDIO",
                     formatShort = "YTM",
-                    yearLabel = album,
+                    yearLabel = when {
+                        albumHeader != null -> albumHeader.year
+                        blankUnknownAlbum -> ""
+                        else -> album
+                    },
                     linerNote = "YouTube Music ($subtitleRaw).",
                     ytmVideoId = videoId,
                     artistBrowseId = artistBrowseId

@@ -1,12 +1,15 @@
 package com.shabeki.player
 
 import com.shabeki.player.data.model.AlbumCrate
+import com.shabeki.player.data.model.ArtistAlbumSummary
 import com.shabeki.player.data.model.CatalogPageAggregator
 import com.shabeki.player.data.model.ListeningLogEntry
+import com.shabeki.player.data.model.RelatedArtistSummary
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.screens.formatArtistStatLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -271,6 +274,150 @@ class CatalogPageAggregatorTest {
         assertEquals(listOf("j"), snapshot.libraryTracks.map { it.id })
         assertEquals(1, snapshot.historyPlayCount)
         assertEquals("artist:john", snapshot.key)
+    }
+
+    @Test
+    fun buildArtistSnapshotPrioritizesPortraitMergesOnlineAlbumsAndFiltersRelated() {
+        val local1 = track(id = "l1", title = "So What", album = "Kind of Blue", year = "1959")
+        val kobCrate = crate(
+            id = "crate_kob",
+            title = "Kind of Blue",
+            artist = "Miles Davis",
+            year = "1959",
+            artworkUri = "content://art/kob",
+            tracks = listOf(local1)
+        )
+        val onlineKob = ArtistAlbumSummary(
+            id = "ytm_rel_MPRE_kob",
+            title = "Kind of Blue",
+            artist = "Miles Davis",
+            yearLabel = "1959",
+            artworkUri = "content://art/ytm_kob",
+            localCoverRes = null,
+            seedTrack = track(id = "s_kob", title = "Kind of Blue", album = "Kind of Blue", sourceType = SourceType.YTM),
+            trackCount = 0,
+            browseId = "MPRE_kob"
+        )
+        val onlineBitchesBrew = ArtistAlbumSummary(
+            id = "ytm_rel_MPRE_bb",
+            title = "Bitches Brew",
+            artist = "Miles Davis",
+            yearLabel = "1970",
+            artworkUri = "content://art/bb",
+            localCoverRes = null,
+            seedTrack = track(id = "s_bb", title = "Bitches Brew", album = "Bitches Brew", sourceType = SourceType.YTM),
+            trackCount = 0,
+            browseId = "MPRE_bb"
+        )
+        val single1 = ArtistAlbumSummary(
+            id = "ytm_rel_MPRE_s1",
+            title = "Blue in Green (Single)",
+            artist = "Miles Davis",
+            yearLabel = "1960",
+            artworkUri = "content://art/s1",
+            localCoverRes = null,
+            seedTrack = track(id = "s_1", title = "Blue in Green (Single)", album = "Blue in Green (Single)", sourceType = SourceType.YTM),
+            trackCount = 0,
+            browseId = "MPRE_s1",
+            isSingle = true
+        )
+        val single2 = ArtistAlbumSummary(
+            id = "ytm_rel_MPRE_s2",
+            title = "Tutu (Edit)",
+            artist = "Miles Davis",
+            yearLabel = "1986",
+            artworkUri = "content://art/s2",
+            localCoverRes = null,
+            seedTrack = track(id = "s_2", title = "Tutu (Edit)", album = "Tutu (Edit)", sourceType = SourceType.YTM),
+            trackCount = 0,
+            browseId = "MPRE_s2",
+            isSingle = true
+        )
+
+        val snapshot = CatalogPageAggregator.buildArtistSnapshot(
+            artistName = "Miles Davis",
+            artistBrowseId = "UC_MILES",
+            allTracks = listOf(local1),
+            crates = listOf(kobCrate),
+            logs = emptyList(),
+            onlineArtworkUri = "content://art/miles_portrait",
+            description = "  American jazz trumpeter and bandleader.  ",
+            subscriberText = "  1.4M monthly audience ",
+            onlineAlbums = listOf(onlineKob, onlineBitchesBrew),
+            onlineSingles = listOf(single1, single1.copy(id = "dup"), single2),
+            onlineRelatedArtists = listOf(
+                RelatedArtistSummary(browseId = "UC_MILES", name = "Miles Davis"),
+                RelatedArtistSummary(browseId = "UC_OTHER_SELF", name = "miles davis"),
+                RelatedArtistSummary(browseId = "UC_COLTRANE", name = "John Coltrane", subscriberText = "900K subscribers"),
+                RelatedArtistSummary(browseId = "UC_COLTRANE", name = "John Coltrane"),
+                RelatedArtistSummary(browseId = "UC_EVANS", name = "Bill Evans")
+            )
+        )
+
+        assertEquals("content://art/miles_portrait", snapshot.artworkUri)
+        assertEquals("American jazz trumpeter and bandleader.", snapshot.description)
+        assertEquals("1.4M monthly audience", snapshot.subscriberText)
+
+        assertEquals(listOf("Bitches Brew", "Kind of Blue"), snapshot.albums.map { it.title })
+        val mergedKob = snapshot.albums.first { it.title == "Kind of Blue" }
+        assertEquals(1, mergedKob.trackCount)
+        assertEquals("MPRE_kob", mergedKob.browseId)
+        val mergedBb = snapshot.albums.first { it.title == "Bitches Brew" }
+        assertEquals(0, mergedBb.trackCount)
+        assertEquals("MPRE_bb", mergedBb.browseId)
+
+        assertEquals(listOf("MPRE_s2", "MPRE_s1"), snapshot.singles.map { it.browseId })
+        assertEquals(listOf("UC_COLTRANE", "UC_EVANS"), snapshot.relatedArtists.map { it.browseId })
+
+        val blankMeta = CatalogPageAggregator.buildArtistSnapshot(
+            artistName = "Miles Davis",
+            artistBrowseId = "UC_MILES",
+            allTracks = emptyList(),
+            crates = emptyList(),
+            logs = emptyList(),
+            description = "   ",
+            subscriberText = ""
+        )
+        assertNull(blankMeta.description)
+        assertNull(blankMeta.subscriberText)
+    }
+
+    @Test
+    fun navidromeAlbumKeepsItsServerIdWhenAlsoOnYouTubeMusic() {
+        val owned = track(id = "nd_1", title = "So What", album = "Kind of Blue", sourceType = SourceType.NAVIDROME)
+            .copy(folderName = "nd-album-7")
+        fun online(id: String, title: String) = ArtistAlbumSummary(
+            id = "ytm_rel_$id",
+            title = title,
+            artist = "Miles Davis",
+            yearLabel = "1959",
+            artworkUri = null,
+            localCoverRes = null,
+            seedTrack = track(id = "s_$id", title = title, album = title, sourceType = SourceType.YTM),
+            trackCount = 0,
+            browseId = id
+        )
+        val albums = CatalogPageAggregator.buildArtistSnapshot(
+            artistName = "Miles Davis",
+            artistBrowseId = "UC_MILES",
+            allTracks = listOf(owned),
+            crates = emptyList(),
+            logs = emptyList(),
+            onlineAlbums = listOf(online("MPRE_kob", "Kind of Blue"), online("MPRE_bb", "Bitches Brew"))
+        ).albums.associateBy { it.title }
+
+        val ownedAlbum = albums.getValue("Kind of Blue")
+        assertEquals("MPRE_kob", ownedAlbum.browseId)
+        assertEquals("nd-album-7", ownedAlbum.remoteAlbumId)
+        assertEquals("MPRE_bb", albums.getValue("Bitches Brew").remoteAlbumId)
+    }
+
+    @Test
+    fun artistNameAfterLoadKeepsTheNameTheLibraryUses() {
+        assertEquals("Bill Evans", CatalogPageAggregator.artistNameAfterLoad("Bill Evans", "Bill Evans Trio"))
+        assertEquals("Rupam Islam", CatalogPageAggregator.artistNameAfterLoad("Rupam Islam & Fossils", "Rupam Islam"))
+        assertEquals("Miles Davis", CatalogPageAggregator.artistNameAfterLoad("miles davis", "Miles Davis"))
+        assertEquals("Miles Davis", CatalogPageAggregator.artistNameAfterLoad("Miles Davis", null))
     }
 
     @Test

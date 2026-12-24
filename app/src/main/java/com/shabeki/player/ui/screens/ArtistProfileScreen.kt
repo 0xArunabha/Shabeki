@@ -1,5 +1,11 @@
 package com.shabeki.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,12 +26,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,9 +51,11 @@ import androidx.compose.ui.unit.sp
 import com.shabeki.player.data.model.ArtistAlbumSummary
 import com.shabeki.player.data.model.ArtistProfileState
 import com.shabeki.player.data.model.CatalogPageAggregator
+import com.shabeki.player.data.model.RelatedArtistSummary
 import com.shabeki.player.data.model.SourceType
 import com.shabeki.player.data.model.Track
 import com.shabeki.player.ui.components.AnimatedEqualizerBars
+import com.shabeki.player.ui.components.KeyDefaults
 import com.shabeki.player.ui.components.KeyFinish
 import com.shabeki.player.ui.components.ShabekiBusy
 import com.shabeki.player.ui.components.ShabekiHeaderIconButton
@@ -63,8 +75,12 @@ import com.shabeki.player.ui.theme.NewsreaderFamily
 import com.shabeki.player.ui.theme.forScript
 import com.shabeki.player.ui.theme.stylizeScriptText
 
+private const val COLLAPSED_TOP_SONGS_LIMIT = 5
+private val PortraitFrameShape = RoundedCornerShape(6.dp)
+private val PortraitInnerShape = RoundedCornerShape(4.dp)
+
 /**
- * Full-screen Artist Profile overlay matching Shabeki's paper-and-walnut craft.
+ * Full-screen Artist Profile overlay matching Shabeki's quiet ceramic & paper craft.
  */
 @Composable
 fun ArtistProfileScreen(
@@ -82,6 +98,7 @@ fun ArtistProfileScreen(
     onOpenAlbum: (ArtistAlbumSummary) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenArtist: ((RelatedArtistSummary) -> Unit)? = null,
     onToggleFavorite: ((String) -> Unit)? = null,
     onAddTrackToPlaylist: ((Track) -> Unit)? = null,
     onPlayNext: ((Track) -> Unit)? = null,
@@ -89,13 +106,27 @@ fun ArtistProfileScreen(
     onToggleTrackOffline: ((Track) -> Unit)? = null,
     onShareTrackCard: ((Track) -> Unit)? = null,
     onStartRadio: ((Track) -> Unit)? = null,
-    bottomContentPadding: Dp = 24.dp
+    bottomContentPadding: Dp = 32.dp
 ) {
     val colors = LocalShabekiColors.current
     val typo = LocalShabekiTypography.current
+    val listState = rememberLazyListState()
+    var topSongsExpanded by remember(state.key) { mutableStateOf(false) }
+
+    val showCollapsedTitle by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 340
+        }
+    }
+
+    val artistTitle = state.artistName.ifBlank { "Artist" }
 
     val primaryQueue = remember(state.topSongs, state.libraryTracks, state.recentReleases) {
         state.topSongs.ifEmpty { state.libraryTracks }.ifEmpty { state.recentReleases }
+    }
+
+    val radioSeedTrack = remember(primaryQueue) {
+        primaryQueue.firstOrNull { !it.isLiveStream && it.sourceType != SourceType.AUDIOBOOK }
     }
 
     val heroSeedTrack = remember(
@@ -149,14 +180,49 @@ fun ArtistProfileScreen(
         )
     }
 
-    val distinctLibraryTracks = remember(state.topSongs, state.libraryTracks) {
+    val catalogSummaryLine = remember(state.albums.size, state.singles.size, state.topSongs.size, state.libraryTracks.size) {
+        buildList {
+            if (state.albums.isNotEmpty()) {
+                add("${state.albums.size} ${if (state.albums.size == 1) "ALBUM" else "ALBUMS"}")
+            }
+            if (state.singles.isNotEmpty()) {
+                add("${state.singles.size} ${if (state.singles.size == 1) "SINGLE" else "SINGLES"}")
+            }
+            val songCount = maxOf(state.topSongs.size, state.libraryTracks.size)
+            if (songCount > 0) {
+                add("$songCount ${if (songCount == 1) "TRACK" else "TRACKS"}")
+            }
+        }.joinToString("  ·  ")
+    }
+
+    val topSongKeys = remember(state.topSongs) {
+        state.topSongs.mapTo(HashSet(state.topSongs.size)) {
+            CatalogPageAggregator.trackIdentityKey(it)
+        }
+    }
+
+    val distinctRecentReleases = remember(state.recentReleases, topSongKeys) {
+        if (state.recentReleases.isEmpty()) {
+            emptyList()
+        } else {
+            state.recentReleases.filter { CatalogPageAggregator.trackIdentityKey(it) !in topSongKeys }
+        }
+    }
+
+    val distinctLibraryTracks = remember(state.libraryTracks, topSongKeys) {
         if (state.libraryTracks.isEmpty()) {
             emptyList()
         } else {
-            val topKeys = state.topSongs.mapTo(HashSet(state.topSongs.size)) {
-                CatalogPageAggregator.trackIdentityKey(it)
-            }
-            state.libraryTracks.filter { CatalogPageAggregator.trackIdentityKey(it) !in topKeys }
+            state.libraryTracks.filter { CatalogPageAggregator.trackIdentityKey(it) !in topSongKeys }
+        }
+    }
+
+    val canExpandTopSongs = state.topSongs.size > COLLAPSED_TOP_SONGS_LIMIT
+    val visibleTopSongs = remember(state.topSongs, topSongsExpanded, canExpandTopSongs) {
+        if (topSongsExpanded || !canExpandTopSongs) {
+            state.topSongs
+        } else {
+            state.topSongs.take(COLLAPSED_TOP_SONGS_LIMIT)
         }
     }
 
@@ -168,7 +234,10 @@ fun ArtistProfileScreen(
         onToggleTrackOffline != null ||
         onStartRadio != null
 
-    val hasAnyContent = primaryQueue.isNotEmpty() || state.albums.isNotEmpty()
+    val hasAnyContent = primaryQueue.isNotEmpty() ||
+        state.albums.isNotEmpty() ||
+        state.singles.isNotEmpty() ||
+        state.relatedArtists.isNotEmpty()
 
     Column(
         modifier = modifier
@@ -190,21 +259,60 @@ fun ArtistProfileScreen(
                 tint = colors.onSurface,
                 onClick = onBack
             )
-            Text(
-                text = "Artist",
-                style = typo.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            AnimatedContent(
+                targetState = showCollapsedTitle,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                },
+                modifier = Modifier.weight(1f),
+                label = "artist_topbar_title"
+            ) { collapsed ->
+                if (collapsed) {
+                    Text(
+                        text = stylizeScriptText(artistTitle, useSerif = true),
+                        style = typo.editorialSubhead.copy(
+                            fontFamily = NewsreaderFamily,
+                            fontSize = 18.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Medium
+                        ).forScript(artistTitle, useSerif = true),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = "ARTIST",
+                        style = typo.monoMicro,
+                        color = colors.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showCollapsedTitle && primaryQueue.isNotEmpty(),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
+            ) {
+                ShabekiHeaderIconButton(
+                    icon = ShabekiIcons.PlayArrow,
+                    contentDescription = "Play $artistTitle",
+                    tint = colors.primary,
+                    onClick = { onPlayAll(primaryQueue) }
+                )
+            }
         }
         ShabekiLedgerDivider()
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(top = 20.dp, bottom = bottomContentPadding)
+            contentPadding = PaddingValues(top = 18.dp, bottom = bottomContentPadding)
         ) {
             item(key = "artist_hero") {
                 Column(
@@ -213,32 +321,57 @@ fun ArtistProfileScreen(
                         .padding(horizontal = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Milled editorial portrait sleeve (no circular crop per Shabeki craft rules)
                     Box(
                         modifier = Modifier
-                            .size(144.dp)
-                            .shadow(8.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainerHigh)
+                            .size(156.dp)
+                            .shadow(10.dp, PortraitFrameShape)
+                            .clip(PortraitFrameShape)
+                            .background(colors.surfaceContainerLow)
                             .border(
-                                width = 0.75.dp,
-                                color = colors.outlineVariant.copy(alpha = 0.65f),
-                                shape = CircleShape
+                                width = 1.dp,
+                                color = colors.outlineVariant.copy(alpha = 0.72f),
+                                shape = PortraitFrameShape
                             )
+                            .padding(4.dp)
                     ) {
-                        TrackCoverImage(
-                            track = heroSeedTrack,
-                            resolveCoverResId = resolveCoverResId,
-                            contentDescription = state.artistName,
-                            contentScale = ContentScale.Crop,
-                            targetSizePx = 480,
-                            richFallback = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(PortraitInnerShape)
+                                .background(colors.surfaceContainerHigh)
+                                .border(
+                                    width = 0.5.dp,
+                                    color = colors.outlineVariant.copy(alpha = 0.4f),
+                                    shape = PortraitInnerShape
+                                )
+                        ) {
+                            TrackCoverImage(
+                                track = heroSeedTrack,
+                                resolveCoverResId = resolveCoverResId,
+                                contentDescription = state.artistName,
+                                contentScale = ContentScale.Crop,
+                                targetSizePx = 520,
+                                richFallback = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(16.dp))
 
-                    val artistTitle = state.artistName.ifBlank { "Artist" }
+                    if (catalogSummaryLine.isNotBlank()) {
+                        Text(
+                            text = catalogSummaryLine,
+                            style = typo.monoMicro,
+                            color = colors.outline,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+
                     Text(
                         text = stylizeScriptText(artistTitle, useSerif = true),
                         style = typo.crateDisplay.copy(
@@ -251,54 +384,90 @@ fun ArtistProfileScreen(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (statLine.isNotBlank()) {
+                    val heroSubLine = remember(state.subscriberText, statLine) {
+                        listOfNotNull(
+                            state.subscriberText?.takeIf { it.isNotBlank() },
+                            statLine.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ")
+                    }
+                    if (heroSubLine.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = statLine,
+                            text = heroSubLine,
                             style = typo.body.copy(fontSize = 13.sp),
                             color = colors.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Spacer(Modifier.height(18.dp))
 
+                    val showRadioButton = onStartRadio != null
+                    val keyPadding = if (showRadioButton) {
+                        PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    } else {
+                        KeyDefaults.ContentPadding
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ShabekiKey(
                             onClick = { onPlayAll(primaryQueue) },
                             enabled = primaryQueue.isNotEmpty(),
                             finish = KeyFinish.Ivory,
+                            contentPadding = keyPadding,
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
                                 imageVector = ShabekiIcons.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(text = "Play", maxLines = 1)
                         }
                         ShabekiKey(
                             onClick = { onShuffleAll(primaryQueue) },
                             enabled = primaryQueue.isNotEmpty(),
                             finish = KeyFinish.Cap,
+                            contentPadding = keyPadding,
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
                                 imageVector = ShabekiIcons.Shuffle,
                                 contentDescription = null,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(text = "Shuffle", maxLines = 1)
+                        }
+                        if (showRadioButton) {
+                            ShabekiKey(
+                                onClick = { radioSeedTrack?.let { onStartRadio?.invoke(it) } },
+                                enabled = radioSeedTrack != null,
+                                finish = KeyFinish.Cap,
+                                contentPadding = keyPadding,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = ShabekiIcons.Radio,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(text = "Radio", maxLines = 1)
+                            }
                         }
                     }
 
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(Modifier.height(20.dp))
+                    ShabekiLedgerDivider()
+                    Spacer(Modifier.height(18.dp))
                 }
             }
 
@@ -372,16 +541,16 @@ fun ArtistProfileScreen(
                     }
                 }
 
-                if (state.topSongs.isNotEmpty()) {
+                if (visibleTopSongs.isNotEmpty()) {
                     item(key = "artist_top_header") {
-                        MusicShelfHeader(
+                        ArtistSectionHeader(
                             title = "Top songs",
-                            horizontalPadding = 18.dp,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+                            count = state.topSongs.size,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
                         )
                     }
                     itemsIndexed(
-                        items = state.topSongs,
+                        items = visibleTopSongs,
                         key = { index, track -> "art_top_${index}_${track.id}" }
                     ) { index, track ->
                         val isActive = activeTrackId != null && track.id == activeTrackId
@@ -389,7 +558,7 @@ fun ArtistProfileScreen(
                         val sub = listOf(
                             track.album.trim(),
                             track.yearLabel.trim()
-                        ).filter { it.isNotEmpty() }.joinToString(", ")
+                        ).filter { it.isNotEmpty() }.distinct().joinToString(", ")
 
                         Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                             CatalogNumberedSongRow(
@@ -418,7 +587,7 @@ fun ArtistProfileScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(42.dp)
-                                            .clip(RoundedCornerShape(3.dp))
+                                            .clip(RoundedCornerShape(4.dp))
                                             .background(colors.surfaceContainerHigh)
                                     ) {
                                         TrackCoverImage(
@@ -434,6 +603,19 @@ fun ArtistProfileScreen(
                             )
                         }
                     }
+
+                    if (canExpandTopSongs) {
+                        item(key = "artist_top_expand") {
+                            ArtistExpandSongsToggle(
+                                expanded = topSongsExpanded,
+                                totalCount = state.topSongs.size,
+                                onToggle = { topSongsExpanded = !topSongsExpanded },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
 
                 if (state.albums.isNotEmpty()) {
@@ -441,12 +623,12 @@ fun ArtistProfileScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 24.dp),
+                                .padding(top = 22.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            MusicShelfHeader(
+                            ArtistSectionHeader(
                                 title = "Albums",
-                                horizontalPadding = 18.dp
+                                count = state.albums.size
                             )
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 18.dp),
@@ -470,16 +652,50 @@ fun ArtistProfileScreen(
                     }
                 }
 
-                if (state.recentReleases.isNotEmpty()) {
+                if (state.singles.isNotEmpty()) {
+                    item(key = "artist_singles_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 22.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ArtistSectionHeader(
+                                title = "Singles & EPs",
+                                count = state.singles.size
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = state.singles,
+                                    key = { index, single -> "art_sng_${index}_${single.id}" }
+                                ) { _, single ->
+                                    ArtistAlbumCard(
+                                        album = single,
+                                        resolveCoverResId = resolveCoverResId,
+                                        onClick = { onOpenAlbum(single) }
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                ShelfLedge(height = 4.dp)
+                            }
+                        }
+                    }
+                }
+
+                if (distinctRecentReleases.isNotEmpty()) {
                     item(key = "artist_recent_header") {
-                        MusicShelfHeader(
+                        ArtistSectionHeader(
                             title = "Recent releases",
-                            horizontalPadding = 18.dp,
+                            count = distinctRecentReleases.size,
                             modifier = Modifier.padding(top = 24.dp, bottom = 6.dp)
                         )
                     }
                     itemsIndexed(
-                        items = state.recentReleases,
+                        items = distinctRecentReleases,
                         key = { index, track -> "art_rec_${index}_${track.id}" }
                     ) { _, track ->
                         val isActive = activeTrackId != null && track.id == activeTrackId
@@ -497,7 +713,7 @@ fun ArtistProfileScreen(
                                 ),
                                 showOverflow = hasOverflowActions,
                                 resolveCoverResId = resolveCoverResId,
-                                onClick = { onPlayTrack(track, state.recentReleases) },
+                                onClick = { onPlayTrack(track, distinctRecentReleases) },
                                 onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track.id) } },
                                 onAddToPlaylist = onAddTrackToPlaylist?.let { cb -> { cb(track) } },
                                 onPlayNext = onPlayNext?.let { cb -> { cb(track) } },
@@ -513,9 +729,9 @@ fun ArtistProfileScreen(
 
                 if (distinctLibraryTracks.isNotEmpty()) {
                     item(key = "artist_library_header") {
-                        MusicShelfHeader(
+                        ArtistSectionHeader(
                             title = "In your library",
-                            horizontalPadding = 18.dp,
+                            count = distinctLibraryTracks.size,
                             modifier = Modifier.padding(top = 24.dp, bottom = 6.dp)
                         )
                     }
@@ -551,8 +767,293 @@ fun ArtistProfileScreen(
                         }
                     }
                 }
+
+                if (state.relatedArtists.isNotEmpty() && onOpenArtist != null) {
+                    item(key = "artist_related_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ArtistSectionHeader(
+                                title = "Related artists",
+                                count = state.relatedArtists.size
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = state.relatedArtists,
+                                    key = { index, related -> "art_rel_${index}_${related.browseId}" }
+                                ) { _, related ->
+                                    RelatedArtistCard(
+                                        artist = related,
+                                        resolveCoverResId = resolveCoverResId,
+                                        onClick = { onOpenArtist(related) }
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                ShelfLedge(height = 4.dp)
+                            }
+                        }
+                    }
+                }
+
+                val bioText = state.description?.trim().orEmpty()
+                if (bioText.isNotEmpty()) {
+                    item(key = "artist_bio_section") {
+                        ArtistBioCard(
+                            artistKey = state.key,
+                            bio = bioText,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 18.dp, end = 18.dp, top = 26.dp)
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ArtistBioCard(
+    artistKey: String,
+    bio: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    var expanded by remember(artistKey) { mutableStateOf(false) }
+    var hasOverflow by remember(artistKey, bio) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.surfaceContainerLow)
+            .border(
+                width = 0.75.dp,
+                color = colors.outlineVariant.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "LINER NOTES",
+            style = typo.monoMicro,
+            color = colors.outline,
+            maxLines = 1
+        )
+        Text(
+            text = stylizeScriptText(bio),
+            style = typo.body.copy(fontSize = 13.5.sp, lineHeight = 20.sp).forScript(bio),
+            color = colors.onSurface,
+            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded && result.hasVisualOverflow) {
+                    hasOverflow = true
+                }
+            }
+        )
+        if (hasOverflow || expanded) {
+            val toggleLabel = if (expanded) "Show less" else "Read more"
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(role = Role.Button, onClickLabel = toggleLabel) {
+                        expanded = !expanded
+                    }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = toggleLabel,
+                    style = typo.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                    color = colors.primary
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = if (expanded) ShabekiIcons.ExpandLess else ShabekiIcons.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedArtistCard(
+    artist: RelatedArtistSummary,
+    resolveCoverResId: (String?) -> Int,
+    onClick: () -> Unit
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    val coverSeed = remember(artist.browseId, artist.name, artist.artworkUri) {
+        Track(
+            id = "rel_${artist.browseId}",
+            title = artist.name,
+            artist = artist.name,
+            album = "",
+            catalogNumber = "",
+            sideCode = "",
+            durationMs = 0L,
+            sourceType = SourceType.YTM,
+            mediaUri = "",
+            artworkUri = artist.artworkUri,
+            artistBrowseId = artist.browseId
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .width(120.dp)
+            .shabekiTactilePress(pressedScale = 0.97f, enableHaptic = true)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Open ${artist.name}",
+                onClick = onClick
+            ),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(120.dp)
+                .clip(PortraitFrameShape)
+                .background(colors.surfaceContainerLow)
+                .border(
+                    width = 0.75.dp,
+                    color = colors.outlineVariant.copy(alpha = 0.65f),
+                    shape = PortraitFrameShape
+                )
+                .padding(3.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(PortraitInnerShape)
+                    .background(colors.surfaceContainerHigh)
+            ) {
+                TrackCoverImage(
+                    track = coverSeed,
+                    resolveCoverResId = resolveCoverResId,
+                    contentDescription = artist.name,
+                    contentScale = ContentScale.Crop,
+                    targetSizePx = 320,
+                    richFallback = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Text(
+            text = stylizeScriptText(artist.name, useSerif = true),
+            style = typo.editorialSubhead.copy(
+                fontFamily = NewsreaderFamily,
+                fontSize = 14.5.sp,
+                lineHeight = 18.sp
+            ).forScript(artist.name, useSerif = true),
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (artist.subscriberText.isNotBlank()) {
+            Text(
+                text = artist.subscriberText,
+                style = typo.body.copy(fontSize = 11.5.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun ArtistSectionHeader(
+    title: String,
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(
+            text = stylizeScriptText(title, useSerif = true),
+            style = typo.trackHeadline.copy(
+                fontFamily = NewsreaderFamily,
+                fontSize = 21.sp,
+                lineHeight = 26.sp
+            ).forScript(title, useSerif = true),
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+        Text(
+            text = count.toString(),
+            style = typo.monoMicro,
+            color = colors.outline,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ArtistExpandSongsToggle(
+    expanded: Boolean,
+    totalCount: Int,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalShabekiColors.current
+    val typo = LocalShabekiTypography.current
+    val label = if (expanded) "Show fewer" else "Show all $totalCount songs"
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.surfaceContainerLow)
+            .border(
+                width = 0.75.dp,
+                color = colors.outlineVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .shabekiTactilePress(pressedScale = 0.985f)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = typo.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            color = colors.primary,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = if (expanded) ShabekiIcons.ExpandLess else ShabekiIcons.ExpandMore,
+            contentDescription = null,
+            tint = colors.primary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -654,6 +1155,7 @@ private fun ArtistCompactSongRow(
     val subtitle = remember(track.album, track.yearLabel) {
         listOf(track.album.trim(), track.yearLabel.trim())
             .filter { it.isNotEmpty() }
+            .distinct()
             .joinToString(", ")
     }
 
@@ -674,7 +1176,7 @@ private fun ArtistCompactSongRow(
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(colors.surfaceContainerHigh)
         ) {
             TrackCoverImage(

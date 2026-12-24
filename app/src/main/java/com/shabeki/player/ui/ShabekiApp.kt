@@ -1785,7 +1785,8 @@ fun ShabekiApp(
                             onPlayTrack = { track, queue ->
                                 viewModel.playTrack(track, queue, openPlatterAfter = false)
                             },
-                            onOpenAlbum = { summary -> viewModel.openAlbumDetail(summary.seedTrack) },
+                            onOpenAlbum = { summary -> viewModel.openAlbumDetail(summary) },
+                            onOpenArtist = { related -> viewModel.openArtistProfile(related.name, related.browseId) },
                             onRetry = viewModel::retryArtistProfile,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddTrackToPlaylist = viewModel::requestAddToPlaylist,
@@ -1793,7 +1794,12 @@ fun ShabekiApp(
                             onAddToQueue = viewModel::addToQueue,
                             onToggleTrackOffline = viewModel::toggleOfflineYtmTrack,
                             onShareTrackCard = { t -> viewModel.shareTrackCard(context, t) },
-                            onStartRadio = { t -> viewModel.startRadio(t, openPlatterAfter = false) }
+                            onStartRadio = { t -> viewModel.startRadio(t, openPlatterAfter = false) },
+                            bottomContentPadding = if (playback.currentTrack != null || !uiState.statusBanner.isNullOrBlank()) {
+                                88.dp
+                            } else {
+                                32.dp
+                            }
                         )
                     }
                 }

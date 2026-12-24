@@ -13,6 +13,7 @@ import com.shabeki.player.data.db.BookBookmarkEntity
 import com.shabeki.player.data.db.BookHighlightEntity
 import com.shabeki.player.data.model.AcousticsState
 import com.shabeki.player.data.model.AlbumCrate
+import com.shabeki.player.data.model.ArtistAlbumSummary
 import com.shabeki.player.data.model.AudioGearProfile
 import com.shabeki.player.data.model.BookEdition
 import com.shabeki.player.data.model.BookItem
@@ -1570,6 +1571,7 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
 
     fun openAlbumDetail(seedTrack: Track) = musicCoordinator.openAlbumDetail(seedTrack)
     fun openAlbumDetail(crate: AlbumCrate) = musicCoordinator.openAlbumDetail(crate)
+    fun openAlbumDetail(summary: ArtistAlbumSummary) = musicCoordinator.openAlbumDetail(summary)
     fun retryAlbumDetail() = musicCoordinator.retryAlbumDetail()
     fun dismissAlbumDetail() = musicCoordinator.dismissAlbumDetail()
 

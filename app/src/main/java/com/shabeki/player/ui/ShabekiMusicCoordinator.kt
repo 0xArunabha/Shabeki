@@ -11,8 +11,10 @@ import com.shabeki.player.data.lyrics.LyricsAutoSyncEngine
 import com.shabeki.player.data.lyrics.LyricsRepository
 import com.shabeki.player.data.model.AlbumCrate
 import com.shabeki.player.data.model.AlbumDetailState
+import com.shabeki.player.data.model.ArtistAlbumSummary
 import com.shabeki.player.data.model.ArtistProfileState
 import com.shabeki.player.data.model.CatalogPageAggregator
+import com.shabeki.player.data.model.RelatedArtistSummary
 import com.shabeki.player.data.model.LastSessionMode
 import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.LyricLine
@@ -33,6 +35,9 @@ import com.shabeki.player.data.source.RadioBrowserProvider
 import com.shabeki.player.data.source.RadioSearchResult
 import com.shabeki.player.data.source.RecommendationEngine
 import com.shabeki.player.data.source.ScrobbleClient
+import com.shabeki.player.data.source.YouTubeMusicProvider
+import com.shabeki.player.data.source.YtmArtistPage
+import com.shabeki.player.data.source.YtmArtistRelease
 import com.shabeki.player.data.source.YtmCacheManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
@@ -467,6 +472,19 @@ internal class ShabekiMusicCoordinator(
         )
     }
 
+    fun openAlbumDetail(summary: ArtistAlbumSummary) {
+        val albumTitle = summary.title.trim().ifBlank { summary.seedTrack.album.trim() }.ifBlank { return }
+        val artistName = summary.artist.trim().ifBlank { summary.seedTrack.artist.trim() }
+        openAlbumDetailInternal(
+            albumTitle = albumTitle,
+            artistName = artistName,
+            seedTrack = summary.seedTrack,
+            extraTracks = emptyList(),
+            yearLabel = summary.yearLabel,
+            albumIdHint = summary.remoteAlbumId
+        )
+    }
+
     private fun openAlbumDetailInternal(
         albumTitle: String,
         artistName: String,
@@ -575,13 +593,25 @@ internal class ShabekiMusicCoordinator(
                         }
                     }
                     SourceType.YTM -> {
-                        val query = "${initial.artist} ${initial.title}".trim()
-                        val candidates = repository.ytmProvider.search(query)
-                        CatalogPageAggregator.filterTracksForAlbum(
-                            candidates = candidates,
-                            albumTitle = initial.title,
-                            artistName = initial.artist
-                        )
+                        val browseId = initial.albumId?.takeIf {
+                            it.startsWith("MPRE") || it.startsWith("OLAK")
+                        }
+                        val browsed = if (browseId != null) {
+                            repository.ytmProvider.loadBrowseTracks(browseId, limit = YouTubeMusicProvider.ALBUM_TRACK_LIMIT)
+                        } else {
+                            emptyList()
+                        }
+                        if (browsed.isNotEmpty()) {
+                            browsed
+                        } else {
+                            val query = "${initial.artist} ${initial.title}".trim()
+                            val candidates = repository.ytmProvider.search(query)
+                            CatalogPageAggregator.filterTracksForAlbum(
+                                candidates = candidates,
+                                albumTitle = initial.title,
+                                artistName = initial.artist
+                            )
+                        }
                     }
                     else -> emptyList()
                 }
@@ -630,9 +660,12 @@ internal class ShabekiMusicCoordinator(
         artistLoadJob?.cancel()
         val currentState = uiState.value
         val curAlbum = currentState.albumDetailState
+        val curArtist = currentState.artistProfileState
         if (curAlbum != null) {
             musicOverlayStack.addLast(MusicOverlayEntry.Album(curAlbum, activeAlbumSeedTrack))
-        } else if (currentState.artistProfileState == null) {
+        } else if (curArtist != null) {
+            musicOverlayStack.addLast(MusicOverlayEntry.Artist(curArtist, activeArtistSeedTrack))
+        } else {
             musicOverlayStack.clear()
         }
         activeArtistSeedTrack = seedTrack
@@ -694,8 +727,8 @@ internal class ShabekiMusicCoordinator(
         artistLoadJob = scope.launch {
             val year = Calendar.getInstance().get(Calendar.YEAR).toString()
             var fetchError = false
-            val (onlineTop, onlineRecent) = try {
-                repository.ytmProvider.loadArtistCatalog(
+            val page = try {
+                repository.ytmProvider.loadArtistPage(
                     artistBrowseId = artistBrowseId,
                     artistName = artistName,
                     targetYear = year,
@@ -705,19 +738,40 @@ internal class ShabekiMusicCoordinator(
                 throw ce
             } catch (_: Throwable) {
                 fetchError = true
-                emptyList<Track>() to emptyList()
+                YtmArtistPage()
+            }
+            val resolvedBrowseId = page.artistBrowseId ?: artistBrowseId
+            val onlineAlbums = page.albums.map { it.toArtistAlbumSummary(resolvedBrowseId) }
+            val onlineSingles = page.singles.map { it.toArtistAlbumSummary(resolvedBrowseId) }
+            val onlineRelatedArtists = page.relatedArtists.map { rel ->
+                RelatedArtistSummary(
+                    browseId = rel.browseId,
+                    name = rel.name,
+                    subscriberText = rel.subscriberText,
+                    artworkUri = rel.artworkUri
+                )
             }
             val currentState = uiState.value
             val rebuilt = CatalogPageAggregator.buildArtistSnapshot(
-                artistName = artistName,
-                artistBrowseId = artistBrowseId,
+                artistName = CatalogPageAggregator.artistNameAfterLoad(artistName, page.artistName),
+                artistBrowseId = resolvedBrowseId,
                 allTracks = currentState.allTracks,
                 crates = currentState.crates,
                 logs = listeningLogs?.value.orEmpty(),
-                onlineTracks = onlineTop,
-                recentOnline = onlineRecent
+                onlineTracks = page.topSongs,
+                recentOnline = page.recentReleases,
+                onlineArtworkUri = page.artworkUri,
+                description = page.description,
+                subscriberText = page.subscriberText,
+                onlineAlbums = onlineAlbums,
+                onlineSingles = onlineSingles,
+                onlineRelatedArtists = onlineRelatedArtists
             )
-            val hasAnyOnline = onlineTop.isNotEmpty() || onlineRecent.isNotEmpty()
+            val hasAnyOnline = page.topSongs.isNotEmpty() ||
+                page.recentReleases.isNotEmpty() ||
+                onlineAlbums.isNotEmpty() ||
+                onlineSingles.isNotEmpty() ||
+                onlineRelatedArtists.isNotEmpty()
             uiState.update { state ->
                 if (state.artistProfileState?.key != requestKey) {
                     state
@@ -737,7 +791,55 @@ internal class ShabekiMusicCoordinator(
                     )
                 }
             }
+
+            // Needs up to two more requests, so the page is shown first and this section follows.
+            val recentTracks = try {
+                repository.ytmProvider.loadRecentReleaseTracks(page, year)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (recentTracks.isNotEmpty()) {
+                uiState.update { state ->
+                    val open = state.artistProfileState
+                    if (open?.key != requestKey) {
+                        state
+                    } else {
+                        state.copy(artistProfileState = open.copy(recentReleases = recentTracks))
+                    }
+                }
+            }
         }
+    }
+
+    private fun YtmArtistRelease.toArtistAlbumSummary(artistBrowseId: String?): ArtistAlbumSummary {
+        val seed = Track(
+            id = "ytm_rel_$browseId",
+            title = title,
+            artist = artist,
+            album = title,
+            catalogNumber = "",
+            sideCode = "",
+            durationMs = 0L,
+            sourceType = SourceType.YTM,
+            mediaUri = "",
+            artworkUri = artworkUri,
+            yearLabel = yearLabel,
+            artistBrowseId = artistBrowseId
+        )
+        return ArtistAlbumSummary(
+            id = "ytm_rel_$browseId",
+            title = title,
+            artist = artist,
+            yearLabel = yearLabel,
+            artworkUri = artworkUri,
+            localCoverRes = null,
+            seedTrack = seed,
+            trackCount = 0,
+            browseId = browseId,
+            isSingle = isSingle
+        )
     }
 
     private fun extractArchiveIdentifier(track: Track): String? {
@@ -1033,9 +1135,9 @@ internal class ShabekiMusicCoordinator(
                 emptyList()
             }
             val year = Calendar.getInstance().get(Calendar.YEAR).toString()
-            val (artistSongs, _) = runCatching {
-                repository.ytmProvider.loadArtistCatalog(fallbackSeed.artistBrowseId, fallbackSeed.artist, year, limit = 15)
-            }.getOrDefault(emptyList<Track>() to emptyList())
+            val artistSongs = runCatching {
+                repository.ytmProvider.loadArtistPage(fallbackSeed.artistBrowseId, fallbackSeed.artist, year, limit = 15).topSongs
+            }.getOrDefault(emptyList())
             val cachedRel = runCatching { repository.getCachedRelatedSongs(fallbackSeed.id, 15) }
                 .getOrDefault(emptyList())
             val rawLibraryFallback = state.allTracks.filter { it.sourceType != SourceType.AUDIOBOOK && !it.isLiveStream }

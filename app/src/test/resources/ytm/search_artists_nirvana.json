@@ -1,0 +1,373 @@
+{
+ "contents": {
+  "tabbedSearchResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "title": "YT Music",
+      "selected": true,
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicShelfRenderer": {
+           "title": {
+            "runs": [
+             {
+              "text": "Artists"
+             }
+            ]
+           },
+           "contents": [
+            {
+             "musicResponsiveListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/yoFwkvvbmM3u7q0VM_HpjCnsaViQx3gWuycm5OsdmRqWBHL4LyIpNQ5kemdcoW7zrGETTutR_5c_xk8=w120-h120-p-l90-rj",
+                   "width": 120,
+                   "height": 120
+                  }
+                 ]
+                }
+               }
+              },
+              "flexColumns": [
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Nirvana"
+                   }
+                  ]
+                 }
+                }
+               },
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Artist"
+                   },
+                   {
+                    "text": " • "
+                   },
+                   {
+                    "text": "71.3M monthly audience"
+                   }
+                  ]
+                 }
+                }
+               }
+              ],
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCrPe3hLA51968GwxHSZ1llw"
+               }
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/O339XNbfMDKTA874KjOYYeOQfzyrYraG7pmpzAArEMX8_03y2NfpT9HRG-12G5rdKNTv97F7dXU1KEA=w120-h120-p-l90-rj",
+                   "width": 120,
+                   "height": 120
+                  }
+                 ]
+                }
+               }
+              },
+              "flexColumns": [
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Kurt Cobain"
+                   }
+                  ]
+                 }
+                }
+               },
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Artist"
+                   },
+                   {
+                    "text": " • "
+                   },
+                   {
+                    "text": "786K monthly audience"
+                   }
+                  ]
+                 }
+                }
+               }
+              ],
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UC9wzL8oSw8lD6ucrTSS6C_Q"
+               }
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/y7_qhG7SEcAS8BFyDtt8oqpF3VhF-wX0nssgDPjDfRR3iu59OW47oFH-K5igN1YuVtWC0lj4cU-wxGA=w120-h120-l90-rj",
+                   "width": 120,
+                   "height": 120
+                  }
+                 ]
+                }
+               }
+              },
+              "flexColumns": [
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "ki nirvana"
+                   }
+                  ]
+                 }
+                }
+               },
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Artist"
+                   },
+                   {
+                    "text": " • "
+                   },
+                   {
+                    "text": "30 subscribers"
+                   }
+                  ]
+                 }
+                }
+               }
+              ],
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCl-HUr7C6cv-kKqAs0jNqzg"
+               }
+              }
+             }
+            },
+            {
+             "musicResponsiveListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/_u2ZdTaNP--7ZwtugIKUY8ggYRRaMexJ0vKxl0dbBaNm7u0dRhMcikGl4Gm2UaDcnk5RGugMtpTrmp4=w120-h120-l90-rj",
+                   "width": 120,
+                   "height": 120
+                  }
+                 ]
+                }
+               }
+              },
+              "flexColumns": [
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Abbondanza Nirvana"
+                   }
+                  ]
+                 }
+                }
+               },
+               {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                 "text": {
+                  "runs": [
+                   {
+                    "text": "Artist"
+                   }
+                  ]
+                 }
+                }
+               }
+              ],
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCmnFlwwNdM3Ww8ymOtEFRlg"
+               }
+              }
+             }
+            }
+           ],
+           "continuations": [
+            {
+             "nextContinuationData": {
+              "continuation": "EvgFEgdOaXJ2YW5hGuwFRWdXS0FRSWdBVWdVYWdvUUF4QUVFQWtRQ2hBRmdnRVlWVU55VUdVemFFeEJOVEU1TmpoSGQzaElVMW94Ykd4M2dnRVlWVU01ZDNwTU9HOVRkemhzUkRaMVkzSlVVMU0yUTE5UmdnRVlWVU5zTFVoVmNqZERObU4yTFd0TGNVRnpNR3BPY1hwbmdnRVlWVU50Ymtac2QzZE9aRTB6VjNjNGVXMVBkRVZHVW14bmdnRVlWVU5zUjFaQmFuUjZNMUpTVjJvMFJETmpWMDR5ZFMxM2dnRVlWVU5DUTJwbU9FdFFVbEEyYTJka2MxWjNhMWxmYzFwM2dnRVlWVU5UWDJOMU9VMTRZakEyWTJwblYydGxZVVJOY1hWbmdnRVlWVU0wUm5oMGRUWTVORTFLTlZONFdGaEpORWhLWjBaM2dnRVlWVU0xWjFSV01Yb3lhWGRaU0RSNVNWbDVjRlUzTlZsM2dnRVlWVU5qU2tsM2NrNXFaSEZUTmxwNWJrMUlObU42VWxoUmdnRVlWVU5yVDFCNVNrWk5VVU5YWnpsTE0zWnVUakYzU1RobmdnRVlWVU5oVEdsU05XSmlUbGhsVEhWbGJ6QkdVa2R2Ym10M2dnRVlWVU15T0VoVVMxcG5NRWt6TUc0d09GUjJlbEpNTlRCQmdnRVlWVU5oYTFCT2FVUTVjbDlHTVdrM2JHRmZWMU5GVVZKQmdnRVlWVU10UzNWS1ZUQjZia05QVmxoc2IzSk5iMVJZV2tsQmdnRVlWVU4yUW1GaVptcHlUR0V3Y0hSRllrbHBiMVZXYzBkQmdnRVlWVU5RTlVnelpHRTNMVTF2UWs5dVl6Rk1jVTVXTlU1bmdnRVlWVU5WZWtnMGJGTm1OR2RTVDFCNk1HSTBXbDl1WVd0UmdnRVlWVU5zUVcxTk5WRjVObkJtUnpNd0xXMTFUM0JKU1RGM2dnRVlWVU00WDB4WlozTkhPV2MzV2tzd1EwNXlPRGRTZWt0Mxjx6tAu"
+             }
+            }
+           ]
+          }
+         }
+        ],
+        "header": {
+         "chipCloudRenderer": {
+          "chips": [
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_SECONDARY"
+             },
+             "navigationEndpoint": {
+              "searchEndpoint": {
+               "query": "Nirvana"
+              }
+             },
+             "icon": {
+              "iconType": "CLOSE"
+             },
+             "isSelected": false,
+             "uniqueId": "Clear filters"
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_DEFAULT"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Songs"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "searchEndpoint": {
+               "query": "Nirvana"
+              }
+             },
+             "isSelected": false,
+             "uniqueId": "Songs"
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_DEFAULT"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Videos"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "searchEndpoint": {
+               "query": "Nirvana"
+              }
+             },
+             "isSelected": false,
+             "uniqueId": "Videos"
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_DEFAULT"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Albums"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "searchEndpoint": {
+               "query": "Nirvana"
+              }
+             },
+             "isSelected": false,
+             "uniqueId": "Albums"
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_DEFAULT"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Community playlists"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "searchEndpoint": {
+               "query": "Nirvana"
+              }
+             },
+             "isSelected": false,
+             "uniqueId": "Community playlists"
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_PRIMARY"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Artists"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "searchEndpoint": {
+               "query": "Nirvana"
+              }
+             },
+             "isSelected": true,
+             "uniqueId": "Artists"
+            }
+           }
+          ],
+          "collapsedRowCount": 1,
+          "horizontalScrollable": true
+         }
+        }
+       }
+      },
+      "tabIdentifier": "music_search_catalog"
+     }
+    }
+   ]
+  }
+ }
+}
