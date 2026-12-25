@@ -16,8 +16,6 @@ import com.shabeki.player.R
 import com.shabeki.player.data.source.MonthRecord
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -321,18 +319,19 @@ internal class RecordScene(private val density: Float) {
      * The arm, its needle over the groove at [day] days into the month.
      *
      * @param cue how far the needle is lowered: 0 is held clear of the record, 1 in the groove
-     * @param lift how far the groove under the needle is held up out of the record
+     * @param lift how high what lies under the needle stands above the record
      * @param playing how brightly the pilot lamp on the headshell burns
+     * @param sound how strongly the groove under the needle glows, while it is being played
      */
-    fun drawArm(canvas: Canvas, day: Float, turns: Int, cue: Float, lift: Float, playing: Float, lamp: Int) {
+    fun drawArm(
+        canvas: Canvas, day: Float, turns: Int, cue: Float, lift: Float, playing: Float, lamp: Int, sound: Float = 0f
+    ) {
         val r = grooveRadius(day, turns)
-        val reach = hypot(PIVOT_X, PIVOT_Y)
-        val spread = ((r * r + reach * reach - ARM_LENGTH * ARM_LENGTH) / (2f * r * reach)).coerceIn(-1f, 1f)
-        val angle = atan2(PIVOT_Y, PIVOT_X) - acos(spread)
+        val angle = armAngle(r)
         val tipX = r * cos(angle)
         val tipY = r * sin(angle)
-        val dx = PIVOT_X - tipX
-        val dy = PIVOT_Y - tipY
+        val dx = ARM_PIVOT_X - tipX
+        val dy = ARM_PIVOT_Y - tipY
         val length = sqrt(dx * dx + dy * dy)
         val ux = dx / length
         val uy = dy / length
@@ -342,7 +341,7 @@ internal class RecordScene(private val density: Float) {
         view.projectDeck(tipX + ux * 0.04f + away, tipY + uy * 0.04f - away, 0f)
         val sx = view.x
         val sy = view.y
-        view.projectDeck(PIVOT_X + 0.1f, PIVOT_Y - 0.12f, 0f)
+        view.projectDeck(ARM_PIVOT_X + 0.1f, ARM_PIVOT_Y - 0.12f, 0f)
         stroke.strokeCap = Paint.Cap.ROUND
         for (pass in 0 until 4) {
             stroke.strokeWidth = (4f + pass * 3.4f) * density
@@ -350,9 +349,24 @@ internal class RecordScene(private val density: Float) {
             canvas.drawLine(sx, sy, view.x, view.y, stroke)
         }
 
+        if (glowColor != lamp) {
+            glowColor = lamp
+            glow.shader = RadialGradient(
+                0f, 0f, 1f, intArrayOf(translucent(0.75f, lamp), translucent(0.22f, lamp), translucent(0f, lamp)),
+                floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
+            )
+        }
         view.projectDeck(tipX, tipY, 0.004f + clear)
         val needleX = view.x
         val needleY = view.y
+        if (sound > 0.01f) {
+            canvas.save()
+            canvas.translate(needleX, needleY)
+            canvas.scale(46f * density * view.scale, 32f * density * view.scale)
+            glow.alpha = (sound * 215f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, 1f, glow)
+            canvas.restore()
+        }
         view.projectDeck(tipX + ux * 0.045f, tipY + uy * 0.045f, 0.072f + clear)
         val noseX = view.x
         val noseY = view.y
@@ -362,7 +376,7 @@ internal class RecordScene(private val density: Float) {
         view.projectDeck(tipX + ux * 0.275f, tipY + uy * 0.275f, 0.098f + clear * 0.9f)
         val sleeveX = view.x
         val sleeveY = view.y
-        view.projectDeck(PIVOT_X, PIVOT_Y, 0.17f)
+        view.projectDeck(ARM_PIVOT_X, ARM_PIVOT_Y, 0.17f)
         val pivotX = view.x
         val pivotY = view.y
 
@@ -404,13 +418,6 @@ internal class RecordScene(private val density: Float) {
         val lampX = noseX + alongX * 0.36f
         val lampY = noseY + alongY * 0.36f
         if (playing > 0.01f) {
-            if (glowColor != lamp) {
-                glowColor = lamp
-                glow.shader = RadialGradient(
-                    0f, 0f, 1f, intArrayOf(translucent(0.75f, lamp), translucent(0.22f, lamp), translucent(0f, lamp)),
-                    floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
-                )
-            }
             canvas.save()
             canvas.translate(lampX, lampY)
             canvas.scale(9f * density, 9f * density)
@@ -490,9 +497,6 @@ internal class RecordScene(private val density: Float) {
     }
 
     private companion object {
-        const val PIVOT_X = 1.36f
-        const val PIVOT_Y = 0.62f
-        const val ARM_LENGTH = 1.46f
         const val OUTLINE_STEPS = 120
         val OutlineSin = FloatArray(OUTLINE_STEPS) { sin(it * 2.0 * PI / OUTLINE_STEPS).toFloat() }
         val OutlineCos = FloatArray(OUTLINE_STEPS) { cos(it * 2.0 * PI / OUTLINE_STEPS).toFloat() }

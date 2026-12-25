@@ -110,6 +110,12 @@ private val SlowingEasing: Easing = CubicBezierEasing(0.12f, 0.6f, 0.2f, 1f)
 private val LandingEasing: Easing = CubicBezierEasing(0.16f, 0.84f, 0.26f, 1f)
 private val TakeOffEasing: Easing = CubicBezierEasing(0.5f, 0f, 0.86f, 0.62f)
 private val TurnOverEasing: Easing = CubicBezierEasing(0.44f, 0f, 0.16f, 1f)
+private val SpinEasing: Easing = CubicBezierEasing(0.4f, 0f, 0.12f, 1f)
+
+private const val WHOLE_TURN = 2f * PIf
+
+/** How high the needle is held while the record moves under it: over the tallest ridge. */
+private const val ALOFT = RECORD_PEAK + 0.07f
 
 private fun mix(from: Float, to: Float, by: Float): Float = from + (to - from) * by
 
@@ -201,6 +207,37 @@ internal class MonthTableState(
     /** The record the arm last played, which it stays with until it is back on its rest. */
     private var underArm: TableRecord? = null
 
+    // The song played off the record
+
+    /** Its place in the month in days, null while nothing is, and the place the needle was last brought to. */
+    private var playingAt: Float? = null
+    private var broughtTo: Float? = null
+
+    /** The needle has left its usual place for [songAt]; the dial's pointer goes with it. */
+    private var onSong by mutableStateOf(false)
+    private val songAt = Animatable(0f)
+    private val songDay = Animatable(0f)
+    private val dialSong = Animatable(0f)
+
+    /** The needle down on the record at 0, held clear of it at 1. */
+    private val aloft = Animatable(0f)
+
+    /** The glow under the needle, while there is something to hear. */
+    private val sound = Animatable(0f)
+    private var sounding = false
+    private var soundJob: Job? = null
+
+    /** The needle's way to a song or back, while it is under way. */
+    private var trip: Any? = null
+    private val seeking get() = trip != null
+
+    /** A finger holds the record. */
+    private var gripped = false
+    private var askedAtMs = 0L
+
+    /** How high the needle rode when the arm was last down, which the arm keeps as it is taken up. */
+    private var rode = 0f
+
     val month: String? get() = record?.pressed?.record?.yearMonth
 
     // Changing the record
@@ -244,6 +281,8 @@ internal class MonthTableState(
                 park.snapTo(0f)
                 dialRest.snapTo(1f)
                 dialUp.snapTo(1f)
+                leaveSong()
+                keepUp()
             }
             opened -> {
                 dialRest.snapTo(0f)
@@ -277,6 +316,7 @@ internal class MonthTableState(
             delay(160)
             playIn(first, millis = 2150)
             opening = false
+            keepUp()
         }
     }
 
@@ -298,7 +338,11 @@ internal class MonthTableState(
         letGo()
         val on = record
         if (still || on == null) {
-            scope.launch { flip.snapTo(if (reading) 1f else 0f) }
+            scope.launch {
+                flip.snapTo(if (reading) 1f else 0f)
+                leaveSong()
+                keepUp()
+            }
             return
         }
         stage(turningOver = true) {
@@ -324,7 +368,111 @@ internal class MonthTableState(
             launch { words.animateTo(1f, tween(260)) }
             launch { camera.animateTo(1f, tween(460, easing = LandingEasing)) }
             block()
+            keepUp()
         }
+    }
+
+    // Playing songs off the record
+
+    /** The next song was asked for by hand, so the needle is felt as it comes down. */
+    fun expectTouch() {
+        askedAtMs = SystemClock.uptimeMillis()
+    }
+
+    /**
+     * Keeps the needle with the song that is played off this record. [at] is that song's place in the month,
+     * in days, or null when there is none; [sounding] is false while it is paused.
+     */
+    fun follow(at: Float?, sounding: Boolean) {
+        if (sounding != this.sounding) {
+            this.sounding = sounding
+            soundJob?.cancel()
+            soundJob = scope.launch { sound.animateTo(if (sounding) 1f else 0f, tween(if (sounding) 700 else 320)) }
+        }
+        if (at == playingAt) return
+        playingAt = at
+        if (!gripped) catchUp()
+    }
+
+    /** Whatever else is happening on the table is finished first, and looks after the needle when it is. */
+    private fun catchUp() {
+        if (stageJob?.isActive != true || seeking) stage { }
+    }
+
+    /** Brings the needle to the song that is on, however often that has changed meanwhile. */
+    private suspend fun keepUp() {
+        while (true) {
+            val on = record ?: return
+            // The songs are on the other side, and a record is not turned away from under a finger.
+            if (reading || gripped) return
+            val at = playingAt
+            if (at == broughtTo) return
+            val mine = Any()
+            trip = mine
+            try {
+                if (at != null) toSong(on, at) else toRest(on)
+            } finally {
+                // One that was called off ends after the next has begun.
+                if (trip === mine) trip = null
+            }
+            broughtTo = at
+        }
+    }
+
+    /** The needle is lifted, the record comes round with the song's ridge, and the needle is lowered on it. */
+    private suspend fun toSong(on: TableRecord, at: Float) = coroutineScope {
+        val there = placeOf(on, at)
+        spinJob?.cancel()
+        aloft.animateTo(1f, tween(190))
+        if (!onSong) {
+            songAt.snapTo(needleDay())
+            onSong = true
+        }
+        if (dialSong.value == 0f) songDay.snapTo(floor(there))
+        // Onwards the way a record turns, however short the way back would be.
+        turn -= floor(turn / WHOLE_TURN) * WHOLE_TURN
+        var by = turnUnder(there, on.pressed.turns) - turn
+        by -= floor(by / WHOLE_TURN) * WHOLE_TURN
+        if (by < 0.6f) by += WHOLE_TURN
+        val millis = (580 + 860 * by / WHOLE_TURN).roundToInt()
+        launch { songAt.animateTo(there, tween(millis * 4 / 5, easing = CameraEasing)) }
+        launch { songDay.animateTo(floor(there), tween(millis / 2, easing = CameraEasing)) }
+        launch { dialSong.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 260f)) }
+        animate(turn, turn + by, animationSpec = tween(millis, easing = SpinEasing)) { value, _ -> turn = value }
+        aloft.animateTo(0f, tween(280, easing = LandingEasing))
+        if (SystemClock.uptimeMillis() - askedAtMs < 6_000L) tick(HapticFeedbackType.VirtualKey)
+        askedAtMs = 0L
+    }
+
+    private suspend fun toRest(on: TableRecord) = coroutineScope {
+        aloft.animateTo(1f, tween(190))
+        launch { dialSong.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 260f)) }
+        launch { turnHome(900) }
+        songAt.animateTo(restingDay(on), tween(760, easing = CameraEasing))
+        onSong = false
+        aloft.animateTo(0f, tween(280, easing = LandingEasing))
+    }
+
+    /** The arm is on its rest again, wherever a song had taken it. */
+    private suspend fun leaveSong() {
+        onSong = false
+        broughtTo = null
+        rode = 0f
+        aloft.snapTo(0f)
+        dialSong.snapTo(0f)
+    }
+
+    private fun placeOf(on: TableRecord, at: Float) = at.coerceIn(0f, on.pressed.turns - 0.01f)
+
+    /** After a spin, or once a day is laid back: the record comes round to the song again, the short way. */
+    private suspend fun comeBack() {
+        val on = record ?: return
+        val at = broughtTo ?: return
+        if (!onSong || reading || seeking || (day != null && day != at.toInt())) return
+        val off = turnUnder(placeOf(on, at), on.pressed.turns) - turn
+        val by = off - (off / WHOLE_TURN).roundToInt() * WHOLE_TURN
+        if (abs(by) < 0.01f) return
+        animate(turn, turn + by, animationSpec = tween(900, easing = TurnOverEasing)) { value, _ -> turn = value }
     }
 
     private suspend fun parkArm() {
@@ -334,14 +482,14 @@ internal class MonthTableState(
     /** Lets the record come round to where nine in the evening faces the viewer, the short way. */
     private suspend fun turnHome(millis: Int) {
         spinJob?.cancel()
-        val whole = 2f * PIf
-        turn -= (turn / whole).roundToInt() * whole
+        turn -= (turn / WHOLE_TURN).roundToInt() * WHOLE_TURN
         animate(turn, 0f, animationSpec = tween(millis, easing = SlowingEasing)) { value, _ -> turn = value }
     }
 
     /** Lowers the needle, and has it play the side in if it never has. */
     private suspend fun playIn(on: TableRecord, millis: Int) = coroutineScope {
         underArm = on
+        leaveSong()
         val front = on.front(reading)
         val to = on.pressed.playedTo + RUN_ON
         dialUp.snapTo(1f)
@@ -376,7 +524,10 @@ internal class MonthTableState(
                     if (index != null) pickAt.snapTo(index.toFloat())
                     pickAmount.snapTo(if (index == null) 0f else 1f)
                 }
-                index == null -> pickAmount.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 300f))
+                index == null -> {
+                    if (spinJob?.isActive != true) spinJob = scope.launch { comeBack() }
+                    pickAmount.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 300f))
+                }
                 else -> {
                     if (pickAmount.value < 0.03f) pickAt.snapTo(index.toFloat())
                     launch { pickAt.animateTo(index.toFloat(), spring(dampingRatio = 0.82f, stiffness = 760f)) }
@@ -464,7 +615,10 @@ internal class MonthTableState(
     /** Takes hold of the record: its far half moves the other way under a finger than its near one. */
     fun grab(y: Float) {
         spinJob?.cancel()
+        gripped = true
         farHalf = y < scene.view.centerY
+        // Taken hold of on the way to a song: the needle waits above it until the record is let go.
+        if (seeking) stage { }
     }
 
     fun spinBy(pixels: Float) {
@@ -473,12 +627,19 @@ internal class MonthTableState(
 
     /** Let go of, a platter runs on for a while: it is a heavy thing on a good bearing. */
     fun release(pixelsPerSecond: Float) {
+        gripped = false
         spinJob?.cancel()
         // With system animations off it stays where the finger left it.
-        if (still) return
+        if (still) return catchUp()
         spinJob = scope.launch {
             AnimationState(turn, radiansFor(pixelsPerSecond).coerceIn(-14f, 14f))
                 .animateDecay(exponentialDecay(frictionMultiplier = 0.42f, absVelocityThreshold = 0.05f)) { spinTo(value) }
+            if (playingAt != broughtTo) {
+                catchUp()
+            } else if (onSong) {
+                delay(500)
+                comeBack()
+            }
         }
     }
 
@@ -544,23 +705,57 @@ internal class MonthTableState(
     }
 
     private fun drawArm(canvas: android.graphics.Canvas, needle: Float, turns: Int, swing: Float, over: Float) {
+        if (park.value == 0f) rode = if (over == 0f) mix(ridgeUnder(needle, turns), ALOFT, aloft.value) else 0f
+        // On a day held up that is not the song's, the needle only shows the day.
+        val here = if (onSong && over == 0f) 1f - pickAmount.value.coerceIn(0f, 1f) * (1f - songHeld()) else 0f
         scene.drawArm(
             canvas = canvas,
             day = needle,
             turns = turns,
             cue = 1f - smooth(park.value / 0.26f),
-            lift = RECORD_PICK_LIFT * pickAmount.value * (1f - swing),
+            lift = (RECORD_PICK_LIFT * pickAmount.value + rode) * (1f - swing),
             playing = lamp.value * (1f - 0.75f * swing),
-            lamp = mixRgb(ListeningTones.lamp, ReadingTones.lamp, over)
+            lamp = mixRgb(ListeningTones.lamp, ReadingTones.lamp, over),
+            sound = sound.value * here * (1f - aloft.value) * (1f - swing)
         )
     }
 
-    /** The day under the needle: where the record has been played to, or the day held up. */
+    /**
+     * How high the groove stands under the needle, which rides on it. While the record is first played in,
+     * the needle runs too fast for that and keeps its height.
+     */
+    private fun ridgeUnder(needle: Float, turns: Int): Float {
+        val on = underArm ?: return 0f
+        val hour = hourUnder(needle, turns, turn)
+        val front = on.front(false).value
+        fun at(day: Int): Float {
+            if (day !in 0 until turns) return 0f
+            return on.pressed.groove.peakAt(day + hour) * settleAfter(front - day - hour)
+        }
+        fun between(day: Float): Float {
+            val first = floor(day).toInt()
+            return mix(at(first), at(first + 1), day - first)
+        }
+        val held = pickAmount.value.coerceIn(0f, 1f)
+        val steady = if (onSong) 1f else dialRest.value.coerceIn(0f, 1f)
+        return RECORD_PEAK * steady * mix(between(needle - hour), 1.25f * between(pickAt.value), held)
+    }
+
+    /** The day the needle stands on when no song has called it away: where the record has been played to. */
+    private fun restingDay(on: TableRecord): Float =
+        min(on.front(reading).value, on.pressed.playedTo).coerceAtLeast(NOT_PLAYED)
+
+    /** The day under the needle: the song that is on, the end of what has been played, or the day held up. */
     private fun needleDay(): Float {
         val on = underArm ?: return NOT_PLAYED
-        val played = min(on.front(reading).value, on.pressed.playedTo).coerceAtLeast(NOT_PLAYED)
-        return mix(played, pickAt.value + 0.5f, pickAmount.value.coerceIn(0f, 1f))
+        val from = if (onSong) songAt.value else restingDay(on)
+        // On the day held up it stays with the song, if that is where the song is.
+        return mix(from, mix(pickAt.value + 0.5f, songAt.value, songHeld()), pickAmount.value.coerceIn(0f, 1f))
     }
+
+    /** Whether the day held up is the one the song that is on was found on, 0 to 1. */
+    private fun songHeld(): Float =
+        if (onSong) (1f - abs(pickAt.value - floor(songAt.value))).coerceIn(0f, 1f) else 0f
 
     private fun drawRecord(canvas: android.graphics.Canvas, on: TableRecord, over: Float, lights: Spotlight?) {
         val view = scene.view
@@ -611,7 +806,7 @@ internal class MonthTableState(
         val on = record
         val front = on?.front(reading)?.value ?: 0f
         val running = min(front, on?.pressed?.playedTo ?: 0f).coerceIn(0f, ((on?.pressed?.turns ?: 30) - 1).toFloat())
-        val rest = mix(running, all, dialRest.value)
+        val rest = mix(mix(running, all, dialRest.value), songDay.value, dialSong.value)
         return mix(rest, pickAt.value, pickAmount.value.coerceIn(0f, 1f))
     }
 

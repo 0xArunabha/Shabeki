@@ -1,5 +1,6 @@
 package com.shabeki.player.ui.screens
 
+import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -8,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,15 +31,21 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -45,12 +53,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,6 +81,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -77,6 +90,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -86,6 +100,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -103,8 +118,14 @@ import com.shabeki.player.data.source.MonthArtist
 import com.shabeki.player.data.source.MonthRecord
 import com.shabeki.player.data.source.MonthRecordCopy
 import com.shabeki.player.data.source.MonthRecordEngine
+import com.shabeki.player.data.source.MonthSongs
 import com.shabeki.player.data.source.MonthlyLedgerEngine
 import com.shabeki.player.data.source.NotePart
+import com.shabeki.player.data.source.RecordPick
+import com.shabeki.player.data.source.RecordSession
+import com.shabeki.player.data.source.SongFinder
+import com.shabeki.player.data.source.SongSheet
+import com.shabeki.player.ui.components.FadeSwap
 import com.shabeki.player.ui.components.KeyFinish
 import com.shabeki.player.ui.components.LampDot
 import com.shabeki.player.ui.components.MonthDial
@@ -113,6 +134,7 @@ import com.shabeki.player.ui.components.MonthTurntable
 import com.shabeki.player.ui.components.PressedRecord
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.ShabekiKey
+import com.shabeki.player.ui.components.ShabekiPlayPauseIcon
 import com.shabeki.player.ui.components.SharedAxisSwap
 import com.shabeki.player.ui.components.TableLayout
 import com.shabeki.player.ui.components.TrackCoverImage
@@ -137,9 +159,14 @@ import com.shabeki.player.ui.theme.hasHue
 import com.shabeki.player.ui.theme.obiInkFor
 import com.shabeki.player.ui.theme.stylizeScriptText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.YearMonth
 import java.time.format.TextStyle as MonthNameStyle
 import java.util.Locale
@@ -159,6 +186,9 @@ private val PageWidth = 560.dp
  * A month, pressed as a record. One turn of the groove is a day, and it stands up wherever music was
  * playing; the other side holds the month's reading as shelves of spines. The page is a listening bar
  * with the lights down at any hour, so it brings its own night colours.
+ *
+ * The record can be played: the month's songs, or those of a day or an artist picked out on it. [session]
+ * is what was last started here, [playing] the song that is on, wherever it was started.
  */
 @Composable
 fun MonthlyLedgerScreen(
@@ -176,15 +206,35 @@ fun MonthlyLedgerScreen(
     listenerProfile: ListenerProfile,
     onEditProfile: () -> Unit,
     onToggleGuestMode: (Boolean) -> Unit,
+    session: RecordSession?,
+    playing: Track?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onPlay: (RecordSession, List<Track>, Int) -> Unit,
+    onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var reading by rememberSaveable { mutableStateOf(false) }
     val table = rememberMonthTable(reading)
-    val shown = rememberShownMonth(
-        yearMonth, monthLogs, savedBooks, bookProgressMap, dailyReadingStats, table
+    val shownMonth = rememberShownMonth(
+        yearMonth, monthLogs, savedBooks, bookProgressMap, dailyReadingStats, tracks, table
     )
+    val shown by shownMonth
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+
+    // Where on this record the song that is on was found, if it is being played off it.
+    val at = session
+        ?.takeIf { it.yearMonth == yearMonth && it.yearMonth == shown?.record?.yearMonth }
+        ?.let { played -> playing?.let { played.places[it.id] } }
+    LaunchedEffect(table, at, isPlaying) { table.follow(at, sounding = at != null && isPlaying) }
+
+    fun play(sheet: SongSheet, from: Track? = null) {
+        val songs = sheet.songs
+        if (songs.isEmpty()) return
+        table.expectTouch()
+        onPlay(sheet.session, songs, songs.indexOfFirst { it.id == from?.id }.coerceAtLeast(0))
+    }
 
     CompositionLocalProvider(LocalShabekiColors provides (if (table.reading) ReadingNight else KissaNightColors)) {
         BoxWithConstraints(
@@ -202,6 +252,8 @@ fun MonthlyLedgerScreen(
         ) {
             val layout = remember(maxWidth) { TableLayout(maxWidth) }
             val statusBar = WindowInsets.statusBars
+            val measurer = rememberTextMeasurer()
+            val lineWidth = with(LocalDensity.current) { (minOf(maxWidth, PageWidth) - PageMargin * 2).roundToPx() - 2 }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -232,9 +284,28 @@ fun MonthlyLedgerScreen(
                     Masthead(yearMonth, layout, table)
                     MonthTurntable(table, layout, scrolled = { scroll.value.toFloat() })
                 }
-                if (shown != null) {
-                    val record = shown.record
-                    val line = MonthRecordCopy.unbroken(lineFor(record, table))
+                shown?.let { on ->
+                    val record = on.record
+                    val told = MonthRecordCopy.unbroken(lineFor(record, table))
+                    val pick = RecordPick(table.day, table.artist)
+                    val sung = playing?.takeIf { !table.reading && (pick.isWholeMonth || pick == session?.pick) }
+                    val line = if (at != null && sung != null) {
+                        // Songs follow each other by themselves, and the dial is not to move when they do.
+                        remember(record, sung.title, sung.artist, at, lineWidth, measurer) {
+                            fun set(line: String) = measurer.measure(
+                                text = stylizeScriptText(line, useSerif = true),
+                                style = LineStyle.forScript(line),
+                                constraints = Constraints(maxWidth = lineWidth)
+                            )
+                            MonthRecordCopy.unbroken(
+                                MonthRecordCopy.playingLine(record, sung.title, sung.artist, at) {
+                                    set(MonthRecordCopy.unbroken(it)).lineCount <= 2
+                                }
+                            )
+                        }
+                    } else {
+                        told
+                    }
                     Column(
                         modifier = Modifier
                             .widthIn(max = PageWidth)
@@ -255,22 +326,22 @@ fun MonthlyLedgerScreen(
                                 text = stylizeScriptText(line, useSerif = true),
                                 style = LineStyle.forScript(line),
                                 color = LocalShabekiColors.current.onSurface,
-                                maxLines = 3,
+                                maxLines = if (line == told) 3 else 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                     MonthDial(
                         table = table,
-                        pressed = shown,
-                        spoken = line,
+                        pressed = on.pressed,
+                        spoken = told,
                         modifier = Modifier
                             .widthIn(max = PageWidth)
                             .padding(horizontal = PageMargin)
                             .graphicsLayer { alpha = table.lamp.value }
                     )
                     Spacer(Modifier.height(14.dp))
-                    SideKeys(
+                    DeckKeys(
                         reading = table.reading,
                         onChoose = {
                             reading = it
@@ -280,8 +351,30 @@ fun MonthlyLedgerScreen(
                             .widthIn(max = PageWidth)
                             .padding(horizontal = PageMargin)
                             .graphicsLayer { alpha = table.lamp.value }
-                    )
-                    val face = Face(shown, table.reading)
+                    ) { width ->
+                        StartKey(
+                            on = on,
+                            table = table,
+                            current = session?.pick?.takeIf { at != null },
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            onStart = { pick ->
+                                // The songs are on the first side.
+                                reading = false
+                                table.show(false)
+                                scope.launch {
+                                    // Those of what was picked out a moment ago may still be on their way.
+                                    withTimeoutOrNull(1_000L) {
+                                        snapshotFlow { shownMonth.value?.sheet }.filterNotNull()
+                                            .first { it.yearMonth == yearMonth && it.pick == pick }
+                                    }?.let { play(it) }
+                                }
+                            },
+                            onToggle = onTogglePlay,
+                            modifier = Modifier.width(width)
+                        )
+                    }
+                    val face = Face(on, table.reading)
                     SharedAxisSwap(
                         targetState = face,
                         forward = rememberForward(face.place),
@@ -290,7 +383,8 @@ fun MonthlyLedgerScreen(
                         modifier = Modifier
                             .widthIn(max = PageWidth)
                             .fillMaxWidth()
-                    ) { (pressed, readingSide) ->
+                    ) { (month, readingSide) ->
+                        val pressed = month.pressed
                         Column(modifier = Modifier.padding(horizontal = PageMargin)) {
                             if (readingSide) {
                                 BookPile(
@@ -310,6 +404,17 @@ fun MonthlyLedgerScreen(
                                     }
                                 )
                             } else {
+                                SongSleeve(
+                                    on = month,
+                                    tracks = tracks,
+                                    coverSeed = coverSeed,
+                                    playing = playing?.id?.takeIf { at != null },
+                                    running = isPlaying || isBuffering,
+                                    onPlay = { track ->
+                                        table.tick(HapticFeedbackType.VirtualKey)
+                                        if (at != null && track.id == playing?.id) onTogglePlay() else play(month.sheet, track)
+                                    }
+                                )
                                 SleevePile(
                                     record = pressed.record,
                                     tracks = tracks,
@@ -361,16 +466,23 @@ fun MonthlyLedgerScreen(
 private fun roomColor(table: MonthTableState): Color =
     lerp(KissaNightColors.surface, ReadingNight.surface, table.flip.value)
 
+/** What lies on the table, and the songs of whatever is picked out on it. */
+@Immutable
+private data class ShownMonth(val pressed: PressedRecord, val sheet: SongSheet) {
+    val record: MonthRecord get() = pressed.record
+}
+
 /** What the lower half of the page shows: which month, and which side of it. */
 @Immutable
-private data class Face(val pressed: PressedRecord, val reading: Boolean) {
+private data class Face(val month: ShownMonth, val reading: Boolean) {
     /** Later months and the second side both lie further on. */
-    val place: String get() = "${pressed.record.yearMonth}${if (reading) "b" else "a"}"
+    val place: String get() = "${month.record.yearMonth}${if (reading) "b" else "a"}"
 }
 
 /**
  * Presses the month's record away from the main thread, and lays it on the table: the old one is
- * lifted off as soon as another month is asked for.
+ * lifted off as soon as another month is asked for. Its songs come with it, and change with what is
+ * picked out on the table.
  */
 @Composable
 private fun rememberShownMonth(
@@ -379,8 +491,9 @@ private fun rememberShownMonth(
     savedBooks: List<BookItem>,
     bookProgressMap: Map<String, BookProgress>,
     dailyReadingStats: List<DailyReadingStat>,
+    tracks: List<Track>,
     table: MonthTableState
-): PressedRecord? {
+): State<ShownMonth?> {
     val context = LocalContext.current
     val logs by monthLogs.collectAsStateWithLifecycle()
     val pressed by produceState<PressedRecord?>(null, logs, savedBooks, bookProgressMap, dailyReadingStats) {
@@ -399,7 +512,10 @@ private fun rememberShownMonth(
             )
         }
     }
-    var shown by remember { mutableStateOf<PressedRecord?>(null) }
+    val finder by produceState<SongFinder?>(null, tracks) {
+        value = withContext(Dispatchers.Default) { SongFinder(tracks) }
+    }
+    val shown = remember { mutableStateOf<ShownMonth?>(null) }
     var later by remember { mutableStateOf(true) }
     LaunchedEffect(table, yearMonth) {
         val on = table.month
@@ -411,8 +527,26 @@ private fun rememberShownMonth(
     LaunchedEffect(table, pressed, yearMonth) {
         val next = pressed ?: return@LaunchedEffect
         if (next.record.yearMonth != yearMonth) return@LaunchedEffect
-        shown = next
+        val on = shown.value
+        shown.value = if (on?.record?.yearMonth == yearMonth) {
+            on.copy(pressed = next)
+        } else {
+            val songs = snapshotFlow { finder }.filterNotNull().first()
+            ShownMonth(next, withContext(Dispatchers.Default) { MonthSongs.sheet(next.record, RecordPick(), songs) })
+        }
         table.putOn(next, later)
+    }
+    LaunchedEffect(table, shown.value?.pressed, finder, yearMonth) {
+        val on = shown.value ?: return@LaunchedEffect
+        val songs = finder ?: return@LaunchedEffect
+        // Once another month has been asked for, this one stays as it is until it is gone.
+        if (on.record.yearMonth != yearMonth) return@LaunchedEffect
+        snapshotFlow { if (table.reading) RecordPick() else RecordPick(table.day, table.artist) }.collectLatest { pick ->
+            // The dial runs over many days on its way to one.
+            if (shown.value?.sheet?.pick != pick) delay(140)
+            val sheet = withContext(Dispatchers.Default) { MonthSongs.sheet(on.record, pick, songs) }
+            shown.value = shown.value?.copy(sheet = sheet)
+        }
     }
     return shown
 }
@@ -445,7 +579,7 @@ private val LineStyle = TextStyle(
 @Composable
 private fun PageKeys(
     yearMonth: String,
-    shown: PressedRecord?,
+    shown: ShownMonth?,
     onBack: () -> Unit,
     onShiftMonth: (Long) -> Unit,
     onShare: () -> Unit
@@ -558,11 +692,61 @@ private fun Modifier.baselineAt(y: Dp): Modifier = layout { measurable, constrai
     layout(placeable.width, 0) { placeable.place(0, y.roundToPx() - baseline) }
 }
 
+/**
+ * The key beside those for the two sides. It plays the month, or whatever is picked out on the record, and
+ * stops it again. [current] is what is being played off this record, if anything is.
+ */
 @Composable
-private fun SideKeys(reading: Boolean, onChoose: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun StartKey(
+    on: ShownMonth,
+    table: MonthTableState,
+    current: RecordPick?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onStart: (RecordPick) -> Unit,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pick = if (table.reading) RecordPick() else RecordPick(table.day, table.artist)
+    // What there is on a day is only known once the pointer has come to rest there.
+    val something = on.record.songs.isNotEmpty() && (on.sheet.pick != pick || on.sheet.songs.isNotEmpty())
+    val own = current != null && (pick.isWholeMonth || pick == current || !something)
+    val running = own && (isPlaying || isBuffering)
+    val label = if (running) "Pause" else "Play ${nameOf(pick, on.record)}"
+    ShabekiKey(
+        onClick = { if (own) onToggle() else onStart(pick) },
+        enabled = own || something,
+        finish = KeyFinish.Ivory,
+        lamp = running,
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier
+    ) {
+        Box(modifier = Modifier.clearAndSetSemantics { contentDescription = label }) {
+            ShabekiPlayPauseIcon(
+                isPlaying = running,
+                isBuffering = own && isBuffering,
+                tint = LocalContentColor.current,
+                size = 22.dp
+            )
+        }
+    }
+}
+
+private fun nameOf(pick: RecordPick, record: MonthRecord): String =
+    pick.day?.let { record.days.getOrNull(it) }?.let(MonthRecordCopy::dayName) ?: pick.artist ?: record.monthName
+
+/** The keys of the deck in their bed: the record's two sides, and [start], which is given its width. */
+@Composable
+private fun DeckKeys(
+    reading: Boolean,
+    onChoose: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    start: @Composable (Dp) -> Unit
+) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val startWidth = (maxWidth * 0.17f).coerceIn(52.dp, 88.dp)
         // "Side A, listening" runs just under eight times as wide as its letters are high.
-        val roomy = with(LocalDensity.current) { SideKeySize.toDp() } * 7.9f <= (maxWidth - 15.dp) / 2 - 12.dp
+        val roomy = with(LocalDensity.current) { SideKeySize.toDp() } * 7.9f <= (maxWidth - startWidth - 20.dp) / 2 - 12.dp
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -590,11 +774,332 @@ private fun SideKeys(reading: Boolean, onChoose: (Boolean) -> Unit, modifier: Mo
                     Text(label, fontSize = SideKeySize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            start(startWidth)
         }
     }
 }
 
 private val SideKeySize = 13.5.sp
+
+// The songs
+
+/** How many songs are printed on the sleeve before the rest is asked for. */
+private const val FIRST_SONGS = 5
+
+/**
+ * The sleeve the record came in, stood on its ledge with the songs printed on the back: the month's, or
+ * those of the day or the artist picked out. It is made of the board the pile's spines are made of.
+ */
+@Composable
+private fun SongSleeve(
+    on: ShownMonth,
+    tracks: List<Track>,
+    coverSeed: suspend (Track) -> Color?,
+    playing: String?,
+    running: Boolean,
+    onPlay: (Track) -> Unit
+) {
+    val record = on.record
+    if (record.songs.isEmpty()) return
+    val place = record.artists.indexOfFirst { it.stat.artist == on.sheet.pick.artist }
+    val print = if (place < 0) {
+        Color(labelInkFor(record)).copy(alpha = 1f)
+    } else {
+        val artist = record.artists[place]
+        val cover = remember(artist, tracks) { coverTrackFor(artist.cover, tracks) }
+        rememberSleeveInk(cover, artist.stat.artist, coverSeed, coverShows = place == 0)
+    }
+    val ink = animateColorAsState(print, tween(420), label = "songSleeveInk")
+    // As tall as the month's own list, so that nothing below it moves while the pointer runs over the days.
+    var least by remember(record.yearMonth) { mutableIntStateOf(0) }
+    Column(modifier = Modifier.padding(top = 24.dp)) {
+        FadeSwap(
+            targetState = on.sheet,
+            contentKey = { it.pick },
+            label = "songSheet",
+            modifier = Modifier
+                .padding(horizontal = 8.dp)
+                .fillMaxWidth()
+                .printedBoard(ink)
+                .paperGrainBackground(alpha = 0.08f, forceDarkContrast = true)
+        ) { sheet ->
+            SongList(sheet, record, playing, running, least, onHeight = { least = it }, onPlay = onPlay)
+        }
+        Ledge()
+    }
+}
+
+@Composable
+private fun SongList(
+    sheet: SongSheet,
+    record: MonthRecord,
+    playing: String?,
+    running: Boolean,
+    least: Int,
+    onHeight: (Int) -> Unit,
+    onPlay: (Track) -> Unit
+) {
+    val typo = LocalShabekiTypography.current
+    val scope = rememberCoroutineScope()
+    val twentyFour = DateFormat.is24HourFormat(LocalContext.current)
+    val day = sheet.pick.day?.let { record.days.getOrNull(it) }
+    val artist = sheet.pick.artist
+    val count = sheet.lines.size
+    var all by remember { mutableStateOf(false) }
+    var listed by remember { mutableIntStateOf(FIRST_SONGS) }
+    LaunchedEffect(all, count) {
+        if (!all) listed = FIRST_SONGS
+        // A few more with every frame: a hundred at once would hold the page up.
+        while (all && listed < count) {
+            withFrameNanos { }
+            listed += 3
+        }
+    }
+    val head = remember { BringIntoViewRequester() }
+    // The page runs on under the clock and the battery, where a title cannot be read.
+    val covered = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 36.dp.toPx() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { if (!all && sheet.pick.isWholeMonth) onHeight(it.height) }
+            .heightIn(min = with(LocalDensity.current) { least.toDp() })
+            .padding(top = 15.dp, bottom = 9.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .bringIntoViewRequester(head)
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 16.dp)
+        ) {
+            val title = if (sheet.pick.isWholeMonth) "Most played songs" else nameOf(sheet.pick, record)
+            Text(
+                text = stylizeScriptText(title, useSerif = true),
+                style = TextStyle(
+                    fontFamily = NewsreaderFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    letterSpacing = (-0.2).sp
+                ).forScript(title),
+                color = SpinePaper,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .alignByBaseline()
+                    .semantics { heading() }
+            )
+            val time = day?.listeningMs ?: record.artists.firstOrNull { it.stat.artist == artist }?.stat?.totalMs ?: 0L
+            if (time > 0L) {
+                Text(
+                    text = MonthRecordCopy.span(time),
+                    style = typo.monoLabel.copy(fontSize = 13.sp),
+                    color = SpinePaper.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .alignByBaseline()
+                        .padding(start = 12.dp)
+                )
+            }
+        }
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 16.dp, top = 9.dp, bottom = 5.dp)
+                .height(1.dp)
+                .background(SpinePaper.copy(alpha = 0.3f))
+        )
+        if (count == 0) {
+            Text(
+                text = if ((day?.plays ?: 0) > 0) "Only the radio was on." else "No music that day.",
+                style = SongStyle,
+                color = SpinePaper.copy(alpha = 0.84f),
+                modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 9.dp, bottom = 9.dp)
+            )
+        }
+        for (index in 0 until minOf(count, if (all) listed else FIRST_SONGS)) {
+            val line = sheet.lines[index]
+            val track = sheet.tracks[index]
+            key(line.song.title, line.song.artist) {
+                val here = track != null && track.id == playing
+                SongRow(
+                    title = line.song.title,
+                    // Under an artist's name the album says more than the name once again.
+                    by = if (artist == null) line.song.artist else line.song.album,
+                    aside = if (day == null) MonthRecordCopy.plays(line.times) else MonthRecordCopy.clock(line.first, twentyFour),
+                    playable = track != null,
+                    here = here,
+                    running = here && running,
+                    onClick = { track?.let(onPlay) }
+                )
+            }
+        }
+        if (count > FIRST_SONGS) {
+            val label = if (all) "Show fewer" else "All $count songs"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button
+                    ) {
+                        all = !all
+                        // Folded up again, the list is looked at from its top.
+                        if (!all) scope.launch {
+                            withFrameNanos { }
+                            head.bringIntoView(Rect(0f, -covered, 1f, covered))
+                        }
+                    }
+                    .padding(start = 18.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = label, style = typo.body.copy(fontWeight = FontWeight.Medium), color = SpinePaper)
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = if (all) ShabekiIcons.ExpandLess else ShabekiIcons.ExpandMore,
+                    contentDescription = null,
+                    tint = SpinePaper.copy(alpha = 0.8f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+private val SongStyle = TextStyle(
+    fontFamily = NewsreaderFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 18.sp,
+    lineHeight = 22.sp,
+    letterSpacing = (-0.1).sp
+)
+
+/** A song on the sleeve. A lamp stands by the one that is on; one that cannot be played any more is faded print. */
+@Composable
+private fun SongRow(
+    title: String,
+    by: String?,
+    aside: String,
+    playable: Boolean,
+    here: Boolean,
+    running: Boolean,
+    onClick: () -> Unit
+) {
+    val touch = remember { MutableInteractionSource() }
+    val held by touch.collectIsPressedAsState()
+    // Set large, a title needs the whole line, and what stands beside it goes underneath.
+    val large = LocalDensity.current.fontScale > 1.3f
+    val small = LocalShabekiTypography.current.monoLabel.copy(fontSize = 13.sp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .drawBehind { if (held) drawRect(Color.Black.copy(alpha = 0.2f)) }
+            .clickable(
+                interactionSource = touch,
+                indication = null,
+                enabled = playable,
+                role = Role.Button,
+                onClickLabel = if (running) "Pause" else "Play",
+                onClick = onClick
+            )
+            .semantics(mergeDescendants = true) {
+                if (here) selected = true
+                if (!playable) stateDescription = "No longer in your library"
+            }
+            .padding(start = 18.dp, end = 16.dp, top = 5.dp, bottom = 5.dp)
+            .alpha(if (playable) 1f else 0.5f),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stylizeScriptText(title, useSerif = true),
+                style = SongStyle.forScript(title),
+                color = SpinePaper,
+                maxLines = if (large) 2 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (by != null) {
+                Text(
+                    text = stylizeScriptText(by, useSerif = true),
+                    style = SongStyle.copy(fontWeight = FontWeight.Normal, fontSize = 14.5.sp, lineHeight = 18.sp).forScript(by),
+                    color = SpinePaper.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (large) Text(text = aside, style = small, color = SpinePaper.copy(alpha = 0.88f))
+        }
+        if (here) {
+            Spacer(Modifier.width(12.dp))
+            LampDot(on = running, size = 7.dp)
+        }
+        if (!large) {
+            Text(
+                text = aside,
+                style = small,
+                color = SpinePaper.copy(alpha = 0.88f),
+                maxLines = 1,
+                modifier = Modifier.padding(start = if (here) 9.dp else 12.dp)
+            )
+        }
+    }
+}
+
+/** Board printed in one colour, lit from above and worn dark towards its two ends like the spines in the pile. */
+private fun Modifier.printedBoard(ink: State<Color>): Modifier = drawWithCache {
+    val print = lerp(ink.value, Color.Black, 0.12f)
+    val corner = CornerRadius(1.5.dp.toPx())
+    val hair = 1.dp.toPx()
+    val worn = (7.dp.toPx() / size.width).coerceAtMost(0.4f)
+    val board = Brush.verticalGradient(0f to lerp(print, Color.White, 0.06f), 1f to lerp(print, Color.Black, 0.18f))
+    val ends = Brush.horizontalGradient(
+        0f to Color.Black.copy(alpha = 0.34f),
+        worn to Color.Transparent,
+        1f - worn to Color.Transparent,
+        1f to Color.Black.copy(alpha = 0.4f)
+    )
+    onDrawBehind {
+        drawRoundRect(board, cornerRadius = corner)
+        drawRoundRect(ends, cornerRadius = corner)
+        drawRect(Color.White.copy(alpha = 0.2f), Offset(corner.x, 0f), Size(size.width - 2 * corner.x, hair))
+    }
+}
+
+/** A brass rail for the sleeve to stand on, and what it throws on the wall below. */
+@Composable
+private fun Ledge() {
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(20.dp)
+            .drawWithCache {
+                val rail = 4.5.dp.toPx()
+                val hair = 1.dp.toPx()
+                val brass = Brush.verticalGradient(
+                    0f to Color(0xFFB98F47), 0.55f to Color(0xFF8C6B2A), 1f to Color(0xFF4F3A17), endY = rail
+                )
+                val ends = Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.45f),
+                    0.12f to Color.Transparent,
+                    0.88f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.5f)
+                )
+                val fall = Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), startY = rail, endY = size.height
+                )
+                onDrawBehind {
+                    drawRect(fall, Offset(hair * 6, rail), Size(size.width - 12 * hair, size.height - rail))
+                    val shape = Size(size.width, rail)
+                    drawRoundRect(brass, size = shape, cornerRadius = CornerRadius(hair))
+                    drawRect(Color(0xFFEBD28F).copy(alpha = 0.75f), Offset(hair, 0f), Size(size.width - 2 * hair, hair * 0.8f))
+                    drawRoundRect(ends, size = shape, cornerRadius = CornerRadius(hair))
+                }
+            }
+    )
+}
 
 // The piles
 
@@ -668,7 +1173,7 @@ private fun SleevePile(
 ) {
     if (record.artists.isEmpty()) return
     val covers = remember(record, tracks) { record.artists.map { coverTrackFor(it.cover, tracks) } }
-    PileTitle("Played most")
+    PileTitle("Most played artists")
     Column {
         LaidOnTop(
             modifier = Modifier

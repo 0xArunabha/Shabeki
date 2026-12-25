@@ -7,6 +7,7 @@ import com.shabeki.player.data.model.DailyReadingStat
 import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.MonthlyArtistStat
 import com.shabeki.player.data.model.MonthlyLedgerSummary
+import com.shabeki.player.data.model.SourceType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -14,13 +15,14 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.floor
 
 /** The plays of one month, straight from the listening log. [yearMonth] says which month they belong to. */
 @Immutable
 data class LedgerMonthLogs(
     val yearMonth: String,
     val logs: List<ListeningLogEntry>,
-    /** Everything listened to in the month before, to compare with. */
+    /** All the music of the month before, to compare with. */
     val previousListeningMs: Long
 )
 
@@ -31,10 +33,13 @@ data class MonthDay(
     val weekday: String,
     val listeningMs: Long,
     val plays: Int,
-    /** Who was played longest that day, and how much of the day's listening that was (0..1). */
+    /** Who was played longest that day ("radio" if it was that), and how much of the day's listening it was (0..1). */
     val topArtist: String?,
     val topArtistShare: Float,
+    /** Time with a book, read or listened to. */
     val readingSeconds: Long,
+    /** The part of it that was listened to. */
+    val audiobookSeconds: Long,
     val finishedTitles: List<String>
 )
 
@@ -66,13 +71,19 @@ data class FinishedBook(
 )
 
 /** A part of the day, worded to follow "most of it". */
-enum class DayPart(val fromHour: Int, val hours: Int, val phrase: String) {
-    SMALL_HOURS(0, 5, "in the small hours"),
-    LATE(21, 6, "after nine at night"),
-    EVENING(17, 4, "in the evening"),
-    AFTERNOON(12, 5, "in the afternoon"),
-    MORNING(9, 3, "in the morning"),
-    EARLY(5, 4, "early in the morning");
+enum class DayPart(
+    val fromHour: Int,
+    val hours: Int,
+    val phrase: String,
+    /** The same, worded to go before a day: "the evening of Sunday 6". */
+    val ofDay: String
+) {
+    SMALL_HOURS(0, 5, "in the small hours", "the small hours of"),
+    LATE(21, 6, "after nine at night", "the night of"),
+    EVENING(17, 4, "in the evening", "the evening of"),
+    AFTERNOON(12, 5, "in the afternoon", "the afternoon of"),
+    MORNING(9, 3, "in the morning", "the morning of"),
+    EARLY(5, 4, "early in the morning", "the early morning of");
 
     fun covers(hour: Int): Boolean = Math.floorMod(hour - fromHour, 24) < hours
 }
@@ -88,11 +99,15 @@ data class MonthRecord(
     val previousListeningMs: Long,
     val days: List<MonthDay>,
     val marks: List<PlayMark>,
+    /** Every song of the month, in no particular order; see [MonthSongs] for its lists. */
+    val songs: List<MonthSong>,
     val artists: List<MonthArtist>,
     /** When in the day most of the listening happened, and how much of it that was (0..1). */
     val peak: DayPart?,
     val peakShare: Float,
+    /** Time with a book, read or listened to, and the part of it that was listened to. */
     val readingSeconds: Long,
+    val audiobookSeconds: Long,
     val finishedBooks: List<FinishedBook>,
     /** How many days have begun: all of a past month's, up to today for this month, none of a later one's. */
     val daysBegun: Int,
@@ -130,10 +145,12 @@ object MonthRecordEngine {
             zoneId = zoneId
         )
 
-        val plays = logs
+        // An audiobook runs through the same player as the music, but it belongs on the reading side.
+        val (chapters, plays) = logs
             .map { it to Instant.ofEpochMilli(it.playedAtMs).atZone(zoneId) }
             .filter { (_, at) -> YearMonth.from(at) == month }
             .sortedBy { (entry, _) -> entry.playedAtMs }
+            .partition { (entry, _) -> entry.sourceType == SourceType.AUDIOBOOK }
 
         val dayCount = month.lengthOfMonth()
         val dayMs = LongArray(dayCount)
@@ -148,7 +165,7 @@ object MonthRecordEngine {
             dayMs[index] += ms
             dayPlays[index]++
             // Plays with nobody to name go together under "", so that nobody is said to lead a day they did not.
-            dayArtists[index].merge(artist, ms, Long::plus)
+            dayArtists[index].merge(if (entry.sourceType == SourceType.RADIO) ON_THE_RADIO else artist, ms, Long::plus)
             spreadOverHours(at, ms, hourMs)
             if (ms > 0L) {
                 marks += PlayMark(
@@ -160,7 +177,10 @@ object MonthRecordEngine {
             }
         }
 
-        val readingByDay = LongArray(dayCount)
+        val heardByDay = LongArray(dayCount)
+        for ((entry, at) in chapters) heardByDay[at.dayOfMonth - 1] += entry.durationPlayedMs.coerceAtLeast(0L)
+        for (index in heardByDay.indices) heardByDay[index] /= 1000L
+        val readingByDay = heardByDay.copyOf()
         for (stat in dailyReadingStats) {
             val date = runCatching { LocalDate.parse(stat.dateIso) }.getOrNull() ?: continue
             if (YearMonth.from(date) == month) {
@@ -195,9 +215,10 @@ object MonthRecordEngine {
                 weekday = month.atDay(index + 1).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US),
                 listeningMs = dayMs[index],
                 plays = dayPlays[index],
-                topArtist = top?.key,
+                topArtist = top?.key?.let { if (it == ON_THE_RADIO) "radio" else it },
                 topArtistShare = if (top == null || dayMs[index] <= 0L) 0f else top.value.toFloat() / dayMs[index],
                 readingSeconds = readingByDay[index],
+                audiobookSeconds = heardByDay[index],
                 finishedTitles = finished.filter { it.dayOfMonth == index + 1 }.map { it.title }
             )
         }
@@ -215,7 +236,7 @@ object MonthRecordEngine {
             }
         }
 
-        val byArtist = plays.map { it.first }.groupBy { it.artist.trim() }
+        val byArtist = plays.map { it.first }.groupBy { MonthlyLedgerEngine.creditedArtist(it) }
         val artists = summary.topArtists.mapNotNull { stat ->
             val theirs = byArtist[stat.artist].orEmpty()
             val cover = theirs.groupBy { it.trackId }.values
@@ -239,10 +260,16 @@ object MonthRecordEngine {
             previousListeningMs = previousListeningMs.coerceAtLeast(0L),
             days = days,
             marks = marks,
+            songs = MonthSongs.gather(
+                plays.map { (entry, at) ->
+                    entry to (at.dayOfMonth - 1 + at.toLocalTime().toSecondOfDay() / SECONDS_PER_DAY)
+                }
+            ),
             artists = artists,
             peak = peak,
             peakShare = if (totalMs > 0L) (peakMs.toDouble() / totalMs).toFloat().coerceIn(0f, 1f) else 0f,
             readingSeconds = readingByDay.sum(),
+            audiobookSeconds = heardByDay.sum(),
             finishedBooks = finished,
             daysBegun = when {
                 month < thisMonth -> dayCount
@@ -274,6 +301,9 @@ object MonthRecordEngine {
     }
 
     private const val SECONDS_PER_DAY = 86_400f
+
+    /** Stands in for an artist where the radio was on; no artist is called this. */
+    private const val ON_THE_RADIO = "\u0000radio"
 }
 
 /** A run of words in the notes under the record; [strong] marks the facts among them. */
@@ -286,9 +316,9 @@ object MonthRecordCopy {
     fun listeningLine(record: MonthRecord): String {
         if (!record.hasListening) {
             return if (record.isCurrentMonth) {
-                "Nothing played yet in ${record.monthName}. Play a song to start the record."
+                "No music yet in ${record.monthName}. Play a song to start the record."
             } else {
-                "Nothing was played in ${record.monthName}."
+                "No music was played in ${record.monthName}."
             }
         }
         val soFar = if (record.isCurrentMonth) " so far" else ""
@@ -322,13 +352,59 @@ object MonthRecordCopy {
         }
         if (record.readingSeconds < 60L) return (finished ?: "Under a minute of reading").sentence()
         val soFar = if (record.isCurrentMonth) " so far" else ""
-        val over = "${total(record.readingSeconds * 1000L)} of reading over ${days(record.daysWithReading)}$soFar"
+        val how = when (record.audiobookSeconds) {
+            0L -> "reading"
+            record.readingSeconds -> "audiobooks"
+            else -> "reading and audiobooks"
+        }
+        val over = "${total(record.readingSeconds * 1000L)} of $how over ${days(record.daysWithReading)}$soFar"
         return if (finished == null) "$over." else "$over, and $finished."
     }
 
+    /**
+     * What is on while the record is played: the song, and when in the month it was heard before. [fits]
+     * says whether there is room for a sentence. The hour is the first to go, which the record shows as
+     * well, then what a title has in brackets, and last the ends of long names.
+     */
+    fun playingLine(record: MonthRecord, title: String, artist: String, at: Float, fits: (String) -> Boolean): String {
+        val name = title.trim()
+        val by = MonthlyLedgerEngine.namedArtist(artist)?.takeUnless { it.equals(name, ignoreCase = true) }
+        val day = record.days.getOrNull(at.toInt())
+        val hour = ((at - at.toInt()) * 24f).toInt()
+        val part = DayPart.entries.first { it.covers(hour) }
+        val from = if (day == null) "" else ", from ${dayName(day)}"
+        fun said(name: String, by: String?, from: String) = "$name${if (by == null) "" else " by $by"}$from."
+        val short = withoutBrackets(name)
+        val lines = listOf(
+            said(name, by, if (day == null) "" else ", from ${part.ofDay} ${dayName(day)}"),
+            said(name, by, from),
+            said(short, by, from),
+            said(cut(short, 28), by?.let { cut(it, 20) }, from),
+            said(cut(short, 20), by?.let { cut(it, 15) }, from)
+        )
+        return lines.firstOrNull(fits) ?: lines.last()
+    }
+
+    /** "Monday 21". */
+    fun dayName(day: MonthDay): String = "${day.weekday} ${day.dayOfMonth}"
+
+    private fun cut(text: String, most: Int): String {
+        if (text.length <= most) return text
+        // A vowel sign at the end of a Bengali word is no letter of its own, but the word is wrong without it.
+        return text.take(most - 1).substringBeforeLast(' ').trimEnd { !it.isLetterOrDigit() && it.category !in Signs } + "\u2026"
+    }
+
+    private val Signs = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK)
+
+    /** Without what stands in brackets after the name: the film it is from, who else is on it, which mix it is. */
+    private fun withoutBrackets(title: String): String =
+        title.replace(BracketsAtTheEnd, "").trim().ifEmpty { title }
+
+    private val BracketsAtTheEnd = Regex("""(\s*[(\[（【][^()\[\]（）【】]*[)\]）】])+\s*$""")
+
     fun listeningDay(record: MonthRecord, index: Int): String {
         val day = record.days.getOrNull(index) ?: return ""
-        val name = "${day.weekday} ${day.dayOfMonth}"
+        val name = dayName(day)
         if (index >= record.daysBegun) return "$name is still to come."
         if (day.plays == 0) return "$name: no music."
         val plays = if (day.plays == 1) "one play" else "${day.plays} plays"
@@ -343,7 +419,7 @@ object MonthRecordCopy {
 
     fun readingDay(record: MonthRecord, index: Int): String {
         val day = record.days.getOrNull(index) ?: return ""
-        val name = "${day.weekday} ${day.dayOfMonth}"
+        val name = dayName(day)
         if (index >= record.daysBegun) return "$name is still to come."
         val finished = when (day.finishedTitles.size) {
             0 -> ""
@@ -351,7 +427,12 @@ object MonthRecordCopy {
             else -> " You finished ${day.finishedTitles.size} books."
         }
         if (day.readingSeconds <= 0L) return if (finished.isEmpty()) "$name: no reading." else "$name.$finished"
-        return "$name: ${span(day.readingSeconds * 1000L)} of reading.$finished"
+        val read = day.readingSeconds - day.audiobookSeconds
+        val spent = listOfNotNull(
+            if (read > 0L) "${span(read * 1000L)} of reading" else null,
+            if (day.audiobookSeconds > 0L) "${span(day.audiobookSeconds * 1000L)} of audiobooks" else null
+        )
+        return "$name: ${spent.joinToString(", ")}.$finished"
     }
 
     fun artistLine(artist: MonthArtist): String {
@@ -441,15 +522,30 @@ object MonthRecordCopy {
         }
     }
 
-    /** The most days with a book in a row within the month. */
+    /** The most days of reading in a row within the month. Like the streak elsewhere, it is about reading alone. */
     private fun longestRun(record: MonthRecord): Int {
         var longest = 0
         var run = 0
         record.days.forEach { day ->
-            run = if (day.readingSeconds >= 60L) run + 1 else 0
+            run = if (day.readingSeconds - day.audiobookSeconds >= 60L) run + 1 else 0
             longest = maxOf(longest, run)
         }
         return longest
+    }
+
+    /** "1 play", "12 plays". */
+    fun plays(count: Int): String = if (count == 1) "1 play" else "$count plays"
+
+    /** The time of day at a place in the month: "20:14", or "8:14 pm" on a phone set to twelve hours. */
+    fun clock(at: Float, twentyFourHours: Boolean): String {
+        // A hair on top, so that a whole minute does not come out as the one before.
+        val minutes = ((at - floor(at)) * 1440f + 0.02f).toInt().coerceIn(0, 1439)
+        val hour = minutes / 60
+        val past = (minutes % 60).toString().padStart(2, '0')
+        return when {
+            twentyFourHours -> "${hour.toString().padStart(2, '0')}:$past"
+            else -> "${(hour + 11) % 12 + 1}:$past ${if (hour < 12) "am" else "pm"}"
+        }
     }
 
     /** Keeps a number on the same line as what it counts, for text that is set in lines. */
@@ -469,7 +565,7 @@ object MonthRecordCopy {
 
     fun readingKey(minutesPerSpine: Int): String {
         val spine = if (minutesPerSpine <= 1) "a minute" else "$minutesPerSpine minutes"
-        return "Each shelf is a day, and every spine on it stands for $spine of reading. A brass one marks a book you finished."
+        return "Each shelf is a day, and every spine on it stands for $spine with a book. A brass one marks a book you finished."
     }
 
     /** "2 h 14 min", "38 min". */

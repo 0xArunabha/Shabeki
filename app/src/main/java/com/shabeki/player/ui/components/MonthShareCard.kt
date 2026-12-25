@@ -107,15 +107,18 @@ internal fun drawMonthCard(context: Context, pressed: PressedRecord, reading: Bo
         letterSpacing = -0.006f
         color = Ivory
     }
-    val sentence = StaticLayout.Builder
+    fun set(most: Int): StaticLayout = StaticLayout.Builder
         .obtain(line, 0, line.length, words, (CARD_W - 2 * MARGIN).toInt())
         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
         .setLineSpacing(0f, 1.06f)
         .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
         .setIncludePad(false)
-        .setMaxLines(2)
+        .setMaxLines(most)
         .setEllipsize(TextUtils.TruncateAt.END)
         .build()
+    // A longer sentence is set a little smaller before any of it is cut off.
+    while (words.textSize > 46f && set(3).lineCount > 2) words.textSize -= 4f
+    val sentence = set(2)
     canvas.save()
     canvas.translate(MARGIN, 1108f)
     sentence.draw(canvas)

@@ -19,10 +19,13 @@ import com.shabeki.player.ui.components.RECORD_FRONT_HOUR
 import com.shabeki.player.ui.components.RecordLook
 import com.shabeki.player.ui.components.RecordMesh
 import com.shabeki.player.ui.components.RecordView
+import com.shabeki.player.ui.components.armAngle
 import com.shabeki.player.ui.components.cutGroove
 import com.shabeki.player.ui.components.fillShelves
 import com.shabeki.player.ui.components.grooveRadius
+import com.shabeki.player.ui.components.hourUnder
 import com.shabeki.player.ui.components.settleAfter
+import com.shabeki.player.ui.components.turnUnder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -173,9 +176,9 @@ class MonthRecordTest {
         )
         // A handful of minutes says nothing about habits.
         assertEquals("12 minutes of music.", MonthRecordCopy.listeningLine(month(listOf(play(at(11, 1, 9), 12)))))
-        assertEquals("Nothing was played in November.", MonthRecordCopy.listeningLine(month(emptyList())))
+        assertEquals("No music was played in November.", MonthRecordCopy.listeningLine(month(emptyList())))
         assertEquals(
-            "Nothing played yet in November. Play a song to start the record.",
+            "No music yet in November. Play a song to start the record.",
             MonthRecordCopy.listeningLine(month(emptyList(), now = at(11, 2, 9)))
         )
     }
@@ -394,6 +397,39 @@ class MonthRecordTest {
         val r = grooveRadius(9.88f, 30)
         view.project(-sin(angle) * r, -cos(angle) * r, 0.1f)
         assertEquals(9, mesh.grooveAt(groove, view.x, view.y, 36f))
+    }
+
+    @Test
+    fun theNeedleComesDownWhereASongWasPlayed() {
+        for (turns in listOf(28, 31)) {
+            for (day in listOf(0.02f, 3.4f, 12.875f, 20.5f, turns - 0.03f)) {
+                val turn = turnUnder(day, turns)
+                val r = grooveRadius(day, turns)
+                val hour = day - day.toInt()
+                // Where the turned record has that point of its groove, and where the arm has its needle.
+                val angle = (hour * 24f - RECORD_FRONT_HOUR) / 24f * 2f * PI.toFloat() + turn
+                assertEquals(-sin(angle) * r, cos(armAngle(r)) * r, 0.001f)
+                assertEquals(-cos(angle) * r, sin(armAngle(r)) * r, 0.001f)
+                assertEquals(hour, hourUnder(day, turns, turn), 0.001f)
+                // Turned on by a quarter, what lies there was played six hours earlier.
+                val earlier = hourUnder(day, turns, turn + PI.toFloat() / 2f)
+                assertEquals((hour + 0.75f) % 1f, earlier, 0.001f)
+            }
+        }
+    }
+
+    @Test
+    fun theNeedleRidesOnTheRidges() {
+        val groove = cutGroove(30, listOf(PlayMark(12.5f, 2f / 24f, 0, "Miles Davis")))
+        for (i in 0 until groove.size) assertEquals(groove.peak[i], groove.peakAt(groove.day[i]), 0.0001f)
+        assertEquals(0f, groove.peakAt(4.2f), 0f)
+        assertTrue(groove.peakAt(12.54f) > 0.2f)
+        for (i in 1 until groove.size) {
+            val between = groove.peakAt((groove.day[i - 1] + groove.day[i]) / 2f)
+            assertEquals((groove.peak[i - 1] + groove.peak[i]) / 2f, between, 0.01f)
+        }
+        assertEquals(0f, groove.peakAt(-1f), 0f)
+        assertEquals(0f, groove.peakAt(31f), 0f)
     }
 
     @Test

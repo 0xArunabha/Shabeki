@@ -160,6 +160,7 @@ fun <T> FadeSwap(
     targetState: T,
     label: String,
     modifier: Modifier = Modifier,
+    contentKey: (T) -> Any? = { it },
     content: @Composable (T) -> Unit
 ) {
     AnimatedContent(
@@ -169,6 +170,7 @@ fun <T> FadeSwap(
             fadeIn(tween(ShabekiMotion.Duration.SETTLE, delayMillis = 80)) togetherWith
                 fadeOut(tween(ShabekiMotion.Duration.QUICK)) using SizeTransform(clip = false)
         },
+        contentKey = contentKey,
         label = label
     ) { state -> content(state) }
 }

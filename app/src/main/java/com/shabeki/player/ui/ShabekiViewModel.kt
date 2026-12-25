@@ -73,6 +73,7 @@ import com.shabeki.player.data.source.CacheLimitPolicy
 import com.shabeki.player.data.source.CrashReporter
 import com.shabeki.player.data.source.LosslessRadioProvider
 import com.shabeki.player.data.source.PlaylistShareCodec
+import com.shabeki.player.data.source.RecordSession
 import com.shabeki.player.data.source.SessionResumeEngine
 import com.shabeki.player.data.source.ShareCardRenderer
 import com.shabeki.player.ui.reader.ReaderSelection
@@ -88,6 +89,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -244,7 +246,6 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
         ytmCacheManager = ytmCacheManager,
         radioBrowserProvider = radioBrowserProvider,
         navidromeProvider = navidromeProvider,
-        scrobbleClient = scrobbleClient,
         playback = playback,
         rescanTrigger = rescanTrigger,
         lyricsAutoSyncEngine = container.lyricsAutoSyncEngine,
@@ -335,7 +336,6 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                     val next = snap.currentTrack
                     if (prev != null && prev.id != next?.id) {
                         val playedMs = if (trackedPlayTrackId == prev.id) accumulatedPlayMs else 0L
-                        musicCoordinator.commitTrackPlayProgress(prev.id, playedMs)
                         musicCoordinator.recordSkipIfEligible(prev, playedMs)
                     }
                     previousActiveTrack = next
@@ -356,17 +356,6 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             playback
-                .map { snap -> snap.currentTrack?.takeIf { snap.isPlaying } }
-                .distinctUntilChangedBy { it?.id }
-                .collect { playingTrack ->
-                    if (playingTrack != null) {
-                        musicCoordinator.logTrackPlayIfNeeded(playingTrack)
-                    }
-                }
-        }
-
-        viewModelScope.launch {
-            playback
                 .distinctUntilChangedBy { it.playbackError }
                 .collect { snap ->
                     val err = snap.playbackError
@@ -375,7 +364,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                         val recovering = failedTrack?.let {
                             booksCoordinator.tryRecoverAudiobookPlayback(it, err)
                         } == true
-                        if (!recovering) {
+                        val onRecord = failedTrack != null && musicCoordinator.isOnRecord(failedTrack.id)
+                        if (!recovering && !onRecord) {
                             _uiState.update { it.copy(statusBanner = err) }
                         }
                     }
@@ -401,11 +391,9 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
                         lastTickWallMs = now
                     }
                     if (track.sourceType != SourceType.AUDIOBOOK && !track.isLiveStream) {
-                        musicCoordinator.maybeScrobbleTrack(track, accumulatedPlayMs)
                         if (lastSavedResumeTrackId != track.id || kotlin.math.abs(posMs - lastSavedResumeMs) >= 4000L) {
                             lastSavedResumeTrackId = track.id
                             lastSavedResumeMs = posMs
-                            musicCoordinator.commitTrackPlayProgress(track.id, accumulatedPlayMs)
                             repository.saveTrackResumeState(
                                 TrackResumeState(
                                     currentTrack = track,
@@ -804,6 +792,12 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
             }
 
             launch {
+                container.scrobbler.message.filterNotNull().collect { message ->
+                    _uiState.update { it.copy(scrobbleStatusMessage = message) }
+                }
+            }
+
+            launch {
                 repository.wifiOnlyDownloadsFlow.collect { wifiOnly ->
                     _uiState.update { it.copy(wifiOnlyDownloads = wifiOnly) }
                 }
@@ -1061,6 +1055,8 @@ class ShabekiViewModel(application: Application) : AndroidViewModel(application)
     fun clearQueue() = musicCoordinator.clearQueue()
     fun saveQueueAsPlaylist(name: String, note: String = "") = musicCoordinator.saveQueueAsPlaylist(name, note)
     fun toggleAutoplay() = musicCoordinator.toggleAutoplay()
+    fun playFromRecord(session: RecordSession, songs: List<Track>, startIndex: Int) =
+        musicCoordinator.playFromRecord(session, songs, startIndex)
     fun startRadio(track: Track, openPlatterAfter: Boolean = false) =
         musicCoordinator.startRadio(track, openPlatterAfter)
     fun markNotRecommended(track: Track) = musicCoordinator.markNotRecommended(track)

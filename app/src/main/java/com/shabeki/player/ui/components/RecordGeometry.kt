@@ -3,6 +3,8 @@ package com.shabeki.player.ui.components
 import com.shabeki.player.data.source.PlayMark
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -57,6 +59,37 @@ internal const val MAX_INDICES = 262_000
 internal fun grooveRadius(day: Float, turns: Int): Float =
     RECORD_RIM - day / turns * (RECORD_RIM - RECORD_RUNOUT)
 
+/**
+ * Where the arm turns, and how long it is from there to its needle. The record is wider than a phone, and
+ * the arm's whole head has to be seen on its first grooves too.
+ */
+internal const val ARM_PIVOT_X = 1.38f
+internal const val ARM_PIVOT_Y = 0.46f
+internal const val ARM_LENGTH = 1.42f
+
+/** Which way from the middle of the record the needle lies once the arm has put it down on a groove of [radius]. */
+internal fun armAngle(radius: Float): Float {
+    val reach = hypot(ARM_PIVOT_X, ARM_PIVOT_Y)
+    val spread = (radius * radius + reach * reach - ARM_LENGTH * ARM_LENGTH) / (2f * radius * reach)
+    return atan2(ARM_PIVOT_Y, ARM_PIVOT_X) - acos(spread.coerceIn(-1f, 1f))
+}
+
+/** The same, measured the way the hours are. */
+private fun needleAngle(day: Float, turns: Int): Float {
+    val angle = armAngle(grooveRadius(day, turns))
+    return atan2(-cos(angle), -sin(angle))
+}
+
+/** How far the record has to be turned for the groove at [day] days into the month to lie under the needle. */
+internal fun turnUnder(day: Float, turns: Int): Float =
+    needleAngle(day, turns) - (day - floor(day) - RECORD_FRONT_HOUR / 24f) * TAU
+
+/** The hour under a needle that stands on turn [day] of a record turned by [turn], as a fraction of a day. */
+internal fun hourUnder(day: Float, turns: Int, turn: Float): Float {
+    val hour = (needleAngle(day, turns) - turn) / TAU + RECORD_FRONT_HOUR / 24f
+    return hour - floor(hour)
+}
+
 /** The groove, sampled finely where there is music and sparsely where there is none. */
 internal class Groove(
     val turns: Int,
@@ -71,6 +104,16 @@ internal class Groove(
     private val sound: FloatArray
 ) {
     val size: Int get() = day.size
+
+    /** How high the groove stands at any point, [along] days into the month. */
+    fun peakAt(along: Float): Float {
+        val found = day.binarySearch(along)
+        if (found >= 0) return peak[found]
+        val after = -found - 1
+        if (after <= 0 || after >= size) return 0f
+        val part = (along - day[after - 1]) / (day[after] - day[after - 1])
+        return peak[after - 1] + (peak[after] - peak[after - 1]) * part
+    }
 
     /** How much of the sound at each sample is by [artist], 0..1. */
     fun shareOf(marks: List<PlayMark>, artist: String): FloatArray {

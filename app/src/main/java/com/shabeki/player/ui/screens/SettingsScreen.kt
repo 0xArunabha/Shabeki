@@ -84,6 +84,7 @@ import com.shabeki.player.data.source.CrashReportSummary
 import com.shabeki.player.data.source.LedgerMonthLogs
 import com.shabeki.player.data.source.MonthRecord
 import com.shabeki.player.data.source.MonthlyLedgerEngine
+import com.shabeki.player.data.source.RecordSession
 import com.shabeki.player.ui.components.ShabekiIcons
 import com.shabeki.player.ui.components.roomSurface
 import com.shabeki.player.ui.components.ShabekiLedgerDivider
@@ -205,6 +206,11 @@ fun SettingsScreen(
     onFlushScrobbles: () -> Unit = {},
     onShiftLedgerMonth: (Long) -> Unit = {},
     onShareMonth: (MonthRecord, Boolean) -> Unit = { _, _ -> },
+    recordSession: RecordSession? = null,
+    playingTrack: Track? = null,
+    isAudioBuffering: Boolean = false,
+    onPlayFromRecord: (RecordSession, List<Track>, Int) -> Unit = { _, _, _ -> },
+    onTogglePlayback: () -> Unit = {},
     wifiOnlyDownloads: Boolean = true,
     crashReportSummary: CrashReportSummary? = null,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit = {},
@@ -522,7 +528,13 @@ fun SettingsScreen(
                     onShare = onShareMonth,
                     listenerProfile = listenerProfile,
                     onEditProfile = onOpenListenerPassEditor,
-                    onToggleGuestMode = onToggleGuestMode
+                    onToggleGuestMode = onToggleGuestMode,
+                    session = recordSession,
+                    playing = playingTrack,
+                    isPlaying = isAudioPlaying,
+                    isBuffering = isAudioBuffering,
+                    onPlay = onPlayFromRecord,
+                    onTogglePlay = onTogglePlayback
                 )
             }
         }

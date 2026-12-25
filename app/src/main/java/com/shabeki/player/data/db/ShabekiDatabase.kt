@@ -270,7 +270,11 @@ interface ListeningLogDao {
     @Query("SELECT * FROM listening_log WHERE playedAtMs >= :startMs AND playedAtMs < :endMs ORDER BY playedAtMs ASC")
     fun observeLogsBetween(startMs: Long, endMs: Long): Flow<List<ListeningLogEntity>>
 
-    @Query("SELECT COALESCE(SUM(durationPlayedMs), 0) FROM listening_log WHERE playedAtMs >= :startMs AND playedAtMs < :endMs")
+    /** How long music was playing in [startMs, endMs). Audiobooks are logged too, and left out. */
+    @Query(
+        "SELECT COALESCE(SUM(durationPlayedMs), 0) FROM listening_log " +
+            "WHERE playedAtMs >= :startMs AND playedAtMs < :endMs AND sourceType != 'AUDIOBOOK'"
+    )
     suspend fun listeningMsBetween(startMs: Long, endMs: Long): Long
 
     @Query("SELECT * FROM listening_log ORDER BY playedAtMs DESC")

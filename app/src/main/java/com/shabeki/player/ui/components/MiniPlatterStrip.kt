@@ -432,8 +432,10 @@ private fun MiniProgressHairline(
         if (isLiveStream) 1f else (pos.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     }
     val fill = remember { Animatable(fractionNow()) }
-    LaunchedEffect(durationMs, isLiveStream) {
-        snapshotFlow(fractionNow).collectLatest { fill.animateTo(it, tween(240)) }
+    // Under a page that covers it the line stands still: following the song it would draw every frame.
+    val covered = LocalScreenParked.current
+    LaunchedEffect(durationMs, isLiveStream, covered) {
+        if (!covered) snapshotFlow(fractionNow).collectLatest { fill.animateTo(it, tween(240)) }
     }
 
     // The fill is read while drawing, in a layer of its own: each tick (and each frame of its

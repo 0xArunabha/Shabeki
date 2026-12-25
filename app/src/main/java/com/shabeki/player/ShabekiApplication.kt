@@ -10,6 +10,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.shabeki.player.audio.AcousticsEngine
 import com.shabeki.player.audio.ShabekiController
+import com.shabeki.player.audio.PlayLog
 import com.shabeki.player.audio.ReadAloudEngine
 import com.shabeki.player.data.ShabekiRepository
 import com.shabeki.player.data.StartupSnapshot
@@ -41,6 +42,7 @@ import com.shabeki.player.data.source.OpdsBooksProvider
 import com.shabeki.player.data.source.PlaylistMigrationEngine
 import com.shabeki.player.data.source.RadioBrowserProvider
 import com.shabeki.player.data.source.ScrobbleClient
+import com.shabeki.player.data.source.Scrobbler
 import com.shabeki.player.data.source.UnifiedCacheManager
 import com.shabeki.player.data.source.YouTubeMusicProvider
 import com.shabeki.player.data.source.YtmCacheManager
@@ -194,6 +196,19 @@ class AppContainer(private val app: Application) {
         archiveBooksProvider,
         radioProvider,
         database
+    )
+    val scrobbler = Scrobbler(
+        scope = appScope,
+        config = { repository.scrobbleConfigFlow.first() },
+        waiting = { repository.pendingScrobblesFlow.first() },
+        keep = { repository.setPendingScrobbles(it) },
+        submit = { config, items -> scrobbleClient.submitScrobbles(config, items) }
+    )
+    val playLog = PlayLog(
+        scope = appScope,
+        begin = { track -> repository.logListeningSession(track, 0L) },
+        save = { line, playedMs -> repository.updateListeningSessionDuration(line, playedMs) },
+        heard = scrobbler::played
     )
     val startupSnapshotDeferred: Deferred<StartupSnapshot> = appScope.async {
         repository.readStartupSnapshot()

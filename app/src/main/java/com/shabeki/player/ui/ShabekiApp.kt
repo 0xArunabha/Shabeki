@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import com.shabeki.player.data.model.TopChartPlaylist
 import com.shabeki.player.ui.components.findCratePlaylist
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -163,6 +164,7 @@ import com.shabeki.player.ui.components.PrintedButton
 import com.shabeki.player.ui.components.NowPlayingObiOverlay
 import androidx.compose.ui.graphics.CompositingStrategy
 import com.shabeki.player.ui.components.KeptScreens
+import com.shabeki.player.ui.components.LocalScreenParked
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
@@ -733,6 +735,17 @@ fun ShabekiApp(
                     collapseState = topChromeCollapseState
                 )
 
+                // Once Now Playing covers the room, what loops on the screen beneath it (the crate's
+                // page turns and tilt light, say) stops until the sheet comes down, instead of drawing
+                // frames nobody sees under the sheet.
+                val nowPlayingCoversRoom by remember { derivedStateOf { nowPlayingSheet.coversRoom } }
+                // The same under any other full-screen page. It stops a moment after the page opened and
+                // starts again a moment after it left, so neither happens while the page is still moving.
+                var pageCoversRoom by remember { mutableStateOf(hasOtherFullScreenOverlay) }
+                LaunchedEffect(hasOtherFullScreenOverlay) {
+                    delay(600L)
+                    pageCoversRoom = hasOtherFullScreenOverlay
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -741,17 +754,6 @@ fun ShabekiApp(
                     // Read out here so Home's radio callback does not change with every UI update,
                     // which would rebuild Home even while it is out of sight.
                     val homeRadioStations = uiState.radioStations
-                    // Once Now Playing covers the room, what loops on the screen beneath it (the crate's
-                    // page turns and tilt light, say) stops until the sheet comes down, instead of drawing
-                    // frames nobody sees under the sheet.
-                    val nowPlayingCoversRoom by remember { derivedStateOf { nowPlayingSheet.coversRoom } }
-                    // The same under any other full-screen page. It stops a moment after the page opened and
-                    // starts again a moment after it left, so neither happens while the page is still moving.
-                    var pageCoversRoom by remember { mutableStateOf(hasOtherFullScreenOverlay) }
-                    LaunchedEffect(hasOtherFullScreenOverlay) {
-                        delay(600L)
-                        pageCoversRoom = hasOtherFullScreenOverlay
-                    }
                     // Every screen stays built after its first visit (Library and Search are built
                     // ahead of time while the app sits idle), so moving between them never rebuilds a
                     // screen mid-move and each keeps its place. Search is shared by both rooms.
@@ -1092,23 +1094,25 @@ fun ShabekiApp(
                         slideOutVertically(tween(180)) { it / 2 } +
                         fadeOut(tween(150))
                 ) {
-                    MiniPlatterStrip(
-                        track = playback.currentTrack ?: lastActiveTrack,
-                        isPlaying = playback.isPlaying,
-                        isBuffering = playback.isBuffering,
-                        durationMs = playback.durationMs,
-                        positionMsFlow = viewModel.playbackPositionMs,
-                        resolveCoverResId = viewModel::resolveCoverResId,
-                        onOpenPlatter = viewModel::openActiveDeck,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSkipPrevious = viewModel::skipPrevious,
-                        onSkipNext = viewModel::skipNext,
-                        // Audiobooks open their own deck, so only music drags Now Playing up.
-                        nowPlayingSheet = nowPlayingSheet.takeIf {
-                            playback.currentTrack?.sourceType != SourceType.AUDIOBOOK ||
-                                uiState.activeAudiobook == null
-                        }
-                    )
+                    CompositionLocalProvider(LocalScreenParked provides (nowPlayingCoversRoom || pageCoversRoom)) {
+                        MiniPlatterStrip(
+                            track = playback.currentTrack ?: lastActiveTrack,
+                            isPlaying = playback.isPlaying,
+                            isBuffering = playback.isBuffering,
+                            durationMs = playback.durationMs,
+                            positionMsFlow = viewModel.playbackPositionMs,
+                            resolveCoverResId = viewModel::resolveCoverResId,
+                            onOpenPlatter = viewModel::openActiveDeck,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipPrevious = viewModel::skipPrevious,
+                            onSkipNext = viewModel::skipNext,
+                            // Audiobooks open their own deck, so only music drags Now Playing up.
+                            nowPlayingSheet = nowPlayingSheet.takeIf {
+                                playback.currentTrack?.sourceType != SourceType.AUDIOBOOK ||
+                                    uiState.activeAudiobook == null
+                            }
+                        )
+                    }
                 }
 
                 val isImeVisible = WindowInsets.isImeVisible
@@ -1488,6 +1492,11 @@ fun ShabekiApp(
                     resolveCoverResId = viewModel::resolveCoverResId,
                     coverSeed = viewModel::coverSeedColor,
                     onShareMonth = { record, reading -> viewModel.shareMonthRecord(context, record, reading) },
+                    recordSession = uiState.recordSession,
+                    playingTrack = playback.currentTrack,
+                    isAudioBuffering = playback.isBuffering,
+                    onPlayFromRecord = viewModel::playFromRecord,
+                    onTogglePlayback = viewModel::togglePlayPause,
                     wifiOnlyDownloads = uiState.wifiOnlyDownloads,
                     crashReportSummary = uiState.crashReportSummary,
                     onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,

@@ -44,6 +44,7 @@ import com.shabeki.player.data.source.DictionaryResult
 import com.shabeki.player.data.source.CrashReportSummary
 import com.shabeki.player.data.source.MonthlyLedgerEngine
 import com.shabeki.player.data.source.OpdsBooksProvider
+import com.shabeki.player.data.source.RecordSession
 
 data class ShabekiUiState(
     val activeRoom: ShabekiRoom = ShabekiRoom.MUSIC,
@@ -153,6 +154,8 @@ data class ShabekiUiState(
     val scrobbleStatusMessage: String? = null,
     val pendingScrobbleCount: Int = 0,
     val selectedLedgerMonth: String = MonthlyLedgerEngine.currentYearMonth(),
+    /** The songs last started from the monthly summary, until anything else is played. */
+    val recordSession: RecordSession? = null,
     // Phase 5: Ready for friends
     val wifiOnlyDownloads: Boolean = true,
     val crashReportSummary: CrashReportSummary? = null,

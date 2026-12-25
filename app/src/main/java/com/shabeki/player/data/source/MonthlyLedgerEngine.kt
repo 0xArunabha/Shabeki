@@ -34,9 +34,18 @@ object MonthlyLedgerEngine {
     ) + MigrationSource.entries.map { it.label.lowercase(Locale.ROOT) }
     private val YEAR_ONLY = Regex("(19|20)\\d{2}")
 
-    /** Who a play is credited to, or null when there is nobody to name. Its time counts all the same. */
-    fun creditedArtist(entry: ListeningLogEntry): String? =
-        entry.artist.trim().takeUnless { it.isEmpty() || it.lowercase(Locale.ROOT) in NO_ARTIST }
+    /**
+     * Who a play is credited to, or null when there is nobody to name. Its time counts all the same. Where a
+     * song has its artist, a radio station has a line about itself and an audiobook its author.
+     */
+    fun creditedArtist(entry: ListeningLogEntry): String? {
+        if (entry.sourceType == SourceType.RADIO || entry.sourceType == SourceType.AUDIOBOOK) return null
+        return namedArtist(entry.artist)
+    }
+
+    /** [artist] as it is, or null where the app only filled in that there is none. */
+    fun namedArtist(artist: String): String? =
+        artist.trim().takeUnless { it.isEmpty() || it.lowercase(Locale.ROOT) in NO_ARTIST }
 
     /**
      * The album a play came from, or null when there is none to name. A streamed song without one carries its
@@ -77,8 +86,10 @@ object MonthlyLedgerEngine {
             .getOrElse { YearMonth.from(Instant.ofEpochMilli(nowMs).atZone(zoneId)) }
         val targetYmPrefix = "${targetYm}-"
 
+        // An audiobook is time with a book, not music.
         val monthLogs = logs.filter { entry ->
-            YearMonth.from(Instant.ofEpochMilli(entry.playedAtMs).atZone(zoneId)) == targetYm
+            entry.sourceType != SourceType.AUDIOBOOK &&
+                YearMonth.from(Instant.ofEpochMilli(entry.playedAtMs).atZone(zoneId)) == targetYm
         }
         val totalListenMs = monthLogs.sumOf { it.durationPlayedMs.coerceAtLeast(0L) }
         val listeningMinutes = (totalListenMs / 60_000.0).roundToInt()

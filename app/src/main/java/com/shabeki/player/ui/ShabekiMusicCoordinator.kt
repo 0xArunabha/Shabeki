@@ -20,7 +20,6 @@ import com.shabeki.player.data.model.ListeningLogEntry
 import com.shabeki.player.data.model.LyricLine
 import com.shabeki.player.data.model.LyricsResult
 import com.shabeki.player.data.model.MainDestination
-import com.shabeki.player.data.model.PendingScrobble
 import com.shabeki.player.data.model.PlaybackSnapshot
 import com.shabeki.player.data.model.SearchCatalogSource
 import com.shabeki.player.data.model.SearchScope
@@ -34,12 +33,11 @@ import com.shabeki.player.data.source.NavidromeSearchResult
 import com.shabeki.player.data.source.RadioBrowserProvider
 import com.shabeki.player.data.source.RadioSearchResult
 import com.shabeki.player.data.source.RecommendationEngine
-import com.shabeki.player.data.source.ScrobbleClient
+import com.shabeki.player.data.source.RecordSession
 import com.shabeki.player.data.source.YouTubeMusicProvider
 import com.shabeki.player.data.source.YtmArtistPage
 import com.shabeki.player.data.source.YtmArtistRelease
 import com.shabeki.player.data.source.YtmCacheManager
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +47,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,7 +65,6 @@ internal class ShabekiMusicCoordinator(
     private val ytmCacheManager: YtmCacheManager,
     private val radioBrowserProvider: RadioBrowserProvider,
     private val navidromeProvider: NavidromeProvider,
-    private val scrobbleClient: ScrobbleClient,
     private val playback: StateFlow<PlaybackSnapshot>,
     private val rescanTrigger: MutableStateFlow<Int>,
     private val lyricsAutoSyncEngine: LyricsAutoSyncEngine? = null,
@@ -76,9 +75,6 @@ internal class ShabekiMusicCoordinator(
         data class Artist(val state: ArtistProfileState, val seedTrack: Track?) : MusicOverlayEntry
     }
 
-    private var lastLoggedTrackId: String? = null
-    private var currentLogRowId: Long = 0L
-    private var lastScrobbledTrackId: String? = null
     private var reloadCratesJob: Job? = null
     private var offsetSaveJob: Job? = null
     private var ytmSearchJob: Job? = null
@@ -99,7 +95,14 @@ internal class ShabekiMusicCoordinator(
     private val triedAutoplaySeedIds = HashSet<String>()
     private var lastNotRecommendedIds: Set<String> = emptySet()
 
+    /** Songs off the record that could not be played, one right after the other. */
+    private var recordMisses = 0
+
     init {
+        scope.launch { controller.failedTracks.collect(::passOverOnRecord) }
+        scope.launch {
+            playback.map { it.isPlaying }.distinctUntilChanged().collect { if (it) recordMisses = 0 }
+        }
         // Saved lyrics with line timing only are looked up again for word timing in the background;
         // when they arrive for the record that is playing, the lyric card switches over to them.
         scope.launch {
@@ -917,6 +920,38 @@ internal class ShabekiMusicCoordinator(
         }
     }
 
+    /** Plays songs off the monthly summary's record, whose needle then follows them. */
+    fun playFromRecord(session: RecordSession, songs: List<Track>, startIndex: Int) {
+        val first = songs.getOrNull(startIndex) ?: return
+        playTrack(first, songs)
+        recordMisses = 0
+        uiState.update { it.copy(recordSession = session) }
+    }
+
+    /**
+     * A month's songs come from what was played weeks ago, and some may be gone since: such a song is passed
+     * over, so that it does not stop the rest. A run of them is the connection, and then it does stop.
+     */
+    private fun passOverOnRecord(trackId: String) {
+        if (!isOnRecord(trackId)) return
+        recordMisses++
+        val title = playback.value.currentTrack?.title.orEmpty()
+        val message = when {
+            recordMisses >= RECORD_MISSES_LIMIT -> {
+                // Pressing play after this starts afresh, and passes over songs again.
+                recordMisses = 0
+                controller.pause()
+                "$RECORD_MISSES_LIMIT songs in a row couldn't be played. Check your connection."
+            }
+            controller.skipFailedTrack() -> "'$title' couldn't be played, so it was skipped"
+            else -> "'$title' couldn't be played"
+        }
+        uiState.update { it.copy(statusBanner = message) }
+    }
+
+    /** Whether a song is being played off the record; [passOverOnRecord] then says what became of it. */
+    fun isOnRecord(trackId: String): Boolean = uiState.value.recordSession?.places?.containsKey(trackId) == true
+
     fun playNext(track: Track) {
         hasCustomSessionLoaded = true
         controller.playNext(track)
@@ -1203,6 +1238,7 @@ internal class ShabekiMusicCoordinator(
         radioRelatedBrowseId = null
         searchSeedQuery = null
         triedAutoplaySeedIds.clear()
+        if (uiState.value.recordSession != null) uiState.update { it.copy(recordSession = null) }
     }
 
     private fun filterForPlaybackQueue(
@@ -1849,28 +1885,6 @@ internal class ShabekiMusicCoordinator(
         return if (changed) mapped else this
     }
 
-    fun logTrackPlayIfNeeded(track: Track) {
-        if (lastLoggedTrackId != track.id) {
-            lastLoggedTrackId = track.id
-            currentLogRowId = 0L
-            scope.launch {
-                val insertedId = repository.logListeningSession(track, 0L)
-                if (lastLoggedTrackId == track.id) {
-                    currentLogRowId = insertedId
-                }
-            }
-        }
-    }
-
-    fun commitTrackPlayProgress(trackId: String, playedMs: Long) {
-        val rowId = currentLogRowId
-        if (lastLoggedTrackId == trackId && rowId > 0L && playedMs > 0L) {
-            scope.launch {
-                repository.updateListeningSessionDuration(rowId, playedMs)
-            }
-        }
-    }
-
     fun recordSkipIfEligible(track: Track, playedMs: Long) {
         if (track.sourceType == SourceType.AUDIOBOOK || track.isLiveStream) return
         if (!RecommendationEngine.shouldRecordSkip(playedMs, track.durationMs)) return
@@ -1879,41 +1893,9 @@ internal class ShabekiMusicCoordinator(
         }
     }
 
-    fun maybeScrobbleTrack(track: Track, playedMs: Long) {
-        if (lastScrobbledTrackId == track.id) return
-        val cfg = uiState.value.scrobbleConfig
-        if (!cfg.isReady) return
-        if (!ScrobbleClient.isScrobbleEligible(track, playedMs)) return
-
-        lastScrobbledTrackId = track.id
-        val pending = PendingScrobble(
-            id = "${track.id}_${System.currentTimeMillis()}",
-            title = track.title,
-            artist = track.artist,
-            album = track.album,
-            durationSec = (track.durationMs / 1000L).coerceAtLeast(0L),
-            timestampEpochSec = System.currentTimeMillis() / 1000L
-        )
-        scope.launch {
-            val currentPending = repository.pendingScrobblesFlow.first()
-            val combined = (currentPending + pending).takeLast(100)
-            repository.setPendingScrobbles(combined)
-            val result = scrobbleClient.submitScrobbles(cfg, combined)
-            repository.setPendingScrobbles(result.remainingPending)
-            uiState.update {
-                it.copy(
-                    pendingScrobbleCount = result.remainingPending.size,
-                    scrobbleStatusMessage = when {
-                        result.submittedCount > 0 -> "Scrobbled '${track.title}'"
-                        result.lastError != null -> "Queued scrobble (${result.lastError})"
-                        else -> it.scrobbleStatusMessage
-                    }
-                )
-            }
-        }
-    }
-
     companion object {
+        private const val RECORD_MISSES_LIMIT = 3
+
         private val ARCHIVE_IDENTIFIER_REGEX = Regex(
             """archive\.org/(?:download|metadata|details)/([^/?#]+)""",
             RegexOption.IGNORE_CASE

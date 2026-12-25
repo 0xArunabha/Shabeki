@@ -327,6 +327,7 @@ class ShabekiPlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                logWhatPlays(appContainer)
                 flacProbeJob?.cancel()
                 val sourceTypeName = mediaItem?.mediaMetadata?.extras?.getString("source_type")
                 val isAudiobook = sourceTypeName == SourceType.AUDIOBOOK.name ||
@@ -370,6 +371,7 @@ class ShabekiPlaybackService : MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                logWhatPlays(appContainer)
                 val item = player.currentMediaItem
                 val title = item?.mediaMetadata?.title?.toString()
                 if (!title.isNullOrBlank()) {
@@ -981,6 +983,7 @@ class ShabekiPlaybackService : MediaLibraryService() {
         audioDeviceCallback?.let { cb -> am?.unregisterAudioDeviceCallback(cb) }
         audioDeviceCallback = null
         val appContainer = (application as ShabekiApplication).container
+        appContainer.playLog.nowPlaying(null)
         appContainer.acousticsEngine.releaseEffects()
         mediaSession?.run {
             player.release()
@@ -989,6 +992,17 @@ class ShabekiPlaybackService : MediaLibraryService() {
         }
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun logWhatPlays(appContainer: com.shabeki.player.AppContainer) {
+        val item = player.currentMediaItem?.takeIf { player.isPlaying }
+        appContainer.playLog.nowPlaying(
+            item?.let {
+                // The queue knows more about a song than the player does, but a car can play without one.
+                appContainer.controller.snapshot.value.queue.firstOrNull { track -> track.id == it.mediaId }
+                    ?: buildTrackFromMediaItem(it)
+            }
+        )
     }
 
     private fun buildTrackFromMediaItem(item: MediaItem?): Track? {

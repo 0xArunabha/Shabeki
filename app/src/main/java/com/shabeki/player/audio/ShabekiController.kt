@@ -27,8 +27,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,6 +70,11 @@ class ShabekiController(
 
     private val _crossfadeSeconds = MutableStateFlow(0)
     val crossfadeSeconds: StateFlow<Int> = _crossfadeSeconds.asStateFlow()
+
+    private val _failedTracks = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** Ids of songs the player has given up on. It then stands still until something is asked of it. */
+    val failedTracks: SharedFlow<String> = _failedTracks.asSharedFlow()
 
     var onTrackStarted: ((Track) -> Unit)? = null
     var onSleepTimerExpired: (() -> Unit)? = null
@@ -581,6 +589,15 @@ class ShabekiController(
         }
     }
 
+    /** Goes on with the song after one that could not be played; false when that was the last. */
+    fun skipFailedTrack(): Boolean {
+        val controller = mediaController?.takeIf { it.hasNextMediaItem() } ?: return false
+        controller.seekToNextMediaItem()
+        controller.prepare()
+        controller.play()
+        return true
+    }
+
     fun skipPrevious() {
         val controller = mediaController?.takeIf { !stagedQueueNeedsApply && it.mediaItemCount > 0 }
         if (controller == null) {
@@ -826,6 +843,15 @@ class ShabekiController(
                     isBuffering = false,
                     playbackError = msg
                 )
+            }
+            val failedId = mediaController?.currentMediaItem?.mediaId ?: return
+            scope.launch {
+                // The service tries a stream once more by itself; the song is given up only if that fails too.
+                delay(700L)
+                val controller = mediaController ?: return@launch
+                if (controller.playerError != null && controller.currentMediaItem?.mediaId == failedId) {
+                    _failedTracks.tryEmit(failedId)
+                }
             }
         }
     }
